@@ -162,7 +162,7 @@ export default function Trade() {
                           {assetName(a)}
                         </span>
                         <span className="num" style={{ fontSize: 13, fontWeight: 700 }}>
-                          {num(mineOf(a))}
+                          {x.num(a, num)}
                         </span>
                         <button onClick={() => x.remove(a.id)} aria-label={`Remove ${a.name}`} style={{ width: 34, height: 34, borderRadius: 17, color: 'var(--mute)', fontSize: 18, textAlign: 'center' }}>
                           ×

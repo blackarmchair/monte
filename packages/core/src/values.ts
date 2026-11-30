@@ -13,6 +13,18 @@ export const FUTURE_DISCOUNT = [1, 0.72, 0.52, 0.45]
 export type SheetRow = { rank: number; name: string; pos: string }
 export type Board = { tab: string; column: string; rows: SheetRow[] }
 
+/** Each board rank's place within its position, counted down the board: rank 17 -> 3 for QB3. */
+export function posRanks(board: Board): Map<number, number> {
+  const out = new Map<number, number>()
+  const seen = new Map<string, number>()
+  for (const r of [...board.rows].sort((a, b) => a.rank - b.rank)) {
+    const n = (seen.get(r.pos) ?? 0) + 1
+    seen.set(r.pos, n)
+    out.set(r.rank, n)
+  }
+  return out
+}
+
 const SUFFIX = /\s+(jr|sr|ii|iii|iv|v)$/i
 export function norm(s: string): string {
   let n = (s ?? '').toLowerCase().replace(/[.'’`]/g, '').replace(/-/g, ' ')

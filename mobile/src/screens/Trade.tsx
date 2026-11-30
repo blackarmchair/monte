@@ -185,6 +185,7 @@ function AssetFace({ a, size = 42 }: { a: Asset; size?: number }) {
 
 function AssetCard({ a, onOpen, onRemove }: { a: Asset; onOpen?: () => void; onRemove: () => void }) {
   const t = useTheme()
+  const x = useTrade()
   return (
     <GradCard color={assetColor(t, a)} minHeight={64} style={{ paddingVertical: 8, paddingLeft: 12, paddingRight: 6 }}>
       <AssetFace a={a} />
@@ -192,7 +193,7 @@ function AssetCard({ a, onOpen, onRemove }: { a: Asset; onOpen?: () => void; onR
         <Stack2 title={assetName(a)} sub={assetMeta(a)} />
       </Pressable>
       <T v="bold" num>
-        {num(mineOf(a))}
+        {x.num(a, num)}
       </T>
       <Pressable onPress={onRemove} hitSlop={4} accessibilityLabel={`Remove ${a.name}`} style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' }}>
         <Text style={{ fontFamily: font.sans, fontSize: 20, color: t.mute }}>×</Text>

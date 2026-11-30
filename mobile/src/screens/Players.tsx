@@ -150,7 +150,7 @@ export default function Players() {
           assetId: byId.has(r.player_id) ? r.player_id : null,
         }
       })
-  }, [ui, ranks, pw.result, byId, ownerOf, me, hide, teamNames, settings?.rankBoard, t]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ui, ranks, pw.result, byId, ownerOf, me, hide, teamNames, settings?.rankBoard, settings?.valueDisplay, t]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!sheet) return <NeedsSheet />
 

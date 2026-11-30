@@ -27,7 +27,7 @@ type Trade = {
   res: Result<TradeData> | null
   d: TradeData | null
   /** a player's number as Settings › Player numbers says: his value (7.8k) or his place on the sheet (#17 · QB3); picks always value */
-  num: (a: Asset) => string
+  num: (a: Asset, fmt?: (v: number) => string) => string
   load: () => void
   assets: Asset[]
   byId: Map<string, Asset>
@@ -253,7 +253,7 @@ export function TradeProvider({ children }: { children: ReactNode }) {
   }
 
   const value: Trade = {
-    num: a => (settings?.valueDisplay === 'sheet' && a.kind === 'player' ? sheetRankLabel(d?.ranks[a.id], a.pos) : kfmt(mineOf(a))),
+    num: (a, fmt = kfmt) => (settings?.valueDisplay === 'sheet' && a.kind === 'player' ? sheetRankLabel(d?.ranks[a.id], a.pos) : fmt(mineOf(a))),
     res,
     d,
     load,

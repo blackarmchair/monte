@@ -4,7 +4,7 @@
 import { leagueScore } from './leagueWeek'
 import { fileName } from './paths'
 import type { Book } from './xlsx'
-import { FUTURE_DISCOUNT, findBoard, matchBoard, rookieCurve, UNRANKED, userAvatar, type Meta } from './values'
+import { FUTURE_DISCOUNT, findBoard, matchBoard, posRanks, rookieCurve, UNRANKED, userAvatar, type Meta } from './values'
 import type { OverviewData, OvPick, OvPlayer, OvSlot } from './types'
 
 const SKILL = new Set(['QB', 'RB', 'WR', 'TE'])
@@ -34,6 +34,7 @@ export async function buildOverview(opts: {
 
   const rostered = new Set<string>(rosters.flatMap(r => r.players ?? []))
   const { values, unmatched } = matchBoard(board, meta, rostered)
+  const posRankAt = posRanks(board)
 
   const player = (id: string, r?: any): OvPlayer | null => {
     const p = meta[id]
@@ -48,6 +49,7 @@ export async function buildOverview(opts: {
       team: p.team ?? 'FA',
       age: typeof p.age === 'number' ? p.age : null,
       rank: v?.rank ?? null,
+      posRank: v?.rank != null ? posRankAt.get(v.rank) ?? null : null,
       // Whole numbers per player, as Dynasty Daddy stores them, so position totals match DD's.
       value: v ? Math.round(v.value) : UNRANKED,
       starter: !!r?.starters?.includes(id),

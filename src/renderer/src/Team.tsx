@@ -5,7 +5,7 @@
 // Click a player for his page.
 import { useMemo, useState } from 'react'
 import { lineupSections, ROSTER_SORT, ROSTER_VIEWS, type LineupRow, type RosterView } from '@shared/rosterSort'
-import type { OvPlayer } from '@shared/types'
+import { ovFigure, type OvPlayer } from '@shared/types'
 import { TeamSchedule } from './Schedule'
 import { useApp } from './store'
 import { Btn, ErrorBox, GradCard, Headshot, HeatChip, HeatTiles, Loading, nflColor, num, ORD, Pills, Seg, Stack2, Tag, TeamAvatar, grad, teamColor, useHeat } from './ui'
@@ -33,7 +33,7 @@ export default function Team({ rid }: { rid: number }) {
 }
 
 function TeamBody({ row, rows, n }: { row: TeamRow; rows: TeamRow[]; n: number }) {
-  const { context, findTargets, tradeWith, hide, openPlayer } = useApp()
+  const { context, findTargets, tradeWith, hide, openPlayer, settings } = useApp()
   const { rank } = useHeat()
   const team = row.team
   const mine = team.roster_id === context?.myRosterId
@@ -147,7 +147,7 @@ function TeamBody({ row, rows, n }: { row: TeamRow; rows: TeamRow[]; n: number }
                 <Stack2 title={x.name} sub={playerSub(x, tab === 'All', true)} />
                 {tag && <Tag label={tag.label} tone={tag.tone} />}
                 <span className="num" style={{ fontWeight: 700, fontSize: 14 }}>
-                  {x.rank ? num(x.value) : '–'}
+                  {ovFigure(x, settings.valueDisplay, num)}
                 </span>
               </GradCard>
             )
@@ -185,6 +185,7 @@ const playerSub = (x: OvPlayer, showPos: boolean, showStarter: boolean) =>
 /** A lineup row: the slot badge (QB, FLEX, SF… or the bench position / IR / TX), then the player.
  * Starters wear their NFL colour; the bench, IR and taxi sit on plain cards, as in Lineup. */
 function SlotCard({ row, starter, onOpen }: { row: LineupRow; starter: boolean; onOpen: (id: string, name: string) => void }) {
+  const { settings } = useApp()
   const x = row.player
   // The IR and taxi sections already say so; keep the injury tag only.
   const tag = x && statusTag(x)
@@ -218,7 +219,7 @@ function SlotCard({ row, starter, onOpen }: { row: LineupRow; starter: boolean; 
           <Stack2 title={x.name} sub={playerSub(x, starter, false)} />
           {shown && <Tag label={shown.label} tone={shown.tone} />}
           <span className="num" style={{ fontWeight: 700, fontSize: 14 }}>
-            {x.rank ? num(x.value) : '–'}
+            {ovFigure(x, settings.valueDisplay, num)}
           </span>
         </>
       ) : (

@@ -10,7 +10,7 @@ import { useApp } from '@/lib/store'
 import AppHeader from '@/ui/AppHeader'
 import { Btn, ErrorBox, GradCard, Headshot, HeatTiles, Loading, ORD, Pills, Screen, Section, Seg, Stack2, T, Tag, TeamAvatar, num } from '@/ui/kit'
 import { lineupSections, ROSTER_SORT, ROSTER_VIEWS, type LineupRow, type RosterView } from '@monte/core/rosterSort'
-import type { OvPlayer } from '@monte/core/types'
+import { ovFigure, type OvPlayer } from '@monte/core/types'
 import { alpha, font, grad, nflColor, R, rankHeat, teamColor, useTheme } from '@/ui/theme'
 import { breakdownOptions, fmtPct, fmtTimes, radarPoint, shareRadar, type Breakdown } from '@monte/core/shareRadar'
 import { TeamSchedule } from './Schedule'
@@ -38,7 +38,7 @@ export default function Team() {
 
 function TeamBody({ row, rows, n }: { row: TeamRow; rows: TeamRow[]; n: number }) {
   const t = useTheme()
-  const { context, findTargets, tradeWith, hide, openPlayer } = useApp()
+  const { context, findTargets, tradeWith, hide, openPlayer, settings } = useApp()
   const team = row.team
   const mine = team.roster_id === context?.myRosterId
   const need = thinnest(row)
@@ -117,7 +117,7 @@ function TeamBody({ row, rows, n }: { row: TeamRow; rows: TeamRow[]; n: number }
               <Stack2 title={x.name} sub={playerSub(x, tab === 'All', true)} />
               {tag && <Tag label={tag.label} tone={tag.tone} />}
               <T v="bold" num>
-                {x.rank ? num(x.value) : '–'}
+                {ovFigure(x, settings?.valueDisplay, num)}
               </T>
             </GradCard>
           )
@@ -157,6 +157,7 @@ const playerSub = (x: OvPlayer, showPos: boolean, showStarter: boolean) =>
 /** A lineup row: the slot badge (QB, FLEX, SF… or the bench position / IR / TX), then the player.
  * Starters wear their NFL colour; the bench, IR and taxi sit on plain cards, as in Lineup. */
 function SlotCard({ row, starter, onOpen }: { row: LineupRow; starter: boolean; onOpen: (id: string, name: string) => void }) {
+  const { settings } = useApp()
   const t = useTheme()
   const x = row.player
   // The IR and taxi sections already say so; keep the injury tag only.
@@ -179,7 +180,7 @@ function SlotCard({ row, starter, onOpen }: { row: LineupRow; starter: boolean; 
           <Stack2 title={x.name} sub={playerSub(x, starter, false)} />
           {shown && <Tag label={shown.label} tone={shown.tone} />}
           <T v="bold" num>
-            {x.rank ? num(x.value) : '–'}
+            {ovFigure(x, settings?.valueDisplay, num)}
           </T>
         </>
       ) : (

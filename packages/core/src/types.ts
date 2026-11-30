@@ -41,6 +41,9 @@ export const boardRankFor = (t: { plain: BoardRank | null; tep: BoardRank | null
 /** "#17 · QB3": a player's place on the sheet, for the valueDisplay 'sheet' setting; a dash when he isn't on it. */
 export const sheetRankLabel = (r: { sheetRank: number | null; sheetPosRank?: number | null } | undefined, pos: string) =>
   r?.sheetRank == null ? '—' : r.sheetPosRank != null ? `#${r.sheetRank} · ${pos}${r.sheetPosRank}` : `#${r.sheetRank}`
+/** A roster player's figure as Settings › Player numbers says: value via `fmt`, or "#17 · QB3". */
+export const ovFigure = (x: OvPlayer, display: Settings['valueDisplay'], fmt: (v: number) => string) =>
+  !x.rank ? '–' : display === 'sheet' ? sheetRankLabel({ sheetRank: x.rank, sheetPosRank: x.posRank }, x.pos) : fmt(x.value)
 /** "Board #12 · WR4", or null when he isn't on the board. */
 export const boardRankLabel = (r: BoardRank | null, pos: string) => (r ? `Board #${r.rank} · ${pos}${r.posRank}` : null)
 
@@ -300,6 +303,8 @@ export type OvPlayer = {
   age: number | null
   /** Sheet overall rank on the TE-prem board; null = unranked */
   rank: number | null
+  /** his place within his position on that board (3 for QB3); absent on older data */
+  posRank?: number | null
   value: number
   starter: boolean
   taxi: boolean

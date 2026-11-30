@@ -205,7 +205,7 @@ export default function Players() {
           ],
         }
       })
-  }, [ui, ranks, pw.result, byId, ownerOf, me, hide, teamNames, settings?.rankBoard]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ui, ranks, pw.result, byId, ownerOf, me, hide, teamNames, settings?.rankBoard, settings?.valueDisplay]) // eslint-disable-line react-hooks/exhaustive-deps
   const shown = useMemo(() => {
     if (ui.mode !== 'usage' || !sortBy) return lines
     const at = (l: Line) => l.stats.find(x => x.k === sortBy)?.sort ?? -Infinity

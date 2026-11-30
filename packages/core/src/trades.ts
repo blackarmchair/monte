@@ -3,7 +3,7 @@
 // in the renderer (tradeMath.ts) so building a trade re-scores instantly.
 import { fileName } from './paths'
 import type { Workbook } from './xlsx'
-import { FUTURE_DISCOUNT, findBoard, matchBoard, rowMatcher, type Meta } from './values'
+import { FUTURE_DISCOUNT, findBoard, matchBoard, posRanks, rowMatcher, type Meta } from './values'
 import {
   SHEET_SCORING,
   gammaFor,
@@ -128,14 +128,7 @@ export function buildTrades(o: {
   const byName = rowMatcher(o.meta, rostered)
   const { players: mkPlayers, picks: mkPicks } = marketRanks(o.market.rows, r => r.sleeperId ?? byName({ rank: 0, name: r.name, pos: r.pos }))
 
-  // Each board rank's place within its position, counted down the board.
-  const posRankAt = new Map<number, number>()
-  const seenPos = new Map<string, number>()
-  for (const r of [...board.rows].sort((a, b) => a.rank - b.rank)) {
-    const n = (seenPos.get(r.pos) ?? 0) + 1
-    seenPos.set(r.pos, n)
-    posRankAt.set(r.rank, n)
-  }
+  const posRankAt = posRanks(board)
   const sheetOf = (id: string, pos: string) => {
     const v = values.get(id)
     // Position guard (dynasty_model.pinfo): a name match to a different skill position is a
