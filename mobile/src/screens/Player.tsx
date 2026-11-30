@@ -15,7 +15,7 @@ import { monte } from '@/lib/monte'
 import { useApp } from '@/lib/store'
 import { marketTag, mineOf, useAddToTrade, useTrade, verdictText } from '@/lib/trade'
 import AppHeader from '@/ui/AppHeader'
-import { Btn, Card, ErrorBox, headshotUrl, kfmt, Loading, Pills, Row, StatTile, Stepper, T, num } from '@/ui/kit'
+import { Btn, Card, ErrorBox, headshotUrl, Loading, Pills, Row, StatTile, Stepper, T, num } from '@/ui/kit'
 import { useOverlay } from '@/ui/overlay'
 import { font, heat, heroGrad, nflColor, R, ring, useTheme } from '@/ui/theme'
 
@@ -42,7 +42,7 @@ export default function Player() {
 function PlayerBody({ id, fallbackName, startTab }: { id: string; fallbackName: string; startTab?: string }) {
   const t = useTheme()
   const { context, pw, settings } = useApp()
-  const { byId, me, teamName, d } = useTrade()
+  const { byId, me, teamName, d, num: playerNum } = useTrade()
   const [info, setInfo] = useState<Result<PlayerInfo> | null>(null)
   const [tab, setTab] = useState<Tab>('value')
   // The page stays mounted between players, so a tab asked for arrives by effect.
@@ -68,7 +68,7 @@ function PlayerBody({ id, fallbackName, startTab }: { id: string; fallbackName: 
     ['Weight', p?.weight ? `${p.weight}` : '–'],
     ['College', p?.college ?? '–'],
     ['Owner', owner == null ? 'FA' : owner === me ? 'You' : teamName(owner)],
-    ['Value', asset ? kfmt(mineOf(asset)) : '–'],
+    [settings?.valueDisplay === 'sheet' ? 'Sheet' : 'Value', asset ? playerNum(asset) : '–'],
   ]
   const usage = pw.result?.rows.find(r => r.player_id === id)
   // The sheet's rank, on the board that matches the league (or the one Settings picks).

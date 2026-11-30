@@ -3,7 +3,7 @@
 // position), theirs the market blended by Market influence; picks are priced over the sim's slot
 // odds. The phone's lib/trade.tsx is the same, minus Build's suggestions.
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { Result, TradeData } from '@shared/types'
+import { sheetRankLabel, type Result, type TradeData } from '@shared/types'
 import { mineOf, verdictText, type VerdictTone } from '@shared/tradeView'
 import { evaluate, findPackages, pickValues, positionRatios, vacuum, type Asset, type Package, type Verdict, type VacuumVerdict } from '@shared/tradeMath'
 import { projectedSlots } from '@shared/slots'
@@ -12,7 +12,7 @@ import { offerSides, offerVerdictText, type OfferSides } from '@shared/offers'
 import { avoid, buildIdeas, demandModel, findGives, giveWarnings, heldPick, shortlist, teamMode, type Ideas, type Mode } from '@shared/strategy'
 import { anonTrades } from './names'
 import { EMPTY_TRADE, useApp } from './store'
-import { ORD } from './ui'
+import { kfmt, ORD } from './ui'
 
 export const POS_GROUPS = ['QB', 'RB', 'WR', 'TE', 'Picks'] as const
 /** How many of your assets the deal ideas shop one at a time. */
@@ -29,6 +29,8 @@ export { assetMeta, marketTag, mineOf, verdictText, type VerdictTone } from '@sh
 type Trade = {
   res: Result<TradeData> | null
   d: TradeData | null
+  /** a player's number as Settings › Player numbers says: his value (7.8k) or his place on the sheet (#17 · QB3); picks always value */
+  num: (a: Asset) => string
   load: () => void
   assets: Asset[]
   byId: Map<string, Asset>
@@ -280,6 +282,7 @@ export function TradeProvider({ children }: { children: ReactNode }) {
   }
 
   const value: Trade = {
+    num: a => (settings.valueDisplay === 'sheet' && a.kind === 'player' ? sheetRankLabel(d?.ranks[a.id], a.pos) : kfmt(mineOf(a))),
     res,
     d,
     load,

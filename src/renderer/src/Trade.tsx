@@ -67,7 +67,7 @@ export default function Trade() {
           <Stack2 title={assetName(a)} size={14} sub={`${assetMeta(a)}${tag.label !== 'No market' ? ` · ${tag.label}` : ''}`} subStyle={{ fontSize: 12 }} />
         </button>
         <span className="num" style={{ fontSize: 13, fontWeight: 700 }}>
-          {kfmt(mineOf(a))}
+          {x.num(a)}
         </span>
         <Check on={on(a.id)} plus onClick={() => x.toggle(a.id)} label={`${on(a.id) ? 'Remove' : 'Add'} ${a.name}`} />
       </GradCard>
@@ -412,7 +412,7 @@ function IdeaCard({ i, onOpen }: { i: Idea; onOpen: () => void }) {
           <Stack2 title={assetName(a)} size={15} sub={`${assetMeta(a)}${i.kind === 'buy' ? ` · ${x.teamName(a.owner)}` : ''}`} subStyle={{ fontSize: 12 }} />
         </button>
         <span className="num" style={{ fontSize: 13, fontWeight: 700 }}>
-          {kfmt(mineOf(a))}
+          {x.num(a)}
         </span>
       </div>
       <div className="stack" style={{ gap: 4 }}>

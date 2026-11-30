@@ -85,6 +85,7 @@ export default function Players() {
     const rankOf = new Map((board?.rows ?? []).filter(r => r.id).map(r => [r.id!, `#${r.rank} · ${r.pos}${r.posRank}`]))
     if (ui.mode === 'value') {
       if (!ranks) return []
+      const bySheet = settings?.valueDisplay === 'sheet'
       const teAdj = 1 + 0.25 * (ranks.tePremium - 0.75)
       const rows = (board?.rows ?? []).filter(r => r.id)
       const last = Math.max(2, rows[rows.length - 1]?.rank ?? 2)
@@ -103,8 +104,8 @@ export default function Players() {
             team: r.team,
             owner: r.owner,
             meta: [r.team, ownerName(r.owner)].filter(Boolean).join(' · '),
-            rank: rankOf.get(r.id!) ?? null,
-            v: kfmt(v),
+            rank: bySheet ? `${r.pos}${r.posRank}` : rankOf.get(r.id!) ?? null,
+            v: bySheet ? `#${r.rank}` : kfmt(v),
             h: 1 - (r.rank - 1) / (last - 1),
             tag: tag && tag.label !== 'No market' ? tag.label : r.owner == null ? 'Free agent' : '',
             tagColor: tag?.tone === 'acc' ? t.acc : tag?.tone === 'pos' ? t.pos : t.mute,

@@ -38,6 +38,9 @@ export type BoardRank = { rank: number; posRank: number }
 export const tepBoardFor = (pref: Settings['rankBoard'], tePremium: number) => (pref === 'tep' ? true : pref === 'plain' ? false : tePremium > 0)
 export const boardRankFor = (t: { plain: BoardRank | null; tep: BoardRank | null } | null | undefined, tep: boolean) =>
   t ? (tep ? t.tep ?? t.plain : t.plain ?? t.tep) : null
+/** "#17 · QB3": a player's place on the sheet, for the valueDisplay 'sheet' setting; a dash when he isn't on it. */
+export const sheetRankLabel = (r: { sheetRank: number | null; sheetPosRank?: number | null } | undefined, pos: string) =>
+  r?.sheetRank == null ? '—' : r.sheetPosRank != null ? `#${r.sheetRank} · ${pos}${r.sheetPosRank}` : `#${r.sheetRank}`
 /** "Board #12 · WR4", or null when he isn't on the board. */
 export const boardRankLabel = (r: BoardRank | null, pos: string) => (r ? `Board #${r.rank} · ${pos}${r.posRank}` : null)
 
@@ -90,6 +93,9 @@ export type Settings = {
   hideNames?: boolean
   /** trade builder: 'raw' = the sheet as-is (default), 'relative' = within position. Ideas always use raw. */
   tradeDelta?: 'relative' | 'raw'
+  /** What a player's number shows: 'value' (default) Monte's value, e.g. 7,844; 'sheet' his place on
+   *  the sheet that value comes from, e.g. "#17 · QB3". Totals and trade sums stay in value. */
+  valueDisplay?: 'value' | 'sheet'
   /** Sheet board for ranks shown on Players and player pages: 'league' (default) follows the
    *  league's TE bonus; 'tep' / 'plain' force the TE-prem or no-TE-prem block */
   rankBoard?: 'league' | 'tep' | 'plain'
@@ -410,7 +416,8 @@ export type TradeData = {
   assets: import('./tradeMath').Asset[]
   /** players on no roster here that the sheet or the market prices (owner 0): the Vacuum tab's extra pool */
   freeAgents: import('./tradeMath').Asset[]
-  ranks: Record<string, { sheetRank: number | null; marketRank: number | null }>
+  /** sheetRank: overall place on the board values come from; sheetPosRank: place within his position there */
+  ranks: Record<string, { sheetRank: number | null; sheetPosRank?: number | null; marketRank: number | null }>
   picks: Array<{ season: string; round: number; originalOwner: number; owner: number }>
   pickInputs: import('./tradeMath').PickInputs
   teams: TradeTeam[]

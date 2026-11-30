@@ -3,7 +3,7 @@
 // Same valuation as the desktop TradesView: your side on the sheet (raw or within position),
 // their side on the market blended by Market influence, picks priced over the sim's slot odds.
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import type { Result, TradeData } from '@monte/core/types'
+import { sheetRankLabel, type Result, type TradeData } from '@monte/core/types'
 import { mineOf, verdictText, type VerdictTone } from '@monte/core/tradeView'
 import { evaluate, findPackages, pickValues, positionRatios, vacuum, type Asset, type Package, type Verdict, type VacuumVerdict } from '@monte/core/tradeMath'
 import { anonTrades } from '@monte/core/names'
@@ -14,7 +14,7 @@ import { buildIdeas, demandModel, giveWarnings, heldPick, teamMode, type Ideas, 
 import { monte } from './monte'
 import { EMPTY_TRADE, useApp } from './store'
 import { useOverlay } from '@/ui/overlay'
-import { ORD } from '@/ui/kit'
+import { kfmt, ORD } from '@/ui/kit'
 
 export const POS_GROUPS = ['QB', 'RB', 'WR', 'TE', 'Picks'] as const
 /** How many of your assets the deal ideas shop one at a time. */
@@ -26,6 +26,8 @@ export { assetMeta, marketTag, mineOf, verdictText, type VerdictTone } from '@mo
 type Trade = {
   res: Result<TradeData> | null
   d: TradeData | null
+  /** a player's number as Settings › Player numbers says: his value (7.8k) or his place on the sheet (#17 · QB3); picks always value */
+  num: (a: Asset) => string
   load: () => void
   assets: Asset[]
   byId: Map<string, Asset>
@@ -251,6 +253,7 @@ export function TradeProvider({ children }: { children: ReactNode }) {
   }
 
   const value: Trade = {
+    num: a => (settings?.valueDisplay === 'sheet' && a.kind === 'player' ? sheetRankLabel(d?.ranks[a.id], a.pos) : kfmt(mineOf(a))),
     res,
     d,
     load,

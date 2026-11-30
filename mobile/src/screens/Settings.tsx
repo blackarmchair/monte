@@ -154,6 +154,23 @@ export default function Settings() {
       </View>
       <View style={line}>
         <View style={{ flex: 1 }}>
+          <T v="semi">Player numbers</T>
+          <T v="small" c="mute">
+            Value, or his place on the sheet (#17 · QB3). Totals stay in value
+          </T>
+        </View>
+        <Seg<'value' | 'sheet'>
+          track={t.surf2}
+          value={settings.valueDisplay ?? 'value'}
+          onChange={valueDisplay => setSettings({ valueDisplay })}
+          options={[
+            { value: 'value', label: 'Value' },
+            { value: 'sheet', label: 'Sheet' },
+          ]}
+        />
+      </View>
+      <View style={line}>
+        <View style={{ flex: 1 }}>
           <T v="semi">Rank board</T>
           <T v="small" c="mute">
             Which of the sheet's boards the ranks use

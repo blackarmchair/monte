@@ -14,8 +14,8 @@ import { teamLabel } from './names'
 import { BasisLine, ProjCompare } from './ProjCompare'
 import { normCdf, WIN_SD } from '@shared/startSitLogic'
 import { useApp } from './store'
-import { mineOf, useTrade } from './tradeModel'
-import { Btn, ErrorBox, GradCard, Headshot, HeatChip, kfmt, Link, Loading, nflColor, Notice, ORD, RING_SOFT, Stack2, StatTile, Tag, TeamAvatar, teamColor, useHeat } from './ui'
+import { useTrade } from './tradeModel'
+import { Btn, ErrorBox, GradCard, Headshot, HeatChip, Link, Loading, nflColor, Notice, ORD, RING_SOFT, Stack2, StatTile, Tag, TeamAvatar, teamColor, useHeat } from './ui'
 
 /** Load once per league, with a manual refresh. */
 function useLoad<T>(fetcher: (leagueId: string) => Promise<Result<T>>) {
@@ -613,7 +613,7 @@ function MarkControl({ marked, onMark }: { marked?: TradeMark; onMark: (m: Trade
 
 function TradeCard({ t, onAnswered, marked, onMark }: { t: TradeTx; onAnswered?: () => void; marked?: TradeMark; onMark?: (m: TradeMark | null) => void }) {
   const { context, openPlayer } = useApp()
-  const { byId, teamName } = useTrade()
+  const { byId, teamName, num } = useTrade()
   const me = context?.myRosterId ?? null
   const sides = [...t.sides].sort((a, b) => Number(b.rosterId === me) - Number(a.rosterId === me))
   const status =
@@ -649,7 +649,7 @@ function TradeCard({ t, onAnswered, marked, onMark }: { t: TradeTx; onAnswered?:
                   <Stack2 title={p.name} sub={[p.pos, p.team].filter(Boolean).join(' · ')} size={14} />
                   {a && (
                     <span className="num" style={{ fontWeight: 700, fontSize: 13 }}>
-                      {kfmt(mineOf(a))}
+                      {num(a)}
                     </span>
                   )}
                 </GradCard>

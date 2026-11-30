@@ -127,6 +127,21 @@ export default function Settings() {
       </div>
       <div style={line}>
         <span className="stack" style={{ flex: 1 }}>
+          <span style={{ fontWeight: 600 }}>Player numbers</span>
+          <span className="small mute">A player's value, or his place on the sheet it comes from (#17 · QB3). Totals stay in value</span>
+        </span>
+        <Seg<'value' | 'sheet'>
+          onSurf
+          value={settings.valueDisplay ?? 'value'}
+          onChange={valueDisplay => void setSettings({ valueDisplay })}
+          options={[
+            { value: 'value', label: 'Value' },
+            { value: 'sheet', label: 'Sheet rank' },
+          ]}
+        />
+      </div>
+      <div style={line}>
+        <span className="stack" style={{ flex: 1 }}>
           <span style={{ fontWeight: 600 }}>Rank board</span>
           <span className="small mute">Which of the sheet's boards the ranks on Players and player pages use</span>
         </span>

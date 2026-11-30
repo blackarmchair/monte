@@ -256,7 +256,7 @@ function PickerSheet({ side }: { side: 'give' | 'get' }) {
             <AssetFace a={a} />
             <Stack2 title={assetName(a)} sub={`${assetMeta(a)}${tag.label !== 'No market' ? ` · ${tag.label}` : ''}`} />
             <T v="bold" size={14} num>
-              {kfmt(mineOf(a))}
+              {x.num(a)}
             </T>
             <Check on={on(a.id)} off={t.surf2} />
           </GradCard>
@@ -565,7 +565,7 @@ function IdeaCard({ i, onOpen }: { i: Idea; onOpen: () => void }) {
           <Stack2 title={assetName(a)} sub={`${assetMeta(a)}${i.kind === 'buy' ? ` · ${x.teamName(a.owner)}` : ''}`} />
         </Pressable>
         <T v="bold" num>
-          {kfmt(mineOf(a))}
+          {x.num(a)}
         </T>
       </Row>
       <View style={{ gap: 4 }}>

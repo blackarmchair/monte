@@ -12,7 +12,7 @@ import { injuryLabel, isAvailableOverride, isCurrentInjury } from '@shared/injur
 import { tepBoardFor, boardRankFor, boardRankLabel, type GameLog, type ManualInjury, type PlayerInfo, type Result } from '@shared/types'
 import { useApp } from './store'
 import { marketTag, mineOf, useAddToTrade, useTrade, verdictText } from './tradeModel'
-import { Btn, ErrorBox, headshotUrl, heroGrad, kfmt, Link, Loading, nflColor, num, Pills, RING_SOFT, Stepper, StatTile, useHeat } from './ui'
+import { Btn, ErrorBox, headshotUrl, heroGrad, Link, Loading, nflColor, num, Pills, RING_SOFT, Stepper, StatTile, useHeat } from './ui'
 
 type Usage = { usagePPG: number | null; sleeperPPG: number | null; delta: number | null }
 const n1 = (x: number | null | undefined) => (x == null ? '—' : x.toFixed(1))
@@ -28,7 +28,7 @@ const initialsOf = (name: string) =>
 
 export default function Player({ id, fallbackName }: { id: string; fallbackName: string }) {
   const { context, pw, settings } = useApp()
-  const { byId, me, teamName, d } = useTrade()
+  const { byId, me, teamName, d, num: playerNum } = useTrade()
   const [info, setInfo] = useState<Result<PlayerInfo> | null>(null)
   const [shot, setShot] = useState(true)
   useEffect(() => {
@@ -52,7 +52,7 @@ export default function Player({ id, fallbackName }: { id: string; fallbackName:
     ['Weight', p?.weight ? `${p.weight}` : '–'],
     ['College', p?.college ?? '–'],
     ['Owner', owner == null ? 'FA' : owner === me ? 'You' : teamName(owner)],
-    ['Value', asset ? kfmt(mineOf(asset)) : '–'],
+    [settings.valueDisplay === 'sheet' ? 'Sheet' : 'Value', asset ? playerNum(asset) : '–'],
   ]
   const usage = pw.result?.rows.find(r => r.player_id === id)
   // The sheet's rank, on the board that matches the league (or the one Settings picks).

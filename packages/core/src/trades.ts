@@ -128,13 +128,21 @@ export function buildTrades(o: {
   const byName = rowMatcher(o.meta, rostered)
   const { players: mkPlayers, picks: mkPicks } = marketRanks(o.market.rows, r => r.sleeperId ?? byName({ rank: 0, name: r.name, pos: r.pos }))
 
+  // Each board rank's place within its position, counted down the board.
+  const posRankAt = new Map<number, number>()
+  const seenPos = new Map<string, number>()
+  for (const r of [...board.rows].sort((a, b) => a.rank - b.rank)) {
+    const n = (seenPos.get(r.pos) ?? 0) + 1
+    seenPos.set(r.pos, n)
+    posRankAt.set(r.rank, n)
+  }
   const sheetOf = (id: string, pos: string) => {
     const v = values.get(id)
     // Position guard (dynasty_model.pinfo): a name match to a different skill position is a
     // collision, not the player.
     const sheetPos = board.rows.find(r => r.rank === v?.rank)?.pos
-    if (!v || (sheetPos && SKILL.includes(sheetPos) && sheetPos !== pos)) return { rank: null, sheet: 0 }
-    return { rank: v.rank, sheet: scoringAdj(pos, value(v.rank), SHEET_SCORING, lg) }
+    if (!v || (sheetPos && SKILL.includes(sheetPos) && sheetPos !== pos)) return { rank: null, posRank: null, sheet: 0 }
+    return { rank: v.rank, posRank: v.rank == null ? null : posRankAt.get(v.rank) ?? null, sheet: scoringAdj(pos, value(v.rank), SHEET_SCORING, lg) }
   }
   const marketOf = (id: string, pos: string) => {
     const m = mkPlayers.get(id)
@@ -144,15 +152,15 @@ export function buildTrades(o: {
 
   const ppgRank = ppgRanks(o.stats ?? {}, o.meta)
   const assets: Asset[] = []
-  const ranks: Record<string, { sheetRank: number | null; marketRank: number | null }> = {}
+  const ranks: TradeData['ranks'] = {}
   const toAsset = (id: string, owner: number): Asset | null => {
     const m = o.meta[id]
     const pos = SKILL.includes(m?.position) ? m.position : (m?.fantasy_positions ?? []).find((f: string) => SKILL.includes(f))
     if (!m || !pos) return null
-    const { rank, sheet } = sheetOf(id, pos)
+    const { rank, posRank, sheet } = sheetOf(id, pos)
     const market = marketOf(id, pos)
     const val = market == null ? sheet : sheet + o.beta * (market - sheet)
-    ranks[id] = { sheetRank: rank, marketRank: mkPlayers.get(id)?.rank ?? null }
+    ranks[id] = { sheetRank: rank, sheetPosRank: posRank, marketRank: mkPlayers.get(id)?.rank ?? null }
     return {
       id,
       kind: 'player',

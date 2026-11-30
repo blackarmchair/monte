@@ -17,8 +17,8 @@ import type { Result, StartSitData } from '@monte/core/types'
 import { useAppUpdate } from '@/lib/appUpdate'
 import { monte } from '@/lib/monte'
 import { useApp } from '@/lib/store'
-import { mineOf, useTrade } from '@/lib/trade'
-import { Btn, Card, ErrorBox, Field, GradCard, Headshot, HeatChip, Hero, kfmt, Loading, Notice, ORD, Row, Section, Stack2, StatTile, T, Tag, TeamAvatar } from '@/ui/kit'
+import { useTrade } from '@/lib/trade'
+import { Btn, Card, ErrorBox, Field, GradCard, Headshot, HeatChip, Hero, Loading, Notice, ORD, Row, Section, Stack2, StatTile, T, Tag, TeamAvatar } from '@/ui/kit'
 import { useOverlay } from '@/ui/overlay'
 import { nflColor, R, rankHeat, ring, teamColor, useTheme } from '@/ui/theme'
 import { BasisLine, ProjCompare } from './ProjCompare'
@@ -663,7 +663,7 @@ function MarkRow({ onMark, onClose }: { onMark: (m: TradeMark) => void; onClose:
 function TradeCard({ t: tx, onAnswered, marked, onMark }: { t: TradeTx; onAnswered?: () => void; marked?: TradeMark; onMark?: (m: TradeMark | null) => void }) {
   const t = useTheme()
   const { context, openPlayer } = useApp()
-  const { byId, teamName } = useTrade()
+  const { byId, teamName, num } = useTrade()
   const [marking, setMarking] = useState(false)
   const me = context?.myRosterId ?? null
   const sides = [...tx.sides].sort((a, b) => Number(b.rosterId === me) - Number(a.rosterId === me))
@@ -710,7 +710,7 @@ function TradeCard({ t: tx, onAnswered, marked, onMark }: { t: TradeTx; onAnswer
                 <Stack2 title={p.name} sub={[p.pos, p.team].filter(Boolean).join(' · ')} size={15} />
                 {a && (
                   <T v="bold" size={14} num>
-                    {kfmt(mineOf(a))}
+                    {num(a)}
                   </T>
                 )}
               </GradCard>
