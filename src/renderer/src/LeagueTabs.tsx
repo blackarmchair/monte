@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { connectionItems, irItems, lineupItems, lowestNote, offerItems, orderInbox, waiverItems, type InboxAction, type InboxItem } from '@shared/inbox'
 import { hasKickedOff, matchupPollMs, type LeagueTrades, type LeagueWeek, type MatchPlayer, type MatchSide, type TradeTx } from '@shared/leagueWeek'
 import { offerRole } from '@shared/offers'
+import { dismissLineup, lineupDismissed, markLabel, resolveTrade, TRADE_MARKS, tradeMarks, unresolveTrade, type TradeMark } from '@shared/dismiss'
 import { bidProblem } from '@shared/sleeperWaivers'
 import { moveDrop, moveTitle, type WaiverDesk, type WaiverMove } from '@shared/waivers'
 import { basisLabel, compareBases, matchupBasis } from '@shared/projBasis'
@@ -66,7 +67,7 @@ const shortTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'n
 
 /** What needs you this week in this league: the top thing first, then the rest, then waivers. */
 export function ThisWeek({ onTrades }: { onTrades: () => void }) {
-  const { context, sheet, settings, settingsSaved, showToast, go, openPlayer, openSettings } = useApp()
+  const { context, sheet, settings, setSettings, settingsSaved, showToast, go, openPlayer, openSettings } = useApp()
   const { rank } = useHeat()
   const [irBusy, setIrBusy] = useState<string | null>(null)
   const x = useTrade()
@@ -76,9 +77,14 @@ export function ThisWeek({ onTrades }: { onTrades: () => void }) {
   const waivers = useLoad(id => window.monte.waiverDesk(id, settings.userId ?? ''))
   const desk = waivers.res?.ok ? waivers.res.value : null
   const lt = trades.res?.ok ? trades.res.value : null
+  const leagueId = context?.league.league_id
+  const marks = tradeMarks(settings, leagueId)
   const received = (lt?.pending ?? []).filter(t => offerRole(t, me) === 'received')
-  const offers = offerItems(received.map(tx => ({ tx, from: x.teamName(tx.creator) || 'Another team', verdict: x.readOffer(tx).label })))
-  const fixes = lineup.res?.ok ? lineupItems(lineup.res.value) : []
+  const resolvedCount = received.filter(t => marks.has(t.id)).length
+  const offers = offerItems(received.filter(t => !marks.has(t.id)).map(tx => ({ tx, from: x.teamName(tx.creator) || 'Another team', verdict: x.readOffer(tx).label })))
+  const ssWeek = lineup.res?.ok ? lineup.res.value.week : undefined
+  const waved = lineupDismissed(settings, leagueId, ssWeek)
+  const fixes = lineup.res?.ok ? lineupItems(lineup.res.value, undefined, new Set(waved.map(d => d.key))) : []
   const items = orderInbox([...irItems(desk?.ir ?? null).filter(i => i.id.startsWith('ir-off')), ...offers, ...fixes, ...irItems(desk?.ir ?? null).filter(i => !i.id.startsWith('ir-off')), ...connectionItems(settings.sleeperLink, lt?.pendingNote ?? null)])
   const acts = items.filter(i => i.tone === 'act')
   const notes = items.filter(i => i.tone === 'note')
@@ -110,6 +116,18 @@ export function ThisWeek({ onTrades }: { onTrades: () => void }) {
     waivers.load()
     lineup.load()
   }
+  // Waved off here, it's still on Lineup (Dismissed) or Trades (Resolved) to bring back.
+  const dismiss = (i: InboxItem) => {
+    const d = i.dismiss
+    if (!d || !leagueId) return
+    if (d.kind === 'trade') {
+      void setSettings({ resolvedTrades: resolveTrade(settings, leagueId, d.txId, 'dismissed') })
+      return showToast('Offer dismissed. It’s under Resolved on Trades.')
+    }
+    if (ssWeek == null) return
+    void setSettings({ dismissedLineup: dismissLineup(settings, d.keys.map(k => ({ leagueId, week: ssWeek, ...k }))) })
+    showToast('Dismissed. It’s under Dismissed on Lineup.')
+  }
   const ctaOf = (i: InboxItem) => (i.action.kind === 'ir' && irBusy === i.action.id ? 'Moving…' : i.cta ?? 'Open')
   const refreshAll = () => {
     trades.load()
@@ -136,8 +154,9 @@ export function ThisWeek({ onTrades }: { onTrades: () => void }) {
           <div className="hero" style={{ padding: 24, background: top ? 'var(--acc-tint)' : 'var(--surf)', justifyContent: 'center', gap: 12 }}>
             <span style={{ fontSize: 20, fontWeight: 700, lineHeight: 1.3, textWrap: 'pretty' }}>{top ? top.lead ?? top.title : 'Looking for your best next move…'}</span>
             {top && (
-              <div>
+              <div className="row" style={{ gap: 14 }}>
                 <Btn kind="primary" label={ctaOf(top)} disabled={!!irBusy} onClick={() => run(top.action)} style={{ minHeight: 42 }} />
+                {top.dismiss && <Link label="Dismiss" onClick={() => dismiss(top)} />}
               </div>
             )}
           </div>
@@ -163,17 +182,27 @@ export function ThisWeek({ onTrades }: { onTrades: () => void }) {
                   key={i.id}
                   item={i}
                   onClick={() => (i.action.kind === 'ir' ? openPlayer(i.action.id, i.action.name) : run(i.action))}
-                  div={i.action.kind === 'ir'}
+                  div={i.action.kind === 'ir' || !!i.dismiss}
                   chip={
                     i.action.kind === 'ir' ? (
                       <span onClick={e => e.stopPropagation()}>
                         <Btn size="sm" label={ctaOf(i)} disabled={!!irBusy} onClick={() => run(i.action)} />
+                      </span>
+                    ) : i.dismiss ? (
+                      <span onClick={e => e.stopPropagation()}>
+                        <Btn size="sm" label="Dismiss" onClick={() => dismiss(i)} bg="var(--surf)" />
                       </span>
                     ) : null
                   }
                 />
               ))}
             </section>
+          )}
+          {(waved.length > 0 || resolvedCount > 0) && (
+            <span className="small mute row" style={{ gap: 12, flexWrap: 'wrap' }}>
+              {waved.length > 0 && <Link label={`${waved.length} lineup suggestion${waved.length === 1 ? '' : 's'} dismissed`} onClick={() => go('lineup')} />}
+              {resolvedCount > 0 && <Link label={`${resolvedCount} offer${resolvedCount === 1 ? '' : 's'} resolved by hand`} onClick={onTrades} />}
+            </span>
           )}
           {worth.length > 0 && x.d && (
             <section className="stack" style={{ gap: 8 }}>
@@ -449,11 +478,21 @@ const ago = (ms: number) => {
 }
 
 export function Trades() {
-  const { context } = useApp()
+  const { context, settings, setSettings, showToast } = useApp()
   const { res, busy, load } = useLoad(id => window.monte.leagueTrades(id))
   const lt: LeagueTrades | null = res?.ok ? res.value : null
   const me = context?.myRosterId ?? null
-  const open = (lt?.pending ?? []).filter(t => me == null || t.sides.some(s => s.rosterId === me))
+  const leagueId = context?.league.league_id
+  const marks = tradeMarks(settings, leagueId)
+  const mine = (lt?.pending ?? []).filter(t => me == null || t.sides.some(s => s.rosterId === me))
+  const open = mine.filter(t => !marks.has(t.id))
+  // Only what Sleeper still has pending: once it completes or lapses there, the mark has done its job.
+  const resolved = mine.filter(t => marks.has(t.id)).sort((a, b) => marks.get(b.id)!.at - marks.get(a.id)!.at)
+  const mark = (t: TradeTx, m: TradeMark | null) => {
+    if (!leagueId) return
+    void setSettings({ resolvedTrades: m ? resolveTrade(settings, leagueId, t.id, m) : unresolveTrade(settings, leagueId, t.id) })
+    showToast(m ? `Marked ${markLabel(m).toLowerCase()}. Nothing was sent to Sleeper.` : 'Back in your open offers')
+  }
   return (
     <div className="stack" style={{ gap: 24, maxWidth: 980 }}>
       <TabHead title="Trades" busy={busy} onRefresh={load} />
@@ -461,7 +500,15 @@ export function Trades() {
       {!res && <Loading label="Reading the league’s trades…" />}
       {lt && (
         <Block title={`Your open offers${open.length ? ` · ${open.length}` : ''}`}>
-          {lt.pendingNote ? <div className="mute">{lt.pendingNote}</div> : open.length === 0 ? <div className="mute">No open offers.</div> : open.map(t => <TradeCard key={t.id} t={t} onAnswered={load} />)}
+          {lt.pendingNote ? <div className="mute">{lt.pendingNote}</div> : open.length === 0 ? <div className="mute">No open offers.</div> : open.map(t => <TradeCard key={t.id} t={t} onAnswered={load} onMark={m => mark(t, m)} />)}
+        </Block>
+      )}
+      {resolved.length > 0 && (
+        <Block title={`Resolved by you · ${resolved.length}`}>
+          <span className="small mute">Still open in Sleeper, but settled as far as Monte is concerned. Undo puts one back.</span>
+          {resolved.map(t => (
+            <TradeCard key={t.id} t={t} marked={marks.get(t.id)!.mark} onMark={m => mark(t, m)} />
+          ))}
         </Block>
       )}
       {lt && (
@@ -541,7 +588,30 @@ function OfferActions({ t, onAnswered }: { t: TradeTx; onAnswered: () => void })
   )
 }
 
-function TradeCard({ t, onAnswered }: { t: TradeTx; onAnswered?: () => void }) {
+/** Settle a pending trade in Monte only: refused, completed, or just out of the way. */
+function MarkControl({ marked, onMark }: { marked?: TradeMark; onMark: (m: TradeMark | null) => void }) {
+  const [open, setOpen] = useState(false)
+  if (marked) return <Link label="Undo" onClick={() => onMark(null)} />
+  if (!open) return <Link label="Resolve…" onClick={() => setOpen(true)} />
+  return (
+    <span className="row" style={{ gap: 6 }}>
+      {TRADE_MARKS.map(m => (
+        <Btn
+          key={m.mark}
+          size="sm"
+          label={m.label}
+          onClick={() => {
+            setOpen(false)
+            onMark(m.mark)
+          }}
+        />
+      ))}
+      <Link label="Back" onClick={() => setOpen(false)} />
+    </span>
+  )
+}
+
+function TradeCard({ t, onAnswered, marked, onMark }: { t: TradeTx; onAnswered?: () => void; marked?: TradeMark; onMark?: (m: TradeMark | null) => void }) {
   const { context, openPlayer } = useApp()
   const { byId, teamName } = useTrade()
   const me = context?.myRosterId ?? null
@@ -551,10 +621,16 @@ function TradeCard({ t, onAnswered }: { t: TradeTx; onAnswered?: () => void }) {
       ? `Week ${t.week} · ${ago(t.created)}`
       : `${t.creator === me ? 'You sent this' : t.creator != null ? `From ${teamName(t.creator)}` : 'Open'} · ${ago(t.created)}`
   return (
-    <div className="stack" style={{ gap: 12, padding: '16px 18px', borderRadius: 20, background: 'var(--card)' }}>
+    <div className="stack" style={{ gap: 12, padding: '16px 18px', borderRadius: 20, background: 'var(--card)', opacity: marked ? 0.75 : undefined }}>
       <div className="row" style={{ justifyContent: 'space-between', gap: 10 }}>
-        <span className="small mute">{status}</span>
-        {t.status === 'proposed' && context && <Link label="Open in Sleeper ↗" onClick={() => window.open(`https://sleeper.com/leagues/${context.league.league_id}/trades`, '_blank')} />}
+        <span className="row" style={{ gap: 8 }}>
+          {marked && <Tag label={markLabel(marked)} tone="mid" />}
+          <span className="small mute">{status}</span>
+        </span>
+        <span className="row" style={{ gap: 14 }}>
+          {t.status === 'proposed' && onMark && <MarkControl marked={marked} onMark={onMark} />}
+          {t.status === 'proposed' && context && <Link label="Open in Sleeper ↗" onClick={() => window.open(`https://sleeper.com/leagues/${context.league.league_id}/trades`, '_blank')} />}
+        </span>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(3, sides.length)}, minmax(0,1fr))`, gap: 12 }}>
         {sides.map(s => (

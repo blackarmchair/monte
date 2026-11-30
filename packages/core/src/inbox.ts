@@ -1,5 +1,6 @@
 // "This week": what needs you, in the order you'd want to deal with it. Each source is its own
 // function, so a screen can show what it has while the rest is still loading or has failed.
+import { swapKey } from './dismiss'
 import type { TradeTx } from './leagueWeek'
 import { tagOf } from './startSitLogic'
 import type { Asset } from './tradeMath'
@@ -25,6 +26,8 @@ export type InboxItem = {
   lead?: string
   /** the button for it */
   cta?: string
+  /** what dismissing the card waves off (see dismiss.ts): lineup suggestions, or a pending trade */
+  dismiss?: { kind: 'lineup'; keys: Array<{ key: string; label: string }> } | { kind: 'trade'; txId: string }
 }
 
 const DAY_MS = 86400000
@@ -44,6 +47,7 @@ export function staleSheetNote(modifiedAt: string, now = Date.now()): string | n
 export function offerItems(offers: Array<{ tx: TradeTx; from: string; verdict: string }>): InboxItem[] {
   return offers.map(({ tx, from, verdict }) => ({
     id: `offer:${tx.id}`,
+    dismiss: { kind: 'trade', txId: tx.id },
     tone: 'act',
     title: `Offer from ${from}`,
     detail: verdict || 'Waiting on your answer.',
@@ -54,8 +58,12 @@ export function offerItems(offers: Array<{ tx: TradeTx; from: string; verdict: s
   }))
 }
 
-/** Lineup problems you can still fix: empty slots and unstartable starters first, then the best swap. */
-export function lineupItems(ss: StartSitData, now = Date.now()): InboxItem[] {
+/**
+ * Lineup problems you can still fix: empty slots and unstartable starters first, then the best swap.
+ * Keys in `dismissed` (this league and week's) are left out; a dismissed unstartable starter still
+ * keeps the swap that benches him out, since that's the same advice.
+ */
+export function lineupItems(ss: StartSitData, now = Date.now(), dismissed: ReadonlySet<string> = new Set()): InboxItem[] {
   const out: InboxItem[] = []
   const flagged = new Set<string>()
   const faceOf = (p: { id: string; name: string; team: string }) => ({ kind: 'player' as const, id: p.id, name: p.name, team: p.team })
@@ -64,11 +72,14 @@ export function lineupItems(ss: StartSitData, now = Date.now()): InboxItem[] {
     const better = s.best && s.best.id !== s.current?.id ? s.best : null
     const fix = better ? `Start ${better.name}.` : 'No better option on your bench.'
     if (!s.current) {
-      out.push({ id: `empty:${s.slot}`, tone: 'act', title: `Empty ${s.label} slot`, detail: fix, action: { kind: 'lineup' }, face: better ? faceOf(better) : undefined, lead: `Your ${s.label} slot is empty. ${fix}`, cta: 'Fix lineup' })
+      if (dismissed.has(`empty:${s.slot}`)) continue
+      out.push({ id: `empty:${s.slot}`, dismiss: { kind: 'lineup', keys: [{ key: `empty:${s.slot}`, label: `Empty ${s.label} slot. ${fix}` }] }, tone: 'act', title: `Empty ${s.label} slot`, detail: fix, action: { kind: 'lineup' }, face: better ? faceOf(better) : undefined, lead: `Your ${s.label} slot is empty. ${fix}`, cta: 'Fix lineup' })
     } else if (!s.current.startable) {
       flagged.add(s.current.id)
+      if (dismissed.has(`bad:${s.current.id}`)) continue
       out.push({
         id: `bad:${s.current.id}`,
+        dismiss: { kind: 'lineup', keys: [{ key: `bad:${s.current.id}`, label: `${s.current.name} in your lineup: ${s.current.flag}. ${fix}` }] },
         tone: 'act',
         title: s.current.name,
         detail: `In your lineup: ${s.current.flag}. ${fix}`,
@@ -80,10 +91,15 @@ export function lineupItems(ss: StartSitData, now = Date.now()): InboxItem[] {
       })
     }
   }
-  const swaps = ss.gain >= ss.minGain ? ss.changes.filter(c => !c.marginal && !(c.outPlayer && flagged.has(c.outPlayer.id)) && c.outPlayer) : []
+  const keyOf = (c: StartSitData['changes'][number]) => swapKey(c.inPlayer.id, c.outPlayer?.id ?? null)
+  const left = ss.changes.filter(c => !dismissed.has(keyOf(c)))
+  // With a swap dismissed, the gain is what the rest still add.
+  const gain = left.length === ss.changes.length ? ss.gain : left.reduce((sum, c) => sum + c.gain, 0)
+  const swaps = gain >= ss.minGain ? left.filter(c => !c.marginal && !(c.outPlayer && flagged.has(c.outPlayer.id)) && c.outPlayer) : []
   if (swaps.length) {
     const text = swaps.map(c => `Start ${c.inPlayer.name} over ${c.outPlayer!.name}.`).join(' ')
-    out.push({ id: 'swap', tone: 'act', title: `A better lineup gains ${ss.gain.toFixed(1)} points`, detail: text, action: { kind: 'lineup' }, face: faceOf(swaps[0].inPlayer), lead: `${text} A better lineup gains ${ss.gain.toFixed(1)} points.`, cta: 'Fix lineup' })
+    const keys = swaps.map(c => ({ key: keyOf(c), label: `Start ${c.inPlayer.name} over ${c.outPlayer!.name} for +${c.gain.toFixed(1)}.` }))
+    out.push({ id: 'swap', dismiss: { kind: 'lineup', keys }, tone: 'act', title: `A better lineup gains ${gain.toFixed(1)} points`, detail: text, action: { kind: 'lineup' }, face: faceOf(swaps[0].inPlayer), lead: `${text} A better lineup gains ${gain.toFixed(1)} points.`, cta: 'Fix lineup' })
   }
   const age = Math.floor((now - Date.parse(ss.sheet.modifiedAt)) / DAY_MS)
   if (age > SHEET_STALE_DAYS)

@@ -119,6 +119,10 @@ export type Settings = {
   hiddenLeagues?: string[]
   /** players marked taken by hand on a draft's Board, by draft id (the few most recent drafts) */
   draftMarks?: Record<string, string[]>
+  /** lineup suggestions you dismissed, by league and week (see dismiss.ts) */
+  dismissedLineup?: import('./dismiss').LineupDismissal[]
+  /** pending trades you resolved by hand: dismissed, refused or completed (see dismiss.ts) */
+  resolvedTrades?: import('./dismiss').TradeResolution[]
 }
 
 export type LeagueSummary = {

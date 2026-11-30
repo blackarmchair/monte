@@ -4,6 +4,7 @@
 // sends the lineup.
 import { sheetName } from '@monte/core/names'
 import { staleSheetNote } from '@monte/core/inbox'
+import { dismissLineup, lineupDismissed, restoreLineup, swapKey, type LineupDismissal } from '@monte/core/dismiss'
 import { useEffect, useMemo, useState } from 'react'
 import { ScrollView, Text, View } from 'react-native'
 import type { LeagueWeek } from '@monte/core/leagueWeek'
@@ -33,7 +34,7 @@ function simWins(diff: number, n: number): number {
 
 export default function Lineup() {
   const t = useTheme()
-  const { context, settings, dataVersion, sheet, hide } = useApp()
+  const { context, settings, setSettings, dataVersion, sheet, hide } = useApp()
   const leagueId = context?.league.league_id
   const [res, setRes] = useState<Result<StartSitData> | null>(null)
   const [busy, setBusy] = useState(false)
@@ -110,12 +111,19 @@ export default function Lineup() {
   }, [d, lw, subTotal, changed, total, winP])
   useEffect(() => setSim({ busy: false, text: null }), [total])
 
+  // Suggestions waved off this week: left out of the best swap, listed under Dismissed.
+  const waved = useMemo(() => (d ? lineupDismissed(settings ?? {}, leagueId, d.week) : []), [settings, leagueId, d])
+  const wavedKeys = useMemo(() => new Set(waved.map(w => w.key)), [waved])
+  // A dismissed "he can't play" or "empty slot" (from This week) also quiets the swap that fixes it.
+  const waivedSwap = (s: Swap) =>
+    wavedKeys.has(swapKey(s.inId, s.outId)) || (s.outId ? wavedKeys.has(`bad:${s.outId}`) : wavedKeys.has(`empty:${d?.slots[s.slot]?.slot}`))
+
   // Best single swap: a bench player into slot i, directly or by moving slot j's starter to i.
   const best = useMemo((): Swap | null => {
     if (!d) return null
     let top: Swap | null = null
     const consider = (s: Swap) => {
-      if (s.gain >= d.minGain && (!top || s.gain > top.gain)) top = s
+      if (s.gain >= d.minGain && (!top || s.gain > top.gain) && !waivedSwap(s)) top = s
     }
     for (const b of bench) {
       if (b.locked || benchOnly(b) || proj(b) <= 0) continue
@@ -132,7 +140,27 @@ export default function Lineup() {
       })
     }
     return top as Swap | null
-  }, [d, lineup, simOut]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [d, lineup, simOut, wavedKeys]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const dismissSwap = (s: Swap) => {
+    if (!d || !leagueId || !settings) return
+    const label = `Start ${players.get(s.inId)?.name ?? 'him'} over ${s.outId ? players.get(s.outId)?.name ?? 'him' : 'an empty slot'} for +${s.gain.toFixed(1)}.`
+    void setSettings({ dismissedLineup: dismissLineup(settings, [{ leagueId, week: d.week, key: swapKey(s.inId, s.outId), label }]) })
+  }
+  const restore = (w: LineupDismissal) => {
+    if (leagueId && settings) void setSettings({ dismissedLineup: restoreLineup(settings, leagueId, w.week, [w.key]) })
+  }
+  /** A dismissed suggestion, said with today's (possibly hidden) names; the saved words only as a fallback. */
+  const describe = (w: LineupDismissal) => {
+    const [kind, rest] = [w.key.slice(0, w.key.indexOf(':')), w.key.slice(w.key.indexOf(':') + 1)]
+    const nm = (id: string) => players.get(id)?.name
+    if (kind === 'swap') {
+      const [i, o] = rest.split('>')
+      if (nm(i) && (o === 'empty' || nm(o))) return `Start ${nm(i)} over ${o === 'empty' ? 'an empty slot' : nm(o)}.`
+    } else if (kind === 'bad' && nm(rest)) return `${nm(rest)} in your lineup: ${players.get(rest)!.flag || 'flagged'}.`
+    else if (kind === 'empty') return `Empty ${d?.slots.find(s => s.slot === rest)?.label ?? rest} slot.`
+    return hide ? 'A suggestion for a player no longer on your roster.' : w.label
+  }
 
   const applySwap = (s: Swap) => {
     setSel(null)
@@ -297,11 +325,11 @@ export default function Lineup() {
           </Hero>
 
           {best ? (
-            <Strip text={`Start ${name(best.inId)} over ${name(best.outId)} for +${best.gain.toFixed(1)}`} action="Apply" onPress={() => applySwap(best)} />
+            <Strip text={`Start ${name(best.inId)} over ${name(best.outId)} for +${best.gain.toFixed(1)}`} action="Apply" onPress={() => applySwap(best)} onDismiss={() => dismissSwap(best)} />
           ) : differs ? (
             <Strip text="Your changes aren't in Sleeper yet." action={setLabel} disabled={push.busy} onPress={sendLineup} />
           ) : (
-            <Notice tone="pos" message={`Lineup is optimal for this week.${opp && total < opp.total ? " You're the underdog on paper." : ''}`} />
+            <Notice tone="pos" message={`${waved.length ? 'No other suggestions this week.' : 'Lineup is optimal for this week.'}${opp && total < opp.total ? " You're the underdog on paper." : ''}`} />
           )}
           {best && differs && (
             <Row style={{ paddingHorizontal: 4 }}>
@@ -364,6 +392,20 @@ export default function Lineup() {
             )
           })}
 
+          {waved.length > 0 && (
+            <View style={{ gap: 6, paddingTop: 12 }}>
+              <T v="label">Dismissed this week · {waved.length}</T>
+              {waved.map(w => (
+                <Row key={w.key} gap={12} style={{ paddingVertical: 10, paddingHorizontal: 14, borderRadius: 14, backgroundColor: t.surf }}>
+                  <T v="small" c="mute" style={{ flex: 1 }}>
+                    {describe(w)}
+                  </T>
+                  <Btn kind="link" label="Restore" onPress={() => restore(w)} />
+                </Row>
+              ))}
+            </View>
+          )}
+
           <T v="small" c="mute" style={{ paddingTop: 8 }}>
             Ranks from {sheetName(d.sheet.name, hide)} › Week {d.boardWeek ?? '?'}. Proj is the sheet's rank mapped to the points per game that rank scored last season in this league's
             scoring. The order is the signal; totals are approximate.
@@ -375,14 +417,15 @@ export default function Lineup() {
   )
 }
 
-/** The suggestion strip: an acc-tint card with one line and one action. */
-function Strip({ text, action, onPress, disabled }: { text: string; action: string; onPress: () => void; disabled?: boolean }) {
+/** The suggestion strip: an acc-tint card with one line and one action, and maybe a Dismiss. */
+function Strip({ text, action, onPress, disabled, onDismiss }: { text: string; action: string; onPress: () => void; disabled?: boolean; onDismiss?: () => void }) {
   const t = useTheme()
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, paddingLeft: 18, paddingRight: 14, borderRadius: 18, backgroundColor: t.accTint }}>
       <T v="semi" style={{ flex: 1 }}>
         {text}
       </T>
+      {onDismiss && <Btn kind="link" size="sm" label="Dismiss" onPress={onDismiss} />}
       <Btn kind="primary" size="sm" label={action} onPress={onPress} disabled={disabled} style={{ minHeight: 40 }} />
     </View>
   )

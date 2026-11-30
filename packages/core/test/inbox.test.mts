@@ -55,6 +55,26 @@ describe('lineupItems', () => {
     assert.deepEqual(ids(lineupItems(ss({ slots: [slot({ current: bad, best: player('b') })], changes, gain: 9 }), NOW)), ['bad:a'])
   })
 
+  it('leaves out dismissed suggestions and counts only the swaps still standing', () => {
+    const changes = [
+      { slot: 'WR1', label: 'WR', inPlayer: player('b'), outPlayer: player('a'), gain: 3, marginal: false },
+      { slot: 'WR2', label: 'WR', inPlayer: player('d'), outPlayer: player('c'), gain: 2, marginal: false },
+    ]
+    const [both] = lineupItems(ss({ changes, gain: 5 }), NOW)
+    assert.deepEqual(both.dismiss?.kind === 'lineup' && both.dismiss.keys.map(k => k.key), ['swap:b>a', 'swap:d>c'])
+    const [one] = lineupItems(ss({ changes, gain: 5 }), NOW, new Set(['swap:b>a']))
+    assert.match(one.title, /gains 2\.0/)
+    assert.equal(one.detail, 'Start D over C.')
+    assert.deepEqual(lineupItems(ss({ changes, gain: 5 }), NOW, new Set(['swap:b>a', 'swap:d>c'])), [])
+  })
+
+  it('keeps a dismissed unstartable starter quiet, swap and all', () => {
+    const bad = player('a', { startable: false, flag: 'Out' })
+    const changes = [{ slot: 'WR1', label: 'WR', inPlayer: player('b'), outPlayer: bad, gain: 9, marginal: false }]
+    assert.deepEqual(lineupItems(ss({ slots: [slot({ current: bad, best: player('b') })], changes, gain: 9 }), NOW, new Set(['bad:a'])), [])
+    assert.deepEqual(lineupItems(ss({ slots: [slot({ current: null, best: player('b') })] }), NOW, new Set(['empty:WR1'])), [])
+  })
+
   it('warns about an old sheet', () => {
     assert.match(lineupItems(ss({ sheet: { name: 's', modifiedAt: '2026-10-20T00:00:00Z' } }), NOW)[0].title, /15 days old/)
   })

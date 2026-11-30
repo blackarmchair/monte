@@ -8,6 +8,7 @@ import { AppState, Linking, Pressable, View } from 'react-native'
 import { connectionItems, irItems, lineupItems, lowestNote, offerItems, orderInbox, waiverItems, type InboxAction, type InboxItem } from '@monte/core/inbox'
 import { hasKickedOff, matchupPollMs, type LeagueTrades, type LeagueWeek, type MatchPlayer, type MatchSide, type TradeTx } from '@monte/core/leagueWeek'
 import { offerRole } from '@monte/core/offers'
+import { dismissLineup, lineupDismissed, markLabel, resolveTrade, TRADE_MARKS, tradeMarks, unresolveTrade, type TradeMark } from '@monte/core/dismiss'
 import { bidProblem } from '@monte/core/sleeperWaivers'
 import { moveDrop, moveTitle, type WaiverDesk, type WaiverMove } from '@monte/core/waivers'
 import { teamLabel } from '@monte/core/names'
@@ -84,9 +85,14 @@ export function ThisWeek({ onTrades }: { onTrades: () => void }) {
   const waivers = useLoad(id => monte.waiverDesk(id, settings?.userId ?? ''))
   const desk = waivers.res?.ok ? waivers.res.value : null
   const lt = trades.res?.ok ? trades.res.value : null
+  const leagueId = context?.league.league_id
+  const marks = tradeMarks(settings ?? {}, leagueId)
   const received = (lt?.pending ?? []).filter(tx => offerRole(tx, me) === 'received')
-  const offers = offerItems(received.map(tx => ({ tx, from: x.teamName(tx.creator) || 'Another team', verdict: x.readOffer(tx).label })))
-  const fixes = lineup.res?.ok ? lineupItems(lineup.res.value) : []
+  const resolvedCount = received.filter(tx => marks.has(tx.id)).length
+  const offers = offerItems(received.filter(tx => !marks.has(tx.id)).map(tx => ({ tx, from: x.teamName(tx.creator) || 'Another team', verdict: x.readOffer(tx).label })))
+  const ssWeek = lineup.res?.ok ? lineup.res.value.week : undefined
+  const waved = lineupDismissed(settings ?? {}, leagueId, ssWeek)
+  const fixes = lineup.res?.ok ? lineupItems(lineup.res.value, undefined, new Set(waved.map(d => d.key))) : []
   const ir = irItems(desk?.ir ?? null)
   const items = orderInbox([
     ...ir.filter(i => i.id.startsWith('ir-off')),
@@ -129,6 +135,18 @@ export function ThisWeek({ onTrades }: { onTrades: () => void }) {
     lineup.load()
   }
   const ctaOf = (i: InboxItem) => (i.action.kind === 'ir' && irBusy === i.action.id ? 'Moving…' : i.cta ?? 'Open')
+  // Waved off here, it's still on Lineup (Dismissed) or Trades (Resolved) to bring back.
+  const dismiss = (i: InboxItem) => {
+    const d = i.dismiss
+    if (!d || !leagueId || !settings) return
+    if (d.kind === 'trade') {
+      void setSettings({ resolvedTrades: resolveTrade(settings, leagueId, d.txId, 'dismissed') })
+      return showToast('Offer dismissed. It’s under Resolved on Trades.')
+    }
+    if (ssWeek == null) return
+    void setSettings({ dismissedLineup: dismissLineup(settings, d.keys.map(k => ({ leagueId, week: ssWeek, ...k }))) })
+    showToast('Dismissed. It’s under Dismissed on Lineup.')
+  }
   const refreshAll = () => {
     trades.load()
     lineup.load()
@@ -156,7 +174,14 @@ export function ThisWeek({ onTrades }: { onTrades: () => void }) {
           <T v="bold" size={18}>
             {top.lead ?? top.title}
           </T>
-          <Btn kind="primary" label={ctaOf(top)} disabled={!!irBusy} onPress={() => run(top.action)} style={{ alignSelf: 'flex-start' }} />
+          <Row gap={16}>
+            <Btn kind="primary" label={ctaOf(top)} disabled={!!irBusy} onPress={() => run(top.action)} />
+            {top.dismiss && (
+              <T v="smallSemi" c="acc" onPress={() => dismiss(top)}>
+                Dismiss
+              </T>
+            )}
+          </Row>
         </View>
       )}
       {trades.res && !trades.res.ok && <ErrorBox message={trades.res.error} onRetry={trades.load} />}
@@ -175,9 +200,29 @@ export function ThisWeek({ onTrades }: { onTrades: () => void }) {
               key={i.id}
               item={i}
               onPress={() => (i.action.kind === 'ir' ? openPlayer(i.action.id, i.action.name) : run(i.action))}
-              button={i.action.kind === 'ir' ? <Btn size="sm" label={ctaOf(i)} disabled={!!irBusy} onPress={() => run(i.action)} /> : null}
+              button={
+                i.action.kind === 'ir' ? (
+                  <Btn size="sm" label={ctaOf(i)} disabled={!!irBusy} onPress={() => run(i.action)} />
+                ) : i.dismiss ? (
+                  <Btn size="sm" label="Dismiss" onPress={() => dismiss(i)} />
+                ) : null
+              }
             />
           ))}
+        </View>
+      )}
+      {(waved.length > 0 || resolvedCount > 0) && (
+        <View style={{ gap: 6 }}>
+          {waved.length > 0 && (
+            <T v="small" c="mute" onPress={() => router.navigate('/lineup')}>
+              {waved.length} lineup suggestion{waved.length === 1 ? '' : 's'} dismissed ›
+            </T>
+          )}
+          {resolvedCount > 0 && (
+            <T v="small" c="mute" onPress={onTrades}>
+              {resolvedCount} offer{resolvedCount === 1 ? '' : 's'} resolved by hand ›
+            </T>
+          )}
         </View>
       )}
       {worth.length > 0 && x.d && (
@@ -455,11 +500,22 @@ const ago = (ms: number) => {
 }
 
 export function Trades() {
-  const { context } = useApp()
+  const { context, settings, setSettings } = useApp()
+  const { showToast } = useOverlay()
   const { res, busy, load } = useLoad(id => monte.leagueTrades(id))
   const lt: LeagueTrades | null = res?.ok ? res.value : null
   const me = context?.myRosterId ?? null
-  const open = (lt?.pending ?? []).filter(t => me == null || t.sides.some(s => s.rosterId === me))
+  const leagueId = context?.league.league_id
+  const marks = tradeMarks(settings ?? {}, leagueId)
+  const mine = (lt?.pending ?? []).filter(t => me == null || t.sides.some(s => s.rosterId === me))
+  const open = mine.filter(t => !marks.has(t.id))
+  // Only what Sleeper still has pending: once it completes or lapses there, the mark has done its job.
+  const resolved = mine.filter(t => marks.has(t.id)).sort((a, b) => marks.get(b.id)!.at - marks.get(a.id)!.at)
+  const mark = (t: TradeTx, m: TradeMark | null) => {
+    if (!leagueId || !settings) return
+    void setSettings({ resolvedTrades: m ? resolveTrade(settings, leagueId, t.id, m) : unresolveTrade(settings, leagueId, t.id) })
+    showToast(m ? `Marked ${markLabel(m).toLowerCase()}. Nothing was sent to Sleeper.` : 'Back in your open offers')
+  }
   return (
     <View style={{ gap: 20 }}>
       <Head title="Trades" busy={busy} onRefresh={load} />
@@ -476,8 +532,18 @@ export function Trades() {
               No open offers.
             </T>
           ) : (
-            open.map(t => <TradeCard key={t.id} t={t} onAnswered={load} />)
+            open.map(t => <TradeCard key={t.id} t={t} onAnswered={load} onMark={m => mark(t, m)} />)
           )}
+        </Block>
+      )}
+      {resolved.length > 0 && (
+        <Block title={`Resolved by you · ${resolved.length}`}>
+          <T v="small" c="mute">
+            Still open in Sleeper, but settled as far as Monte is concerned. Undo puts one back.
+          </T>
+          {resolved.map(t => (
+            <TradeCard key={t.id} t={t} marked={marks.get(t.id)!.mark} onMark={m => mark(t, m)} />
+          ))}
         </Block>
       )}
       {lt && (
@@ -573,10 +639,32 @@ function OfferActions({ t: tx, onAnswered }: { t: TradeTx; onAnswered: () => voi
   )
 }
 
-function TradeCard({ t: tx, onAnswered }: { t: TradeTx; onAnswered?: () => void }) {
+/** Settle a pending trade in Monte only: refused, completed, or just out of the way. */
+function MarkRow({ onMark, onClose }: { onMark: (m: TradeMark) => void; onClose: () => void }) {
+  return (
+    <Row gap={8}>
+      {TRADE_MARKS.map(m => (
+        <Btn
+          key={m.mark}
+          size="sm"
+          label={m.label}
+          style={{ flex: 1 }}
+          onPress={() => {
+            onClose()
+            onMark(m.mark)
+          }}
+        />
+      ))}
+      <Btn size="sm" kind="link" label="Back" onPress={onClose} />
+    </Row>
+  )
+}
+
+function TradeCard({ t: tx, onAnswered, marked, onMark }: { t: TradeTx; onAnswered?: () => void; marked?: TradeMark; onMark?: (m: TradeMark | null) => void }) {
   const t = useTheme()
   const { context, openPlayer } = useApp()
   const { byId, teamName } = useTrade()
+  const [marking, setMarking] = useState(false)
   const me = context?.myRosterId ?? null
   const sides = [...tx.sides].sort((a, b) => Number(b.rosterId === me) - Number(a.rosterId === me))
   const status =
@@ -584,17 +672,28 @@ function TradeCard({ t: tx, onAnswered }: { t: TradeTx; onAnswered?: () => void 
       ? `Week ${tx.week} · ${ago(tx.created)}`
       : `${tx.creator === me ? 'You sent this' : tx.creator != null ? `From ${teamName(tx.creator)}` : 'Open'} · ${ago(tx.created)}`
   return (
-    <Card gap={12}>
+    <Card gap={12} style={marked ? { opacity: 0.75 } : undefined}>
       <Row style={{ justifyContent: 'space-between' }}>
-        <T v="small" c="mute" lines={1} style={{ flexShrink: 1 }}>
-          {status}
-        </T>
-        {tx.status === 'proposed' && context && (
-          <T v="smallSemi" c="acc" onPress={() => void Linking.openURL(`https://sleeper.com/leagues/${context.league.league_id}/trades`)}>
-            Open in Sleeper ↗
+        <Row gap={8} style={{ flexShrink: 1 }}>
+          {marked && <Tag label={markLabel(marked)} tone="mid" />}
+          <T v="small" c="mute" lines={1} style={{ flexShrink: 1 }}>
+            {status}
           </T>
-        )}
+        </Row>
+        <Row gap={14}>
+          {tx.status === 'proposed' && onMark && !marking && (
+            <T v="smallSemi" c="acc" onPress={() => (marked ? onMark(null) : setMarking(true))}>
+              {marked ? 'Undo' : 'Resolve…'}
+            </T>
+          )}
+          {tx.status === 'proposed' && context && (
+            <T v="smallSemi" c="acc" onPress={() => void Linking.openURL(`https://sleeper.com/leagues/${context.league.league_id}/trades`)}>
+              Sleeper ↗
+            </T>
+          )}
+        </Row>
       </Row>
+      {marking && onMark && <MarkRow onMark={onMark} onClose={() => setMarking(false)} />}
       {sides.map(s => (
         <View key={s.rosterId} style={{ gap: 6 }}>
           <Row gap={10}>

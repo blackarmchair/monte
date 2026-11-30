@@ -4,6 +4,7 @@
 // the lineup on screen.
 import { sheetName } from '@shared/names'
 import { staleSheetNote } from '@shared/inbox'
+import { dismissLineup, lineupDismissed, restoreLineup, swapKey, type LineupDismissal } from '@shared/dismiss'
 import { useEffect, useMemo, useState } from 'react'
 import type { LeagueWeek } from '@shared/leagueWeek'
 import { basisLabel, compareBases } from '@shared/projBasis'
@@ -32,7 +33,7 @@ function simWins(diff: number, n: number): number {
 type Sent = { lineup: Array<string | null>; starters: string[] }
 
 export default function Lineup() {
-  const { context, settings, settingsSaved, dataVersion, sheet, hide, showToast } = useApp()
+  const { context, settings, setSettings, settingsSaved, dataVersion, sheet, hide, showToast } = useApp()
   const leagueId = context?.league.league_id
   const [res, setRes] = useState<Result<StartSitData> | null>(null)
   const [busy, setBusy] = useState(false)
@@ -107,12 +108,19 @@ export default function Lineup() {
   }, [d, lw, subTotal, changed, total, winP])
   useEffect(() => setSim({ busy: false, text: null }), [total])
 
+  // Suggestions waved off this week: left out of the best swap, listed under Dismissed.
+  const waved = useMemo(() => (d ? lineupDismissed(settings, leagueId, d.week) : []), [settings, leagueId, d])
+  const wavedKeys = useMemo(() => new Set(waved.map(w => w.key)), [waved])
+  // A dismissed "he can't play" or "empty slot" (from This week) also quiets the swap that fixes it.
+  const waivedSwap = (s: Swap) =>
+    wavedKeys.has(swapKey(s.inId, s.outId)) || (s.outId ? wavedKeys.has(`bad:${s.outId}`) : wavedKeys.has(`empty:${d?.slots[s.slot]?.slot}`))
+
   // Best single swap: a bench player into slot i, directly or by moving slot j's starter to i.
   const best = useMemo((): Swap | null => {
     if (!d) return null
     let top: Swap | null = null
     const consider = (s: Swap) => {
-      if (s.gain >= d.minGain && (!top || s.gain > top.gain)) top = s
+      if (s.gain >= d.minGain && (!top || s.gain > top.gain) && !waivedSwap(s)) top = s
     }
     for (const b of bench) {
       if (b.locked || benchOnly(b) || proj(b) <= 0) continue
@@ -129,7 +137,25 @@ export default function Lineup() {
       })
     }
     return top as Swap | null
-  }, [d, lineup, simOut]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [d, lineup, simOut, wavedKeys]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const dismissSwap = (s: Swap) => {
+    if (!d || !leagueId) return
+    const label = `Start ${players.get(s.inId)?.name ?? 'him'} over ${s.outId ? players.get(s.outId)?.name ?? 'him' : 'an empty slot'} for +${s.gain.toFixed(1)}.`
+    void setSettings({ dismissedLineup: dismissLineup(settings, [{ leagueId, week: d.week, key: swapKey(s.inId, s.outId), label }]) })
+  }
+  const restore = (w: LineupDismissal) => leagueId && void setSettings({ dismissedLineup: restoreLineup(settings, leagueId, w.week, [w.key]) })
+  /** A dismissed suggestion, said with today's (possibly hidden) names; the saved words only as a fallback. */
+  const describe = (w: LineupDismissal) => {
+    const [kind, rest] = [w.key.slice(0, w.key.indexOf(':')), w.key.slice(w.key.indexOf(':') + 1)]
+    const nm = (id: string) => players.get(id)?.name
+    if (kind === 'swap') {
+      const [i, o] = rest.split('>')
+      if (nm(i) && (o === 'empty' || nm(o))) return `Start ${nm(i)} over ${o === 'empty' ? 'an empty slot' : nm(o)}.`
+    } else if (kind === 'bad' && nm(rest)) return `${nm(rest)} in your lineup: ${players.get(rest)!.flag || 'flagged'}.`
+    else if (kind === 'empty') return `Empty ${d?.slots.find(s => s.slot === rest)?.label ?? rest} slot.`
+    return hide ? 'A suggestion for a player no longer on your roster.' : w.label
+  }
 
   const applySwap = (s: Swap) => {
     setSel(null)
@@ -291,10 +317,11 @@ export default function Lineup() {
                   ? `Start ${name(best.inId)} over ${name(best.outId)} for +${best.gain.toFixed(1)} pts.`
                   : differs
                   ? "Your changes aren't in Sleeper yet."
-                  : `Your lineup is optimal for this week.${opp && total < opp.total ? " You're the underdog on paper." : ''}`}
+                  : `${waved.length ? 'No other suggestions this week.' : 'Your lineup is optimal for this week.'}${opp && total < opp.total ? " You're the underdog on paper." : ''}`}
               </span>
               <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
                 {best && <Btn kind="primary" label="Apply swap" onClick={() => applySwap(best)} style={{ minHeight: 42 }} />}
+                {best && <Link label="Dismiss" onClick={() => dismissSwap(best)} />}
                 {differs && <Btn kind={best ? 'secondary' : 'primary'} label={setLabel} disabled={push.busy} onClick={sendLineup} style={{ minHeight: 42 }} />}
                 {changed && (
                   <Link
@@ -311,7 +338,7 @@ export default function Lineup() {
             )}
           </div>
           {!best && !differs && !changed && (
-            <Notice tone="pos" message={`Your lineup is optimal for this week.${opp && total < opp.total ? " You're the underdog on paper." : ''}`} />
+            <Notice tone="pos" message={`${waved.length ? 'No other suggestions this week.' : 'Your lineup is optimal for this week.'}${opp && total < opp.total ? " You're the underdog on paper." : ''}`} />
           )}
           {cmpOpen && (
             <ProjCompare
@@ -379,6 +406,20 @@ export default function Lineup() {
               })}
             </div>
           </div>
+
+          {waved.length > 0 && (
+            <section className="stack" style={{ gap: 6 }}>
+              <span className="label">Dismissed this week · {waved.length}</span>
+              {waved.map(w => (
+                <div key={w.key} className="row" style={{ gap: 14, padding: '8px 14px', borderRadius: 14, background: 'var(--surf)' }}>
+                  <span className="small mute" style={{ flex: 1, minWidth: 0 }}>
+                    {describe(w)}
+                  </span>
+                  <Link label="Restore" onClick={() => restore(w)} />
+                </div>
+              ))}
+            </section>
+          )}
 
           <div className="row" style={{ gap: 16, alignItems: 'flex-start' }}>
             <span className="small mute" style={{ flex: 1, maxWidth: 820 }}>
