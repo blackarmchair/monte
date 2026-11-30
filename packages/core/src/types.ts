@@ -213,6 +213,8 @@ export type BBResult = {
   forced: Record<number, number[]>
   /** added by Monte: the next unfinished week's head-to-head pairs, for what-if toggles */
   whatIf: { week: number; pairs: Array<[number, number]> } | null
+  /** added by Monte: every remaining week's head-to-head pairs, soonest first (absent on older runs) */
+  whatIfs?: Array<{ week: number; pairs: Array<[number, number]> }>
   ranAt: string
 }
 

@@ -8,6 +8,7 @@ import type { LeagueWeek } from '@monte/core/leagueWeek'
 import type { BBResult, BBTeam, LeagueContext } from '@monte/core/types'
 import { newSeed, sameRunParams } from '@monte/core/seed'
 import { projectedSlots } from '@monte/core/slots'
+import { clearWeek, forcedCount, forcedWeeks, pruneForced, toggleWinner, whatIfWeeks } from '@monte/core/whatIf'
 import { monte } from '@/lib/monte'
 import { useApp, type Forced } from '@/lib/store'
 import { useOverlay } from '@/ui/overlay'
@@ -79,6 +80,15 @@ export default function PickOdds() {
   useEffect(() => {
     if (result && result.simulations !== o.sims && !run.busy) o.runNow({})
   }, [o.sims]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Picks for a week that has since been played come off, and the run follows.
+  const openWeeks = whatIfWeeks(result)
+  useEffect(() => {
+    const kept = result?.whatIfs && !run.busy ? pruneForced(o.forced, openWeeks) : null
+    if (kept) {
+      o.setForced(kept)
+      o.runNow({ forced: kept })
+    }
+  }, [openWeeks.map(w => w.week).join(',')]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!context) return <Loading label="Loading league…" />
 
@@ -90,8 +100,9 @@ export default function PickOdds() {
   const firsts = picks.filter(p => p.round === 1)
   const top3Firsts = firsts.reduce((s, p) => s + top3(byId.get(p.originalRosterId)?.slotDist), 0)
   const top3Delta = top3Firsts - firsts.reduce((s, p) => s + top3(baseById.get(p.originalRosterId)?.slotDist), 0)
-  const whatIf = result?.whatIf ?? base?.whatIf ?? null
-  const nSet = whatIf ? (o.forced[whatIf.week] ?? []).length : 0
+  const weeks = whatIfWeeks(result?.whatIfs || result?.whatIf ? result : base)
+  const nSet = forcedCount(o.forced, weeks)
+  const setWeeks = forcedWeeks(o.forced, weeks)
   const me = context.myRosterId
 
   const { lead, team: leadTeam, slot: leadSlot } = leadFirst(context, result)
@@ -126,7 +137,13 @@ export default function PickOdds() {
           </T>
         )}
         <Btn
-          label={whatIf && whatIf.pairs.length ? (nSet ? `What-if: ${nSet} result${nSet === 1 ? '' : 's'} set` : `Try week ${whatIf.week} what-ifs`) : 'Simulation settings'}
+          label={
+            weeks.length
+              ? nSet
+                ? `What-if: ${nSet} result${nSet === 1 ? '' : 's'} in week${setWeeks.length === 1 ? '' : 's'} ${setWeeks.join(', ')}`
+                : `Try what-ifs, weeks ${weeks[0].week}${weeks.length > 1 ? `–${weeks[weeks.length - 1].week}` : ''}`
+              : 'Simulation settings'
+          }
           onPress={() => openSheet(<WhatIfSheet />)}
           style={{ marginTop: 6 }}
         />
@@ -222,8 +239,12 @@ function WhatIfSheet() {
   const [err, setErr] = useState(o.err)
   /** Matchups' win chances for this week, shown on the buttons when it's the what-if week */
   const [week, setWeek] = useState<LeagueWeek | null>(null)
+  /** the what-if week on show; unset = the first one still open */
+  const [wiWeek, setWiWeek] = useState<number | null>(null)
   const result = run.result
-  const whatIf = result?.whatIf ?? run.base?.whatIf ?? null
+  const base = run.base && (!result || sameRunParams(run.base, result)) ? run.base : result
+  const weeks = whatIfWeeks(result?.whatIfs || result?.whatIf ? result : base)
+  const whatIf = weeks.find(w => w.week === wiWeek) ?? weeks[0] ?? null
   useEffect(() => {
     const id = context?.league.league_id
     if (!id) return
@@ -235,17 +256,23 @@ function WhatIfSheet() {
   }, [context?.league.league_id])
   if (!context) return null
   const winners = whatIf ? o.forced[whatIf.week] ?? [] : []
+  const nSet = forcedCount(o.forced, weeks)
   const nameOf = new Map(context.rosters.map(r => [r.roster_id, r.display_name]))
-  const winPct = new Map(week && whatIf && week.week === whatIf.week ? week.matchups.flatMap(m => m.sides.map(s => [s.rosterId, s.winPct] as const)) : [])
+  // This week's chances come from Matchups (live scores included); later weeks from the baseline
+  // sim's share of wins, which no what-if has pushed to 100%.
+  const winPct = new Map<number, number>(
+    week && whatIf && week.week === whatIf.week
+      ? week.matchups.flatMap(m => m.sides.map(s => [s.rosterId, s.winPct] as const))
+      : Object.entries((whatIf && base?.weekWinPct?.[whatIf.week]) ?? {}).map(([rid, p]) => [Number(rid), p] as const),
+  )
   const { lead, slot } = leadFirst(context, result)
 
-  const pickWinner = (rid: number, opp: number) => {
-    if (!whatIf) return
-    const w = winners.filter(x => x !== rid && x !== opp)
-    const next = { ...o.forced, [whatIf.week]: winners.includes(rid) ? w : [...w, rid] }
+  const setAndRun = (next: Forced, now = false) => {
     o.setForced(next)
-    o.runSoon({ forced: next })
+    if (now) o.runNow({ forced: next })
+    else o.runSoon({ forced: next })
   }
+  const pickWinner = (rid: number, opp: number) => whatIf && setAndRun(toggleWinner(o.forced, whatIf.week, rid, opp))
 
   return (
     <View style={{ gap: 10 }}>
@@ -255,19 +282,33 @@ function WhatIfSheet() {
             <T v="bold" size={20}>
               Week {whatIf.week} what-if
             </T>
-            {winners.length > 0 && (
-              <Btn
-                kind="link"
-                label="Reset"
-                onPress={() => {
-                  o.setForced({})
-                  o.runNow({ forced: {} })
-                }}
-              />
-            )}
+            <Row gap={14}>
+              {winners.length > 0 && nSet > winners.length && <Btn kind="link" label="Clear week" onPress={() => setAndRun(clearWeek(o.forced, whatIf.week), true)} />}
+              {nSet > 0 && <Btn kind="link" label={nSet > winners.length ? 'Reset all' : 'Reset'} onPress={() => setAndRun({}, true)} />}
+            </Row>
           </Row>
+          {weeks.length > 1 && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+              {weeks.map(w => {
+                const on = w.week === whatIf.week
+                const n = o.forced[w.week]?.length ?? 0
+                return (
+                  <Pressable
+                    key={w.week}
+                    onPress={() => setWiWeek(w.week)}
+                    accessibilityLabel={`Week ${w.week}${n ? `, ${n} result${n === 1 ? '' : 's'} set` : ''}`}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 34, paddingHorizontal: 12, borderRadius: 999, backgroundColor: on ? t.ink : t.surf }}
+                  >
+                    <Text style={{ fontFamily: font.sansBold, fontSize: 13, color: on ? t.card : t.ink2 }}>Wk {w.week}</Text>
+                    {n > 0 && <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: t.acc }} />}
+                  </Pressable>
+                )
+              })}
+            </ScrollView>
+          )}
           <T size={14} c="ink2">
-            Tap who you think wins.{lead ? ' Your 1st updates live: ' : ''}
+            Tap who you think wins{weeks.length > 1 ? ', in as many weeks as you like' : ''}.{nSet > winners.length ? ` ${nSet} results set across weeks.` : ''}
+            {lead ? ' Your 1st updates live: ' : ''}
             {lead && (
               <Text style={{ fontFamily: font.sansBold, color: t.ink }}>
                 {run.busy ? '…' : `1.${pad2(slot)}`}

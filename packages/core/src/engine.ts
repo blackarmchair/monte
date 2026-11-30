@@ -53,18 +53,22 @@ export async function runEngineJob(job: EngineJob): Promise<unknown> {
       print: false,
       onInputs: job.archive ? s => (snapshot = s) : undefined,
     })
-    // The what-if week is the next one without a final score: its head-to-head pairs, so the
-    // UI can offer "pick the winner" toggles for it.
-    const week = res.inProgressWeek ?? res.weeks.find(w => w > res.currentWeek) ?? null
-    let whatIf: { week: number; pairs: Array<[number, number]> } | null = null
-    if (week != null) {
-      const byMatchup = new Map<number, number[]>()
-      for (const m of (await getWeekMatchups(week, job.leagueId)) as Array<{ roster_id: number; matchup_id: number | null }>) {
-        if (m?.roster_id == null || m?.matchup_id == null) continue
-        byMatchup.set(m.matchup_id, [...(byMatchup.get(m.matchup_id) ?? []), m.roster_id])
-      }
-      whatIf = { week, pairs: [...byMatchup.values()].filter(p => p.length === 2).map(p => [p[0], p[1]] as [number, number]) }
-    }
+    // What-if weeks: every week without a final score (the one in progress, then the rest of the
+    // regular season), each with its head-to-head pairs, so the UI can offer "pick the winner"
+    // toggles for any of them. `whatIf` stays the first, for anything reading the old shape.
+    const open = [...(res.inProgressWeek != null ? [res.inProgressWeek] : []), ...res.weeks.filter(w => w > res.currentWeek && w !== res.inProgressWeek)]
+    const whatIfs = await Promise.all(
+      open.map(async week => {
+        const byMatchup = new Map<number, number[]>()
+        const rows = ((await getWeekMatchups(week, job.leagueId).catch(() => [])) ?? []) as Array<{ roster_id: number; matchup_id: number | null }>
+        for (const m of rows) {
+          if (m?.roster_id == null || m?.matchup_id == null) continue
+          byMatchup.set(m.matchup_id, [...(byMatchup.get(m.matchup_id) ?? []), m.roster_id])
+        }
+        return { week, pairs: [...byMatchup.values()].filter(p => p.length === 2).map(p => [p[0], p[1]] as [number, number]) }
+      }),
+    )
+    const whatIf = whatIfs[0] ?? null
     return {
       ...res,
       strengthCV: job.strengthCV,
@@ -72,6 +76,7 @@ export async function runEngineJob(job: EngineJob): Promise<unknown> {
       model: job.model,
       forced: job.forced,
       whatIf,
+      whatIfs,
       ranAt: new Date().toISOString(),
       ...(snapshot ? { snapshot } : {}),
     }

@@ -1,12 +1,13 @@
 // Pick odds: on the left your 1st, a card per pick you own, and the projected order with a heat
-// strip per team; on the right (sticky) the selected team's distribution above next week's
-// what-if (click winners, projection error, model, seed). Every control reruns the sim (what-if
+// strip per team; on the right (sticky) the selected team's distribution above the what-ifs (pick
+// a week, click winners; any number of weeks at once), projection error, model and seed. Every control reruns the sim (what-if
 // clicks debounced); the old result stays on screen, dimmed, while a new one computes.
 import { useEffect, useState } from 'react'
 import type { LeagueWeek } from '@shared/leagueWeek'
 import type { BBResult, LeagueContext } from '@shared/types'
 import { newSeed, sameRunParams } from '@shared/seed'
 import { projectedSlots } from '@shared/slots'
+import { clearWeek, forcedCount, pruneForced, toggleWinner, whatIfWeeks } from '@shared/whatIf'
 import { useApp, type Forced } from './store'
 import { Btn, DistBars, Empty, ErrorBox, grad, Histogram, Link, Loading, num, pad2, RING, RING_SOFT, Seg, teamColor } from './ui'
 
@@ -52,6 +53,8 @@ export default function PickOdds() {
   const [selCard, setSelCard] = useState<string | null>(null)
   /** Matchups' win chances for this week, shown on the what-if buttons when it's the what-if week */
   const [week, setWeek] = useState<LeagueWeek | null>(null)
+  /** the what-if week on show; unset = the first one still open */
+  const [wiWeek, setWiWeek] = useState<number | null>(null)
 
   const runNow = (o: RunOpts) => {
     window.clearTimeout(timer)
@@ -77,6 +80,15 @@ export default function PickOdds() {
       live = false
     }
   }, [context?.league.league_id])
+  // Picks for a week that has since been played come off, and the run follows.
+  const openWeeks = whatIfWeeks(result)
+  useEffect(() => {
+    const kept = result?.whatIfs && !run.busy ? pruneForced(forced, openWeeks) : null
+    if (kept) {
+      setForced(kept)
+      runNow({ forced: kept })
+    }
+  }, [openWeeks.map(w => w.week).join(',')]) // eslint-disable-line react-hooks/exhaustive-deps
   // A sims change in Settings reruns once the run on screen used a different count.
   useEffect(() => {
     if (result && result.simulations !== sims && !run.busy) runNow({})
@@ -92,10 +104,19 @@ export default function PickOdds() {
   const firsts = picks.filter(p => p.round === 1)
   const top3Firsts = firsts.reduce((s, p) => s + top3(byId.get(p.originalRosterId)?.slotDist), 0)
   const top3Delta = top3Firsts - firsts.reduce((s, p) => s + top3(baseById.get(p.originalRosterId)?.slotDist), 0)
-  const whatIf = result?.whatIf ?? base?.whatIf ?? null
+  const weeks = whatIfWeeks(result?.whatIfs || result?.whatIf ? result : base)
+  const whatIf = weeks.find(w => w.week === wiWeek) ?? weeks[0] ?? null
   const winners = whatIf ? forced[whatIf.week] ?? [] : []
+  const nSet = forcedCount(forced, weeks)
   const nameOf = new Map(context.rosters.map(r => [r.roster_id, r.display_name]))
-  const winPct = new Map(week && whatIf && week.week === whatIf.week ? week.matchups.flatMap(m => m.sides.map(s => [s.rosterId, s.winPct] as const)) : [])
+  // This week's chances come from Matchups (live scores included); later weeks from the baseline
+  // sim's share of wins, which no what-if has pushed to 100%.
+  const winPct = new Map<number, number>(
+    week && whatIf && week.week === whatIf.week
+      ? week.matchups.flatMap(m => m.sides.map(s => [s.rosterId, s.winPct] as const))
+      : Object.entries((whatIf && base?.weekWinPct?.[whatIf.week]) ?? {}).map(([rid, p]) => [Number(rid), p] as const),
+  )
+  const pctSource = week && whatIf && week.week === whatIf.week ? 'Matchups' : 'sim'
   const me = context.myRosterId
 
   const { lead, team: leadTeam, slot: leadSlot } = leadFirst(context, result)
@@ -113,13 +134,12 @@ export default function PickOdds() {
   const selId = sel ?? lead?.originalRosterId ?? me ?? order[0]?.roster_id
   const selTeam = selId != null ? byId.get(selId) : undefined
 
-  const pickWinner = (rid: number, opp: number) => {
-    if (!whatIf) return
-    const w = winners.filter(x => x !== rid && x !== opp)
-    const next = { ...forced, [whatIf.week]: winners.includes(rid) ? w : [...w, rid] }
+  const setAndRun = (next: Forced, now = false) => {
     setForced(next)
-    runSoon({ forced: next })
+    if (now) runNow({ forced: next })
+    else runSoon({ forced: next })
   }
+  const pickWinner = (rid: number, opp: number) => whatIf && setAndRun(toggleWinner(forced, whatIf.week, rid, opp))
 
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 400px', gap: 24, alignItems: 'start' }}>
@@ -247,18 +267,33 @@ export default function PickOdds() {
             <>
               <div className="row" style={{ justifyContent: 'space-between' }}>
                 <span style={{ fontWeight: 700, fontSize: 18 }}>Week {whatIf.week} what-if</span>
-                {winners.length > 0 && (
-                  <Link
-                    label="Reset"
-                    onClick={() => {
-                      setForced({})
-                      runNow({ forced: {} })
-                    }}
-                  />
-                )}
+                <span className="row" style={{ gap: 12 }}>
+                  {winners.length > 0 && nSet > winners.length && <Link label="Clear week" onClick={() => setAndRun(clearWeek(forced, whatIf.week), true)} />}
+                  {nSet > 0 && <Link label={nSet > winners.length ? 'Reset all' : 'Reset'} onClick={() => setAndRun({}, true)} />}
+                </span>
               </div>
+              {weeks.length > 1 && (
+                <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                  {weeks.map(w => {
+                    const on = w.week === whatIf.week
+                    const n = forced[w.week]?.length ?? 0
+                    return (
+                      <button
+                        key={w.week}
+                        onClick={() => setWiWeek(w.week)}
+                        title={n ? `${n} result${n === 1 ? '' : 's'} set` : undefined}
+                        style={{ display: 'flex', alignItems: 'center', gap: 5, minHeight: 30, padding: '0 10px', borderRadius: 999, fontSize: 13, fontWeight: 700, background: on ? 'var(--ink)' : 'var(--surf2)', color: on ? 'var(--card)' : 'var(--ink2)' }}
+                      >
+                        Wk {w.week}
+                        {n > 0 && <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--acc)' }} />}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
               <div className="sub" style={{ fontSize: 14 }}>
-                Click who you think wins.
+                Click who you think wins{weeks.length > 1 ? ', in as many weeks as you like' : ''}.
+                {nSet > winners.length && ` ${nSet} result${nSet === 1 ? '' : 's'} set across weeks.`}
                 {lead && (
                   <>
                     {' '}
@@ -276,7 +311,7 @@ export default function PickOdds() {
                       <button
                         key={rid}
                         onClick={() => pickWinner(rid, i === 0 ? b : a)}
-                        title={pct != null ? `${Math.round(pct * 100)}% to win (Matchups)` : undefined}
+                        title={pct != null ? `${Math.round(pct * 100)}% to win (${pctSource})` : undefined}
                         style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, minWidth: 0, minHeight: 42, padding: '0 10px', borderRadius: 12, background: won ? 'var(--acc)' : 'var(--surf2)', color: won ? 'var(--acc-ink)' : lost ? 'var(--mute)' : 'var(--ink)', fontSize: 13, fontWeight: 600 }}
                       >
                         <span className="trunc">{nameOf.get(rid) ?? `Roster ${rid}`}</span>
