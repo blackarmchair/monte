@@ -24,7 +24,8 @@ export function useOverview() {
     if (!leagueId || !sheet) return
     if (!tick && last?.key === key && last.res.ok) return setRes(last.res)
     let live = true
-    setRes(null)
+    // A new league starts blank; the same league (a roster or sheet change) keeps showing until the new data lands.
+    if (!last?.key.startsWith(`${leagueId}|`)) setRes(null)
     void monte.leagueOverview(leagueId).then(r => {
       last = { key, res: r }
       if (live) setRes(r)
@@ -43,4 +44,17 @@ export function useOverview() {
   const rows = useMemo(() => (data ? buildRows(data, bbBase.result) : []), [data, bbBase.result])
   const n = data?.teams.length ?? context?.rosters.length ?? 10
   return { res, data, rows, n, load, simBusy: !!bbBase.busy, simError: bbBase.error, runBB }
+}
+
+/** Pull to refresh on a screen built on the overview: re-read the rosters, then the overview. */
+export function usePullRefresh(load: () => void) {
+  const { refreshLeague } = useApp()
+  const [refreshing, setRefreshing] = useState(false)
+  const onRefresh = () => {
+    setRefreshing(true)
+    void refreshLeague()
+      .then(load)
+      .finally(() => setRefreshing(false))
+  }
+  return { refreshing, onRefresh }
 }

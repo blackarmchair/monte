@@ -274,7 +274,8 @@ export default function Settings() {
               style={{ minHeight: 40 }}
               onPress={async () => {
                 if (settings.notifyOffers) {
-                  await disableOfferAlerts()
+                  // The same background check announces watched league-mates: keep it while anyone is watched.
+                  if (!settings.watchOnline?.length) await disableOfferAlerts()
                   return setSettings({ notifyOffers: false })
                 }
                 if (!(await enableOfferAlerts())) return setMsg('Android blocked notifications for Monte. Allow them in system settings, then try again.')

@@ -23,7 +23,8 @@ export function useOverview() {
     if (!leagueId || !sheet) return
     if (!tick && last?.key === key && last.res.ok) return setRes(last.res)
     let live = true
-    setRes(null)
+    // A new league starts blank; the same league (a roster or sheet change) keeps showing until the new data lands.
+    if (!last?.key.startsWith(`${leagueId}|`)) setRes(null)
     void window.monte.leagueOverview(leagueId).then(r => {
       last = { key, res: r }
       if (live) setRes(r)

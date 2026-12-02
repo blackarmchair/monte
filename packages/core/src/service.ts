@@ -10,7 +10,9 @@ import { offersInLeague, type FoundOffer } from './offerWatch'
 import { buildOverview } from './overview'
 import { ownedPicks, pickOwners } from './picks'
 import { buildRanks, boardIndex } from './ranks'
-import { simCacheKey, simResultFresh } from './simCache'
+import { rosterSig, simCacheKey, simResultFresh } from './simCache'
+import { findDms, readMarkers, type Chat, type Read, type WatchedUser } from './presence'
+import { buildTradeDm, postTradeDm } from './sleeperTradeDm'
 import { addFreeAgent, bidProblem, cancelClaim, claimProblem, irProblem, isOnWaivers, liveRosters, moveIr, submitClaim, updateClaimBid, type AddResult, type ClaimRef, type IrMove, type WaiverClaim } from './sleeperWaivers'
 import { buildWaiverDesk, fetchLegTransactions, fetchPendingClaims, pendingClaimsIn, type WaiverDesk } from './waivers'
 import { claimAlerts, deadlineAlerts, faabLeft, lineupAlerts, tokenAlerts, waiverResultAlerts, type Alert, type WeekPlayer } from './alerts'
@@ -21,7 +23,7 @@ import { ktcTier, parseKtc, type KtcRow } from './ktc'
 import { buildSchedule, regularWeeks, type LeagueSchedule } from './schedule'
 import { teamWeeks, type NflGame } from './nflSchedule'
 import { buildLeagueWeek, fetchPending, normaliseTrade, type LeagueTrades, type LeagueWeek } from './leagueWeek'
-import { SleeperAuthError } from './sleeperTrade'
+import { SleeperAuthError, type TradeProposal } from './sleeperTrade'
 import { FC_SCORING } from './tradeMath'
 import type {
   BBResult,
@@ -401,7 +403,8 @@ export function createMonteService(host: Host) {
     },
 
     async runPickOdds(leagueId: string, opts: PickOddsOpts): Promise<BBResult> {
-      const [meta, settings] = await Promise.all([playersMeta(), host.settings()])
+      // The rosters key the saved result: one from before a trade or waiver claim must not be served after it.
+      const [meta, settings, rosters] = await Promise.all([playersMeta(), host.settings(), sleeper<any[]>(`/league/${leagueId}/rosters`).catch(() => null)])
       const overrides = await currentOverrides(settings)
       const seed = opts.seed ?? settings.seed
       const model = opts.model ?? settings.model ?? 'B'
@@ -409,7 +412,7 @@ export function createMonteService(host: Host) {
       // Screens start this sim on their own, and on a phone it holds the UI thread. A recent result
       // for the same inputs serves them; only a run asked for by hand or a what-if always simulates.
       const baseline = !Object.values(forced).some(w => w.length)
-      const key = simCacheKey({ leagueId, sims: opts.sims, strengthCV: opts.strengthCV, seed, model, overrides })
+      const key = simCacheKey({ leagueId, sims: opts.sims, strengthCV: opts.strengthCV, seed, model, overrides, rosters: rosters ? rosterSig(rosters) : 'unknown' })
       if (opts.cached && baseline) {
         const saved = await cachedJson<BBResult & { ranAt?: string }>(key)
         // weekWinPct: a run saved before the schedule's per-game odds existed is re-run once.
@@ -816,6 +819,39 @@ export function createMonteService(host: Host) {
         }
       }
       return out
+    },
+
+    /**
+     * Post the DM Sleeper's own app sends with an offer (see sleeperTradeDm.ts). The offer already
+     * stands; this only tells the partner. Throws if the DM didn't go out.
+     */
+    async announceTrade(p: TradeProposal, transactionId: string, token: string): Promise<void> {
+      const [[league, rosters, users], players] = await Promise.all([league4(p.leagueId, false), playersMeta()])
+      const dm = buildTradeDm({ proposal: p, transactionId, leagueName: String(league?.name ?? ''), rosters, users, players })
+      await postTradeDm(dm, token)
+    },
+
+    /**
+     * The last-read markers of `watched` league-mates in every shown league chat they share with you,
+     * and in your DM with each. Sleeper's read receipts are the only sign it gives of someone being on.
+     */
+    async presenceReads(userId: string, token: string, watched: WatchedUser[]): Promise<Read[]> {
+      if (!watched.length) return []
+      const ids = new Set(watched.map(w => w.userId))
+      const state = await sleeper<any>('/state/nfl')
+      const leagues = await shownLeagues(userId, state.league_season || state.season)
+      const chats: Chat[] = []
+      for (const league of leagues) {
+        const users = await sleeper<any[]>(`/league/${league.league_id}/users`).catch(() => [])
+        if ((users ?? []).some(u => ids.has(String(u.user_id))))
+          chats.push({ type: 'league', id: String(league.league_id), label: `the ${league.name ?? 'league'} chat`, leagueId: String(league.league_id) })
+      }
+      const dms = await findDms(userId, [...ids], token).catch(e => {
+        if (e instanceof SleeperAuthError) throw e
+        return {} as Record<string, string>
+      })
+      for (const [, dm] of Object.entries(dms)) chats.push({ type: 'dm', id: dm, label: 'your DMs', leagueId: null })
+      return readMarkers(chats, ids, token)
     },
 
     /**

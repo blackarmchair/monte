@@ -14,7 +14,8 @@ import { ovFigure, type OvPlayer } from '@monte/core/types'
 import { alpha, font, grad, nflColor, R, rankHeat, teamColor, useTheme } from '@/ui/theme'
 import { breakdownOptions, fmtPct, fmtTimes, radarPoint, shareRadar, type Breakdown } from '@monte/core/shareRadar'
 import { TeamSchedule } from './Schedule'
-import { headline, POS, record, statusTag, thinnest, useOverview, verdict, type Pos, type TeamRow } from './overviewLogic'
+import { enableOfferAlerts } from '@/lib/offerWatch'
+import { headline, POS, record, statusTag, thinnest, useOverview, usePullRefresh, verdict, type Pos, type TeamRow } from './overviewLogic'
 
 export default function Team() {
   const { rid } = useLocalSearchParams<{ rid: string }>()
@@ -24,7 +25,7 @@ export default function Team() {
     <View style={{ flex: 1 }}>
       <AppHeader title={row?.team.team_name ?? ''} />
       {row && data ? (
-        <TeamBody key={rid} row={row} rows={rows} n={n} />
+        <TeamBody key={rid} row={row} rows={rows} n={n} load={load} />
       ) : res && !res.ok ? (
         <Screen>
           <ErrorBox message={res.error} onRetry={load} />
@@ -36,10 +37,13 @@ export default function Team() {
   )
 }
 
-function TeamBody({ row, rows, n }: { row: TeamRow; rows: TeamRow[]; n: number }) {
+function TeamBody({ row, rows, n, load }: { row: TeamRow; rows: TeamRow[]; n: number; load: () => void }) {
   const t = useTheme()
-  const { context, findTargets, tradeWith, hide, openPlayer, settings } = useApp()
+  const pull = usePullRefresh(load)
+  const { context, findTargets, tradeWith, hide, openPlayer, settings, isWatched, toggleWatch } = useApp()
+  const [watchMsg, setWatchMsg] = useState<string | null>(null)
   const team = row.team
+  const watched = isWatched(team.roster_id)
   const mine = team.roster_id === context?.myRosterId
   const need = thinnest(row)
   const [tab, setTab] = useState<Pos | 'All' | 'Picks' | 'Schedule'>('All')
@@ -48,10 +52,12 @@ function TeamBody({ row, rows, n }: { row: TeamRow; rows: TeamRow[]; n: number }
   const lineup = !notRoster && view === 'lineup'
   const sections = lineup ? lineupSections(team, tab === 'All' ? undefined : tab) : []
   const players = notRoster || lineup ? [] : team.players.filter(x => tab === 'All' || x.pos === tab).sort(ROSTER_SORT[view as Exclude<RosterView, 'lineup'>])
+  // The Position view of the whole roster: one group per position, a divider between each.
+  const groups = view === 'pos' && tab === 'All' ? byPosGroup(players) : null
   const room = notRoster || tab === 'All' ? null : row.pos[tab]
 
   return (
-    <Screen pad={false} gap={18}>
+    <Screen pad={false} gap={18} onRefresh={pull.onRefresh} refreshing={pull.refreshing}>
       <View style={[{ marginHorizontal: 16, padding: 20, borderRadius: R.heroLg, gap: 14 }, grad(t, teamColor(team.roster_id))]}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
           <TeamAvatar rid={team.roster_id} name={team.team_name} size={60} />
@@ -73,6 +79,25 @@ function TeamBody({ row, rows, n }: { row: TeamRow; rows: TeamRow[]; n: number }
           label={mine ? `Find ${need} targets` : 'Start a trade'}
           onPress={() => (mine ? findTargets(need) : tradeWith(team.roster_id))}
         />
+        {!mine && (
+          <Btn
+            label={watched ? 'Stop online alerts' : 'Alert me when online'}
+            onPress={async () => {
+              setWatchMsg(null)
+              if (watched) return toggleWatch(team.roster_id)
+              if (!settings?.sleeperLink) return setWatchMsg('Connect Sleeper in Settings first: online alerts read Sleeper with your session.')
+              // The background check that sends these needs notification permission and a schedule.
+              if (!(await enableOfferAlerts())) return setWatchMsg('Android blocked notifications for Monte. Allow them in system settings, then try again.')
+              await toggleWatch(team.roster_id)
+              setWatchMsg('You’ll get a notification when they read a league chat or your DMs, at most every two hours. Android checks about every 15 minutes.')
+            }}
+          />
+        )}
+        {watchMsg && (
+          <T size={13} c="ink2">
+            {watchMsg}
+          </T>
+        )}
       </View>
 
       <View style={{ paddingHorizontal: 16 }}>
@@ -109,19 +134,16 @@ function TeamBody({ row, rows, n }: { row: TeamRow; rows: TeamRow[]; n: number }
             No {tab === 'All' ? '' : `${tab}s `}on this roster.
           </T>
         )}
-        {players.map(x => {
-          const tag = statusTag(x)
-          return (
-            <GradCard key={x.id} color={nflColor(t, x.team)} onPress={() => openPlayer(x.id, x.name)} accessibilityLabel={x.name}>
-              <Headshot id={x.id} name={x.name} />
-              <Stack2 title={x.name} sub={playerSub(x, tab === 'All', true)} />
-              {tag && <Tag label={tag.label} tone={tag.tone} />}
-              <T v="bold" num>
-                {ovFigure(x, settings?.valueDisplay, num)}
-              </T>
-            </GradCard>
-          )
-        })}
+        {groups
+          ? groups.map(([pos, ps], i) => [
+              <Section
+                key={`g${pos}`}
+                title={`${pos} ${ps.length}`}
+                style={i ? { marginTop: 8, paddingTop: 14, borderTopWidth: 1, borderTopColor: t.surf2 } : undefined}
+              />,
+              ...ps.map(x => <PlayerCard key={x.id} x={x} showPos={false} onOpen={openPlayer} />),
+            ])
+          : players.map(x => <PlayerCard key={x.id} x={x} showPos={tab === 'All'} onOpen={openPlayer} />)}
         {tab === 'Picks' &&
           row.picks.map((p, i) => (
             <GradCard key={i} color={teamColor(p.orig)} minHeight={60}>
@@ -153,6 +175,32 @@ function TeamBody({ row, rows, n }: { row: TeamRow; rows: TeamRow[]; n: number }
 
 const playerSub = (x: OvPlayer, showPos: boolean, showStarter: boolean) =>
   [showPos ? x.pos : null, x.team, x.age, showStarter && x.starter ? 'Starter' : null].filter(v => v != null && v !== '').join(' · ')
+
+/** Players already in position order, cut into [position, players] runs. */
+const byPosGroup = (ps: OvPlayer[]) =>
+  ps.reduce<Array<[string, OvPlayer[]]>>((gs, p) => {
+    const last = gs[gs.length - 1]
+    if (last && last[0] === p.pos) last[1].push(p)
+    else gs.push([p.pos, [p]])
+    return gs
+  }, [])
+
+/** A roster card for the sorted views: headshot, name, status tag, then the value (or sheet rank). */
+function PlayerCard({ x, showPos, onOpen }: { x: OvPlayer; showPos: boolean; onOpen: (id: string, name: string) => void }) {
+  const t = useTheme()
+  const { settings } = useApp()
+  const tag = statusTag(x)
+  return (
+    <GradCard color={nflColor(t, x.team)} onPress={() => onOpen(x.id, x.name)} accessibilityLabel={x.name}>
+      <Headshot id={x.id} name={x.name} />
+      <Stack2 title={x.name} sub={playerSub(x, showPos, true)} />
+      {tag && <Tag label={tag.label} tone={tag.tone} />}
+      <T v="bold" num>
+        {ovFigure(x, settings?.valueDisplay, num)}
+      </T>
+    </GradCard>
+  )
+}
 
 /** A lineup row: the slot badge (QB, FLEX, SF… or the bench position / IR / TX), then the player.
  * Starters wear their NFL colour; the bench, IR and taxi sit on plain cards, as in Lineup. */

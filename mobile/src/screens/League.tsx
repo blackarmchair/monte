@@ -3,13 +3,13 @@
 // value-vs-starters map; tap a team for its page. Matchups and Trades live in LeagueTabs.
 import { sheetName } from '@monte/core/names'
 import { useMemo, useState } from 'react'
-import { Pressable, ScrollView, Text, View } from 'react-native'
+import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 import { useApp } from '@/lib/store'
 import { Btn, ErrorBox, GradCard, HeatChip, Hero, kfmt, Loading, NeedsSheet, Section, Seg, Stack2, T, TeamAvatar, useTopOnFocus } from '@/ui/kit'
 import { font, R, rankHeat, ring, teamColor, useTheme } from '@/ui/theme'
 import { Matchups, ThisWeek, Trades } from './LeagueTabs'
 import { Schedule } from './Schedule'
-import { record, thinnest, useOverview, type TeamRow } from './overviewLogic'
+import { record, thinnest, useOverview, usePullRefresh, type TeamRow } from './overviewLogic'
 
 type Sort = 'overall' | 'starter' | 'record' | 'map'
 const SORTS: Array<{ value: Sort; label: string }> = [
@@ -23,6 +23,7 @@ export default function League() {
   const t = useTheme()
   const { context, sheet, findTargets, openTeam, hide } = useApp()
   const { res, data, rows, n, load, simBusy, simError, runBB } = useOverview()
+  const pull = usePullRefresh(load)
   const [sort, setSort] = useState<Sort>('overall')
   const [tab, setTab] = useState<'week' | 'standings' | 'matchups' | 'trades'>('week')
   // A fifth League tab doesn't fit a phone, so the season schedule sits under Matchups.
@@ -38,7 +39,12 @@ export default function League() {
   const need = myRow && thinnest(myRow)
 
   return (
-    <ScrollView ref={scroll} style={{ flex: 1, backgroundColor: t.bg }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 28, gap: 20 }}>
+    <ScrollView
+      ref={scroll}
+      style={{ flex: 1, backgroundColor: t.bg }}
+      contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 28, gap: 20 }}
+      refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={t.mute} colors={[t.acc]} />}
+    >
       <Seg
         fill
         fit

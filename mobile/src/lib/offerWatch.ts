@@ -37,8 +37,20 @@ async function notifyUpdate() {
   await Notifications.scheduleNotificationAsync({ content: { title: `Monte ${u.version} is ready`, body: 'Tap to download it.', data: { url: u.url } }, trigger: { channelId: UPDATE_CHANNEL } })
 }
 
+const PRESENCE_CHANNEL = 'presence'
+
+/** Watched league-mates who just showed up on Sleeper. Its own channel, so it can be muted alone. */
+async function notifyPresence() {
+  const found = await monte.newPresence()
+  if (!found.length) return
+  await Notifications.setNotificationChannelAsync(PRESENCE_CHANNEL, { name: 'League-mates on Sleeper', importance: Notifications.AndroidImportance.HIGH })
+  for (const m of found)
+    await Notifications.scheduleNotificationAsync({ content: { title: m.title, body: m.body, data: m.leagueId ? { leagueId: m.leagueId } : {} }, trigger: { channelId: PRESENCE_CHANNEL } })
+}
+
 async function checkAndNotify() {
   await notifyUpdate().catch(() => undefined)
+  await notifyPresence().catch(() => undefined)
   const { fresh, all, hideNames } = await monte.newOffers()
   for (const o of fresh) {
     const { title, body } = offerMessage(o, hideNames)

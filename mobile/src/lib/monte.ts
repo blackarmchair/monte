@@ -5,6 +5,7 @@ import { ENGINE_DEADLINE_MS, ENGINE_TIMEOUT_MESSAGE, withDeadline } from '@monte
 import { runEngineJob, type EngineJob } from '@monte/core/engine'
 import { alertMessages, diffAlerts, offerExpiryAlerts, type Message } from '@monte/core/alerts'
 import { diffOffers, type FoundOffer } from '@monte/core/offerWatch'
+import { diffPresence, presenceMessage } from '@monte/core/presence'
 import { createMonteService, DEFAULT_SETTINGS, toResult } from '@monte/core/service'
 import { fetchSheet, sameWorkbook, SHEET_CHECK_MS } from '@monte/core/sheetLink'
 import { unzipSync } from 'fflate'
@@ -191,7 +192,12 @@ export const monte = {
   proposeTrade: (p: TradeProposal) =>
     withSleeper(async token => {
       const r = await proposeTrade(p, token)
-      return { transactionId: r.transactionId, mismatch: r.mismatch }
+      // The offer stands either way; a DM that didn't go out is only worth a line under it.
+      const dm = await service.announceTrade(p, r.transactionId, token).then(
+        () => null,
+        e => `The offer went through, but Monte couldn't post it in your DM with them (${e instanceof Error ? e.message : String(e)}), so they'll only see Sleeper's notification.`,
+      )
+      return { transactionId: r.transactionId, mismatch: [r.mismatch, dm].filter(Boolean).join(' ') || null }
     }),
 
   /**
@@ -222,6 +228,21 @@ export const monte = {
     const { fresh, seen } = diffAlerts(all, s.seenAlerts ?? [])
     if (fresh.length) await saveSettings({ seenAlerts: seen })
     return alertMessages(fresh)
+  },
+
+  /**
+   * Watched league-mates who just read a chat, as messages (see core presence.ts). Runs with the
+   * other background alerts; nothing without a watch list or a Sleeper session.
+   */
+  async newPresence(): Promise<Message[]> {
+    const s = await loadSettings()
+    const watched = s.watchOnline ?? []
+    const token = watched.length && s.userId && s.sleeperLink ? await storage.readToken() : null
+    if (!token) return []
+    const reads = await service.presenceReads(s.userId!, token, watched)
+    const { online, state } = diffPresence(watched, reads, (await loadSettings()).presence ?? {})
+    await saveSettings({ presence: state })
+    return online.map(o => presenceMessage(o, !!s.hideNames))
   },
 
   /** Accept or reject an offer made to you. `needsConnect` means connect (again) and retry. */

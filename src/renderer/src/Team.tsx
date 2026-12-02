@@ -33,7 +33,7 @@ export default function Team({ rid }: { rid: number }) {
 }
 
 function TeamBody({ row, rows, n }: { row: TeamRow; rows: TeamRow[]; n: number }) {
-  const { context, findTargets, tradeWith, hide, openPlayer, settings } = useApp()
+  const { context, findTargets, tradeWith, hide, openPlayer, settings, isWatched, toggleWatch } = useApp()
   const { rank } = useHeat()
   const team = row.team
   const mine = team.roster_id === context?.myRosterId
@@ -44,6 +44,8 @@ function TeamBody({ row, rows, n }: { row: TeamRow; rows: TeamRow[]; n: number }
   const lineup = !notRoster && view === 'lineup'
   const sections = lineup ? lineupSections(team, tab === 'All' ? undefined : tab) : []
   const players = notRoster || lineup ? [] : team.players.filter(x => tab === 'All' || x.pos === tab).sort(ROSTER_SORT[view as Exclude<RosterView, 'lineup'>])
+  // The Position view of the whole roster: one group per position, a divider between each.
+  const groups = view === 'pos' && tab === 'All' ? byPosGroup(players) : null
   const room = notRoster || tab === 'All' ? null : row.pos[tab]
   const starters = (p: Pos) => team.players.filter(x => x.pos === p && x.starter).length
 
@@ -67,8 +69,21 @@ function TeamBody({ row, rows, n }: { row: TeamRow; rows: TeamRow[]; n: number }
             {row.tier?.why && <div className="small mute">{row.tier.why}</div>}
           </div>
           <ValueRadar row={row} rows={rows} n={n} />
-          <div style={{ marginTop: 'auto' }}>
+          <div className="row" style={{ marginTop: 'auto', gap: 10, flexWrap: 'wrap' }}>
             <Btn kind="primary" size="lg" label={mine ? `Find ${need} targets` : 'Start a trade'} onClick={() => (mine ? findTargets(need) : tradeWith(team.roster_id))} />
+            {!mine && (
+              <Btn
+                size="lg"
+                label={isWatched(team.roster_id) ? 'Stop online alerts' : 'Alert me when online'}
+                disabled={!settings.sleeperLink && !isWatched(team.roster_id)}
+                title={
+                  settings.sleeperLink
+                    ? 'A notification when this manager reads a league chat or your DMs on Sleeper, at most every two hours. Monte checks every 5 minutes while it runs.'
+                    : 'Connect Sleeper in Settings first: online alerts read Sleeper with your session.'
+                }
+                onClick={() => void toggleWatch(team.roster_id)}
+              />
+            )}
           </div>
         </div>
 
@@ -138,20 +153,20 @@ function TeamBody({ row, rows, n }: { row: TeamRow; rows: TeamRow[]; n: number }
           </div>
         ))}
         {lineup && !sections.length && <div className="mute">No {tab === 'All' ? '' : `${tab}s `}on this roster.</div>}
+        {groups?.map(([pos, ps], i) => (
+          <div key={pos} className="stack" style={{ gap: 8, ...(i ? { borderTop: '1px solid var(--surf2)', paddingTop: 14 } : null) }}>
+            <span className="title-l">
+              {pos} <span className="mute" style={{ fontWeight: 500 }}>{ps.length}</span>
+            </span>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 8 }}>
+              {ps.map(x => (
+                <PlayerCard key={x.id} x={x} showPos={false} onOpen={openPlayer} />
+              ))}
+            </div>
+          </div>
+        ))}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 8 }}>
-          {players.map(x => {
-            const tag = statusTag(x)
-            return (
-              <GradCard key={x.id} color={nflColor(x.team)} minHeight={60} onClick={() => openPlayer(x.id, x.name)} style={{ padding: '8px 14px' }}>
-                <Headshot id={x.id} name={x.name} size={40} />
-                <Stack2 title={x.name} sub={playerSub(x, tab === 'All', true)} />
-                {tag && <Tag label={tag.label} tone={tag.tone} />}
-                <span className="num" style={{ fontWeight: 700, fontSize: 14 }}>
-                  {ovFigure(x, settings.valueDisplay, num)}
-                </span>
-              </GradCard>
-            )
-          })}
+          {!groups && players.map(x => <PlayerCard key={x.id} x={x} showPos={tab === 'All'} onOpen={openPlayer} />)}
           {tab === 'Picks' &&
             row.picks.map((p, i) => (
               <GradCard key={i} color={teamColor(p.orig)} minHeight={60}>
@@ -181,6 +196,31 @@ function TeamBody({ row, rows, n }: { row: TeamRow; rows: TeamRow[]; n: number }
 
 const playerSub = (x: OvPlayer, showPos: boolean, showStarter: boolean) =>
   [showPos ? x.pos : null, x.team, x.age, showStarter && x.starter ? 'Starter' : null].filter(v => v != null && v !== '').join(' · ')
+
+/** Players already in position order, cut into [position, players] runs. */
+const byPosGroup = (ps: OvPlayer[]) =>
+  ps.reduce<Array<[string, OvPlayer[]]>>((gs, p) => {
+    const last = gs[gs.length - 1]
+    if (last && last[0] === p.pos) last[1].push(p)
+    else gs.push([p.pos, [p]])
+    return gs
+  }, [])
+
+/** A roster card for the sorted views: headshot, name, status tag, then the value (or sheet rank). */
+function PlayerCard({ x, showPos, onOpen }: { x: OvPlayer; showPos: boolean; onOpen: (id: string, name: string) => void }) {
+  const { settings } = useApp()
+  const tag = statusTag(x)
+  return (
+    <GradCard color={nflColor(x.team)} minHeight={60} onClick={() => onOpen(x.id, x.name)} style={{ padding: '8px 14px' }}>
+      <Headshot id={x.id} name={x.name} size={40} />
+      <Stack2 title={x.name} sub={playerSub(x, showPos, true)} />
+      {tag && <Tag label={tag.label} tone={tag.tone} />}
+      <span className="num" style={{ fontWeight: 700, fontSize: 14 }}>
+        {ovFigure(x, settings.valueDisplay, num)}
+      </span>
+    </GradCard>
+  )
+}
 
 /** A lineup row: the slot badge (QB, FLEX, SF… or the bench position / IR / TX), then the player.
  * Starters wear their NFL colour; the bench, IR and taxi sit on plain cards, as in Lineup. */

@@ -6,6 +6,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { router } from 'expo-router'
 import type { BBResult, LeagueContext, LeagueSummary, PickOddsOpts, PWOPRResult, Run, Settings } from '@monte/core/types'
 import { anonBB, anonContext, leagueLabel } from '@monte/core/names'
+import { rosterSig } from '@monte/core/simCache'
 import { monte, type SheetInfo } from './monte'
 
 export type TradeState = {
@@ -42,6 +43,12 @@ type App = {
   context: LeagueContext | null
   contextError: string | null
   loadContext: () => void
+  /** is this team's manager on the "tell me when they're on Sleeper" list */
+  isWatched: (rosterId: number) => boolean
+  /** add or remove this team's manager from that list */
+  toggleWatch: (rosterId: number) => Promise<void>
+  /** re-read the open league's rosters without blanking the screen (pull to refresh, coming back to the app) */
+  refreshLeague: () => Promise<void>
   hide: boolean
   /** this league's pick-odds run (what-if included) and its baseline-only view for pricing */
   bb: Run<BBResult>
@@ -65,7 +72,7 @@ type App = {
   pickSheet: () => Promise<void>
   /** keep the sheet current from a Google Sheets link; null stops. The error, or null if it worked. */
   setSheetLink: (link: string | null) => Promise<string | null>
-  /** changes whenever the workbook or injury overrides change: screens reload on it */
+  /** changes whenever the workbook, injury overrides or any roster change: screens reload on it */
   dataVersion: string
   /** Your asset goes to Give; anyone else's goes to Get with their team as partner (a different
    *  partner replaces the Get list). Stays on the current tab. */
@@ -112,6 +119,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [sheetError, setSheetError] = useState<string | null>(null)
   const [sheetBusy, setSheetBusy] = useState(false)
   const bbSeq = useRef<Record<string, number>>({})
+  /** when the open league's rosters were last asked for */
+  const lastRead = useRef(0)
 
   useEffect(() => {
     void monte.getSettings().then(setSettingsState)
@@ -146,12 +155,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setContextError(null)
     setTradeState(EMPTY_TRADE)
     setForced({})
+    lastRead.current = Date.now()
     void monte.leagueContext(selected, settings.userId).then(r => (r.ok ? setContext(r.value) : setContextError(r.error)))
   }, [selected, settings?.userId])
   useEffect(() => {
     if (selected) void monte.setSettings({ lastLeagueId: selected })
     loadContext()
   }, [loadContext, selected])
+
+  // Trades and waiver claims land in Sleeper, not here: re-read the rosters quietly whenever the
+  // app comes back to the front (at most every 30s), and on pull to refresh. The screens keep
+  // what they show until the new rosters arrive, and reload only if someone's roster changed.
+  const refreshLeague = useCallback(async () => {
+    if (!selected || !settings?.userId) return
+    lastRead.current = Date.now()
+    const r = await monte.leagueContext(selected, settings.userId)
+    if (r.ok) setContext(c => (c && c.league.league_id === r.value.league.league_id ? r.value : c))
+  }, [selected, settings?.userId])
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', s => s === 'active' && Date.now() - lastRead.current > 30_000 && void refreshLeague())
+    return () => sub.remove()
+  }, [refreshLeague])
 
   const runBBFor = useCallback(async (leagueId: string, opts: PickOddsOpts) => {
     const seq = (bbSeq.current[leagueId] ?? 0) + 1
@@ -203,7 +227,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const pw = (id && pwRuns[id]) || {}
 
   const injSig = (settings?.injuries ?? []).map(i => `${i.id}:${i.returnWeek ?? 'S'}`).join(',')
-  const dataVersion = `${sheet?.name ?? ''}|${sheet?.pickedAt ?? ''}|${injSig}`
+  const rosters = useMemo(() => (rawContext ? rosterSig(rawContext.rosters) : ''), [rawContext])
+  const dataVersion = `${sheet?.name ?? ''}|${sheet?.pickedAt ?? ''}|${injSig}|${rosters}`
 
   const myRid = rawContext?.myRosterId ?? null
   const value: App = {
@@ -219,6 +244,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
     context,
     contextError,
     loadContext,
+    refreshLeague,
+    isWatched: rid => {
+      const owner = rawContext?.rosters.find(r => r.roster_id === rid)?.owner_id
+      return !!owner && (settings?.watchOnline ?? []).some(w => w.userId === owner)
+    },
+    async toggleWatch(rid) {
+      // The real name from the raw context: Hide names only masks what's shown, not what's kept.
+      const r = rawContext?.rosters.find(x => x.roster_id === rid)
+      if (!r?.owner_id) return
+      const list = settings?.watchOnline ?? []
+      const on = list.some(w => w.userId === r.owner_id)
+      await setSettings({ watchOnline: on ? list.filter(w => w.userId !== r.owner_id) : [...list, { userId: r.owner_id, name: r.display_name }] })
+    },
     hide,
     bb,
     bbBase,
@@ -308,6 +346,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setBB({})
     setPW({})
   }, [injSig])
+  // So does a trade: when the open league's rosters change under a finished run, run it again
+  // (the saved result is keyed on the rosters, so this one simulates).
+  const seenRosters = useRef<{ id: string | null; sig: string }>({ id: null, sig: '' })
+  useEffect(() => {
+    const was = seenRosters.current
+    seenRosters.current = { id, sig: rosters }
+    if (!id || !rosters || was.id !== id || !was.sig || was.sig === rosters) return
+    setPW(m => ({ ...m, [id]: {} }))
+    if (settings && bbRuns[id]?.base) void runBBFor(id, { sims: settings.sims, strengthCV: settings.strengthCV, cached: true })
+  }, [id, rosters]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

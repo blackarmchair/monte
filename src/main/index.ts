@@ -10,6 +10,7 @@ import { ENGINE_DEADLINE_MS, ENGINE_TIMEOUT_MESSAGE, withDeadline } from '@monte
 import type { EngineJob } from '@monte/core/engine'
 import { alertMessages, diffAlerts, offerExpiryAlerts } from '@monte/core/alerts'
 import { diffOffers, offerMessage } from '@monte/core/offerWatch'
+import { diffPresence, presenceMessage } from '@monte/core/presence'
 import { fetchSheet, sameWorkbook, SHEET_CHECK_MS } from '@monte/core/sheetLink'
 import { isSleeperPage, LOGIN_URL, loginMayVisit, READ_TOKEN_JS, TOKEN_POLL_MS, tokenFromStorage } from '@monte/core/sleeperLogin'
 import { readWorkbook } from '@monte/core/xlsx'
@@ -178,7 +179,12 @@ async function withSleeper<T>(run: (token: string) => Promise<T>): Promise<Resul
 const sendTrade = (p: TradeProposal) =>
   withSleeper(async token => {
     const r = await proposeTrade(p, token)
-    return { transactionId: r.transactionId, mismatch: r.mismatch }
+    // The offer stands either way; a DM that didn't go out is only worth a line under it.
+      const dm = await monte.announceTrade(p, r.transactionId, token).then(
+        () => null,
+        e => `The offer went through, but Monte couldn't post it in your DM with them (${e instanceof Error ? e.message : String(e)}), so they'll only see Sleeper's notification.`,
+      )
+      return { transactionId: r.transactionId, mismatch: [r.mismatch, dm].filter(Boolean).join(' ') || null }
   })
 
 const sendAnswer = (a: OfferAnswer) => withSleeper(token => answerOffer(a, token))
@@ -266,7 +272,27 @@ async function checkOffers() {
   for (const m of alertMessages(found.fresh)) notify(m, m.leagueId)
 }
 
+/** Watched league-mates who just read a chat (Sleeper's nearest thing to "online"). Needs only the
+ *  watch list and a Sleeper session, not the other alerts. */
+async function checkPresence() {
+  const s = await loadSettings()
+  const watched = s.watchOnline ?? []
+  if (!watched.length || !s.userId || !s.sleeperLink || !Notification.isSupported()) return
+  const token = await readSleeperToken()
+  if (!token) return
+  const reads = await monte.presenceReads(s.userId, token, watched)
+  const { online, state } = diffPresence(watched, reads, (await loadSettings()).presence ?? {})
+  await saveSettings({ presence: state })
+  for (const o of online) {
+    const m = presenceMessage(o, !!s.hideNames)
+    notify(m, m.leagueId)
+  }
+}
+
 function startOfferChecks() {
+  const presence = () => void checkPresence().catch(e => console.warn('presence check failed:', e instanceof Error ? e.message : e))
+  setTimeout(presence, OFFER_FIRST_CHECK_MS)
+  setInterval(presence, OFFER_CHECK_MS)
   const run = () => void checkOffers().catch(e => console.warn('alert check failed:', e instanceof Error ? e.message : e))
   setTimeout(run, OFFER_FIRST_CHECK_MS)
   setInterval(run, OFFER_CHECK_MS)

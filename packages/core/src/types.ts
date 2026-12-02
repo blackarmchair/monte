@@ -124,6 +124,10 @@ export type Settings = {
   seenOffers?: string[]
   /** other alerts already sent, by key, oldest first */
   seenAlerts?: string[]
+  /** league-mates to announce when they show up on Sleeper (see presence.ts) */
+  watchOnline?: import('./presence').WatchedUser[]
+  /** their last-read markers and when each was last announced */
+  presence?: import('./presence').PresenceState
   /** leagues hidden from Monte: not listed, no alerts, left out of the track record */
   hiddenLeagues?: string[]
   /** players marked taken by hand on a draft's Board, by draft id (the few most recent drafts) */

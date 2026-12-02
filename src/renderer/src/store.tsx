@@ -5,6 +5,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { BBResult, LeagueContext, LeagueSummary, PickOddsOpts, PWOPRResult, RanksFileInfo, Run, Settings } from '@shared/types'
 import { anonBB, anonContext, leagueLabel } from './names'
+import { rosterSig } from '@shared/simCache'
 
 export type TradeState = {
   give: string[]
@@ -45,6 +46,12 @@ type App = {
   context: LeagueContext | null
   contextError: string | null
   loadContext: () => void
+  /** is this team's manager on the "tell me when they're on Sleeper" list */
+  isWatched: (rosterId: number) => boolean
+  /** add or remove this team's manager from that list */
+  toggleWatch: (rosterId: number) => Promise<void>
+  /** re-read the open league's rosters without blanking the screen (the window coming back to the front) */
+  refreshLeague: () => Promise<void>
   hide: boolean
   bb: Run<BBResult>
   /** the latest baseline (no what-ifs), for pricing picks */
@@ -58,7 +65,7 @@ type App = {
   /** keep the sheet current from a Google Sheets link; null stops. The error, or null if it worked. */
   setSheetLink: (link: string | null) => Promise<string | null>
   resync: () => Promise<void>
-  /** changes whenever the workbook or injury overrides change: screens reload on it */
+  /** changes whenever the workbook, injury overrides or any roster change: screens reload on it */
   dataVersion: string
   trade: TradeState
   setTrade: (f: (t: TradeState) => TradeState) => void
@@ -113,6 +120,8 @@ export function AppProvider({ settings, setSettingsState, children }: { settings
   const scrollRef = useRef<HTMLDivElement | null>(null)
   /** latest pick-odds request per league: a slow run must not overwrite a newer one */
   const bbSeq = useRef<Record<string, number>>({})
+  /** when the open league's rosters were last asked for */
+  const lastRead = useRef(0)
 
   useEffect(() => {
     void window.monte.ranksFileInfo().then(r => (r.ok ? setSheet(r.value) : setSheetError(r.error)))
@@ -157,12 +166,32 @@ export function AppProvider({ settings, setSettingsState, children }: { settings
     setForced({})
     // a team page belongs to the league it was opened in
     setStack(s => s.filter(p => p.kind !== 'team'))
+    lastRead.current = Date.now()
     void window.monte.leagueContext(selected, settings.userId).then(r => (r.ok ? setContext(r.value) : setContextError(r.error)))
   }, [selected, settings.userId])
   useEffect(() => {
     if (selected) void window.monte.setSettings({ lastLeagueId: selected })
     loadContext()
   }, [loadContext, selected])
+
+  // Trades and waiver claims land in Sleeper, not here: re-read the rosters quietly when the window
+  // comes back to the front (at most every 30s) and every 5 minutes while it's in view. Screens
+  // keep what they show until the new rosters arrive, and reload only if someone's roster changed.
+  const refreshLeague = useCallback(async () => {
+    if (!selected || !settings.userId) return
+    lastRead.current = Date.now()
+    const r = await window.monte.leagueContext(selected, settings.userId)
+    if (r.ok) setContext(c => (c && c.league.league_id === r.value.league.league_id ? r.value : c))
+  }, [selected, settings.userId])
+  useEffect(() => {
+    const onFocus = () => Date.now() - lastRead.current > 30_000 && void refreshLeague()
+    const timer = window.setInterval(() => document.visibilityState === 'visible' && Date.now() - lastRead.current > 5 * 60_000 && void refreshLeague(), 60_000)
+    window.addEventListener('focus', onFocus)
+    return () => {
+      window.removeEventListener('focus', onFocus)
+      window.clearInterval(timer)
+    }
+  }, [refreshLeague])
 
   const runBBFor = useCallback(async (leagueId: string, opts: PickOddsOpts) => {
     const seq = (bbSeq.current[leagueId] ?? 0) + 1
@@ -210,12 +239,23 @@ export function AppProvider({ settings, setSettingsState, children }: { settings
   const pw = (id && pwRuns[id]) || {}
 
   const injSig = (settings.injuries ?? []).map(i => `${i.id}:${i.returnWeek ?? 'S'}`).join(',')
-  const dataVersion = `${sheet ? `${sheet.path}|${sheet.modifiedAt}|${sheet.syncedAt}` : ''}|${injSig}`
+  const rosters = useMemo(() => (rawContext ? rosterSig(rawContext.rosters) : ''), [rawContext])
+  const dataVersion = `${sheet ? `${sheet.path}|${sheet.modifiedAt}|${sheet.syncedAt}` : ''}|${injSig}|${rosters}`
   // Overrides change who can play, so every cached sim is stale.
   useEffect(() => {
     setBB({})
     setPW({})
   }, [injSig])
+  // So does a trade: when the open league's rosters change under a finished run, run it again
+  // (the saved result is keyed on the rosters, so this one simulates).
+  const seenRosters = useRef<{ id: string | null; sig: string }>({ id: null, sig: '' })
+  useEffect(() => {
+    const was = seenRosters.current
+    seenRosters.current = { id, sig: rosters }
+    if (!id || !rosters || was.id !== id || !was.sig || was.sig === rosters) return
+    setPW(m => ({ ...m, [id]: {} }))
+    if (bbRuns[id]?.base) void runBBFor(id, { sims: settings.sims, strengthCV: settings.strengthCV, seed: settings.seed, model: settings.model, cached: true })
+  }, [id, rosters]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const top = () => scrollRef.current?.scrollTo(0, 0)
   const go = (s: Section) => {
@@ -245,6 +285,19 @@ export function AppProvider({ settings, setSettingsState, children }: { settings
     context,
     contextError,
     loadContext,
+    refreshLeague,
+    isWatched: rid => {
+      const owner = rawContext?.rosters.find(r => r.roster_id === rid)?.owner_id
+      return !!owner && (settings?.watchOnline ?? []).some(w => w.userId === owner)
+    },
+    async toggleWatch(rid) {
+      // The real name from the raw context: Hide names only masks what's shown, not what's kept.
+      const r = rawContext?.rosters.find(x => x.roster_id === rid)
+      if (!r?.owner_id) return
+      const list = settings?.watchOnline ?? []
+      const on = list.some(w => w.userId === r.owner_id)
+      await setSettings({ watchOnline: on ? list.filter(w => w.userId !== r.owner_id) : [...list, { userId: r.owner_id, name: r.display_name }] })
+    },
     hide,
     bb,
     bbBase,
