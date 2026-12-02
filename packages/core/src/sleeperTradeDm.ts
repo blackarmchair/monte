@@ -5,9 +5,11 @@
 // the end; Monte does likewise.
 //
 // Verified against real messages (a DM read with the user's session, 2026-12-02):
-//   text: "<@aallabastro> has proposed a trade in Hamilton Family FF Leage via <otcffb.com>"
-//     Sleeper turns "<@display_name>" into a mention and "<host>" into a link preview itself
-//     (both come back in text_map; create_message takes no text_map).
+//   text (as stored): "<@aallabastro> has proposed a trade in Hamilton Family FF Leage via <otcffb.com>"
+//     That is Sleeper's stored form, not what a client sends: the server finds a plain "@name" and
+//     a link in the text, rewrites them to "<@name>" and "<host>" and fills text_map (the mention,
+//     the link preview). create_message takes no text_map. Sending the bracketed form (Monte
+//     1.7.11) left the brackets showing as plain text.
 //   attachment: { type: "trade_dm", data: { league_id, status: "proposed", transaction_id,
 //     transactions_by_roster: JSON string, users_in_league_map: JSON string } }
 //   transactions_by_roster: per roster id { adds, drops (player objects), added_picks,
@@ -20,7 +22,7 @@ import { gql } from './sleeperLineup'
 import type { TradeProposal } from './sleeperTrade'
 
 /** Where "via" points. Sleeper unfurls it into a preview card under the message. */
-export const MONTE_LINK = 'github.com/blackarmchair/monte'
+export const MONTE_LINK = 'https://github.com/blackarmchair/monte'
 
 type SleeperUser = { user_id: string; display_name?: string; avatar?: string | null; is_owner?: boolean | null; metadata?: unknown }
 
@@ -98,7 +100,7 @@ export function buildTradeDm(o: {
     [t.partnerRosterId]: side(them, t.give, t.get),
   }
   const usersMap = Object.fromEntries(o.users.map(u => [String(u.user_id), userCard(u, t.leagueId)]))
-  // "<" and ">" are Sleeper's markup, so a league name can't carry them in.
+  // "<" and ">" are Sleeper's stored markup, so a league name can't carry them in.
   const league = o.leagueName.replace(/[<>]/g, '').trim() || 'your league'
   const name = (me.display_name ?? '').replace(/[<>\s]/g, '')
   const data: Record<string, string> = {
@@ -111,7 +113,7 @@ export function buildTradeDm(o: {
   return {
     myUserId,
     partnerUserId,
-    text: `${name ? `<@${name}>` : 'A manager'} has proposed a trade in ${league} via <${MONTE_LINK}>`,
+    text: `${name ? `@${name}` : 'A manager'} has proposed a trade in ${league} via ${MONTE_LINK}`,
     k: Object.keys(data),
     v: Object.values(data),
   }

@@ -27,8 +27,10 @@ const dm = buildTradeDm({ proposal, transactionId: '1433907841604808704', league
 const data = Object.fromEntries(dm.k.map((k, i) => [k, dm.v[i]]))
 
 describe('buildTradeDm', () => {
-  it('writes the message the way Sleeper and OTC do', () =>
-    assert.equal(dm.text, `<@blackarmchair> has proposed a trade in Hamilton Family FF Leage via <${MONTE_LINK}>`))
+  it('sends plain @name and link text, for Sleeper to turn into a mention and a preview', () => {
+    assert.equal(dm.text, '@blackarmchair has proposed a trade in Hamilton Family FF Leage via https://github.com/blackarmchair/monte')
+    assert.equal(MONTE_LINK, 'https://github.com/blackarmchair/monte')
+  })
   it('addresses the partner', () => {
     assert.equal(dm.myUserId, '604016151634182144')
     assert.equal(dm.partnerUserId, '782322922973954048')
