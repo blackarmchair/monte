@@ -49,7 +49,7 @@ export default function Scouting({ rid }: { rid: number }) {
   const say = (text: string) => (mine ? mirror(text) : text)
   const raw = scoutView(d)
   const tile = (x: ScoutTile) => ({ ...x, sub: say(x.sub) })
-  const v = { ...raw, table: raw.table.map(tile), shape: raw.shape.map(tile), prices: raw.prices.map(tile), flows: raw.flows && say(raw.flows), posture: raw.posture && say(raw.posture), busy: raw.busy && say(raw.busy) }
+  const v = { ...raw, table: raw.table.map(tile), shape: raw.shape.map(tile), prices: raw.prices.map(tile), waivers: raw.waivers.map(tile), waiversBy: raw.waiversBy && say(raw.waiversBy), draft: raw.draft.map(say), flows: raw.flows && say(raw.flows), posture: raw.posture && say(raw.posture), busy: raw.busy && say(raw.busy) }
   const shown = ev ? d.trades.filter(x => ev.ids.includes(x.id)) : d.trades.slice(0, 5)
   const open = (title: string, ids?: string[]) => {
     if (ids?.length) setEv({ title, ids })
@@ -142,6 +142,45 @@ export default function Scouting({ rid }: { rid: number }) {
         <View style={{ gap: 8 }}>
           <Section title="Against the market" />
           <Tiles tiles={v.prices} onOpen={open} />
+        </View>
+      )}
+
+      {v.waivers.length > 0 && (
+        <View style={{ gap: 8 }}>
+          <Section title="On waivers" />
+          <Tiles tiles={v.waivers} onOpen={open} />
+          {!!v.waiversBy && (
+            <T size={14} c="ink2">
+              {v.waiversBy}
+            </T>
+          )}
+        </View>
+      )}
+
+      {!!d.draft && (
+        <View style={{ gap: 8 }}>
+          <Section title="In rookie drafts" />
+          {v.draft.map(line => (
+            <T key={line} size={14} c="ink2">
+              {line}
+            </T>
+          ))}
+          {!!d.draft.latest && d.draft.latest.picks.length > 0 && (
+            <>
+              <T v="small" c="mute">
+                The {d.draft.latest.season} class: who {mine ? 'you' : 'they'} took, and in how many leagues.
+              </T>
+              {d.draft.latest.picks.map(p => (
+                <GradCard key={p.id} color={nflColor(t, p.team)} minHeight={56} onPress={() => openPlayer(p.id, p.name)}>
+                  <Headshot id={p.id} name={p.name} size={36} />
+                  <Stack2 title={p.name} sub={[p.pos, p.team].filter(Boolean).join(' · ')} size={14} />
+                  <T v="small" c="mute">
+                    ×{p.times}
+                  </T>
+                </GradCard>
+              ))}
+            </>
+          )}
         </View>
       )}
 

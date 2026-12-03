@@ -10,7 +10,7 @@ import type { Dossier } from './dossier'
 import type { ScoutTrade } from './events'
 
 export type BacktestCheck = {
-  key: 'guys' | 'fades' | 'consolidate' | 'picks' | 'sends' | 'premium'
+  key: 'guys' | 'fades' | 'consolidate' | 'picks' | 'sends' | 'premium' | 'bids'
   title: string
   /** what the read claims, in a sentence */
   claim: string
@@ -141,6 +141,26 @@ export function backtest(dossiers: Dossier[], o: { now?: number; hiddenDays?: nu
     result: `Their typical edge was ${Math.round(gEdge * 100)}% on hidden trades for one of their guys, and ${Math.round(oEdge * 100)}% on their others.`,
   }
 
+  // Bidding: managers whose earlier bids ran above the room's typical bid, on whether their hidden bids did too.
+  const bidders = dossiers.map(d => {
+    const real = (d.faab?.bids ?? []).filter(([, p]) => p > 0.01)
+    return { before: real.filter(([at]) => at < cut).map(([, p]) => p), after: real.filter(([at]) => at >= cut && at <= now).map(([, p]) => p) }
+  })
+  const line = median(bidders.flatMap(b => b.before))
+  const called = bidders.filter(b => b.before.length >= MIN_TRAIN)
+  const highHits = called.filter(b => median(b.before) > line).flatMap(b => b.after.map(p => p > line))
+  const lowHits = called.filter(b => median(b.before) <= line).flatMap(b => b.after.map(p => p > line))
+  const bids: BacktestCheck = {
+    key: 'bids',
+    title: 'Big bidders',
+    claim: 'A manager whose waiver bids ran above the room’s typical bid keeps bidding above it.',
+    n: highHits.length,
+    rate: share(highHits),
+    baseline: share(lowHits),
+    verdict: highHits.length < MIN_N || lowHits.length < MIN_N ? 'too few' : share(highHits) - share(lowHits) >= 0.1 ? 'holds' : share(highHits) - share(lowHits) >= 0.04 ? 'weak' : 'fails',
+    result: `Managers flagged for it bid over the room's typical ${pct(line)} of a budget in ${pct(share(highHits))} of their hidden bids; the rest did in ${pct(share(lowHits))}.`,
+  }
+
   return {
     managers: ms.filter(m => m.test.length > 0).length,
     trades: ms.reduce((s, m) => s + m.test.length, 0),
@@ -151,6 +171,7 @@ export function backtest(dossiers: Dossier[], o: { now?: number; hiddenDays?: nu
       premium,
       habitCheck({ key: 'consolidate', title: 'Consolidators', claim: 'A manager who usually comes away with fewer pieces keeps doing it.', ...habit(tr => share(tr.map(consolidated)) >= CONSOLIDATES), did: consolidated, what: 'came away with fewer pieces' }),
       habitCheck({ key: 'picks', title: 'Pick buyers', claim: 'A manager who gains picks trade after trade keeps gaining them.', ...habit(tr => avg(tr, pickNet) >= 0.4), did: t => pickNet(t) > 0, what: 'gained picks' }),
+      bids,
       habitCheck({ key: 'sends', title: 'Who sends the offer', claim: 'A manager who sends most of the offers in their trades keeps sending them.', ...habit(tr => { const s = sentShare(tr); return s == null ? null : s >= 0.65 }), did: t => t.proposed, what: 'sent the offer' }),
     ],
   }

@@ -7,6 +7,7 @@
 // often) and never for which players or kinds of player they like.
 import { isSkill, playerName, type LeagueRef, type ScoutEvents, type ScoutMeta, type ScoutTrade } from './events'
 import { priceRead, priceTrade, tradesToPrice, type PriceRead } from './prices'
+import { draftRead, faabRead, type DraftRead, type FaabRead } from './habits'
 
 export type Sample = { level: 0 | 1 | 2 | 3; label: 'Too few' | 'Thin' | 'Fair' | 'Solid'; n: number }
 /** `n` events against the counts where a read becomes thin, fair and solid. */
@@ -81,6 +82,10 @@ export type Dossier = {
   trades: ScoutTrade[]
   /** this year's trades against the market on the day; null when too few could be priced (scout/prices.ts) */
   prices: PriceRead | null
+  /** how they bid on waivers, from every league; null with too few bids (scout/habits.ts) */
+  faab: FaabRead | null
+  /** what they take in rookie drafts; null with too few picks */
+  draft: DraftRead | null
   /** skill players they picked up off waivers or as free agents in dynasty leagues lately, newest first (the radar) */
   recentAdds: Array<{ id: string; name: string; pos: string; team: string; at: number; league: LeagueRef }>
 }
@@ -365,6 +370,8 @@ export function buildDossier(o: { userId: string; events: ScoutEvents; meta: Sco
           core.guys,
         )
       : null,
+    faab: faabRead(ev.claims ?? [], o.meta),
+    draft: draftRead(ev.picks ?? [], ev.draftBase ?? {}, o.meta),
     recentAdds: ev.moves
       .filter(m => m.kind === 'add' && m.league.dynasty && isSkill(o.meta[m.id]?.position) && (o.now ?? Date.now()) - m.at < RECENT_ADDS_DAYS * 86_400_000)
       .map(m => ({ id: m.id, name: playerName(m.id, o.meta[m.id]), pos: o.meta[m.id]?.position ?? '', team: o.meta[m.id]?.team ?? '', at: m.at, league: m.league })),

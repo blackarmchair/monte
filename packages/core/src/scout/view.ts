@@ -14,6 +14,11 @@ export type ScoutView = {
   busy: string | null
   /** this year's trades against the market on the day; empty when too few could be priced */
   prices: ScoutTile[]
+  /** how they bid on waivers, with a line by position; empty with too few bids */
+  waivers: ScoutTile[]
+  waiversBy: string | null
+  /** what they take in rookie drafts, in sentences */
+  draft: string[]
   caveats: string[]
 }
 
@@ -72,6 +77,21 @@ export function scoutView(d: Dossier, o: { now?: number; hourOf?: (ms: number) =
       prices.push({ k: 'For their guys', v: `${Math.round(Math.abs(pr.guyPremium.median) * 100)}% ${over ? 'over' : 'under'}`, sub: `the market, in ${plural(pr.guyPremium.n, 'trade')}`, ids: pr.ids.guyBuys })
     }
   }
+  const waivers: ScoutTile[] = []
+  const f = d.faab
+  if (f) {
+    waivers.push({ k: 'Typical bid', v: pct(f.medianPct), sub: `of a season's budget, ${plural(f.sample.n, 'bid')} ${sampleDots(f.sample)}` })
+    waivers.push({ k: 'A high bid', v: pct(f.highPct), sub: 'four in five are under this' })
+    waivers.push({ k: 'Claims won', v: pct(f.winPct), sub: 'of the claims they put in' })
+    if (f.tokenPct >= 0.15) waivers.push({ k: 'Throwaway bids', v: pct(f.tokenPct), sub: 'at 1% of the budget or less' })
+  }
+  const byPos = f ? Object.entries(f.byPos).sort((x, y) => y[1].median - x[1].median) : []
+  const dr = d.draft
+  const draft: string[] = []
+  if (dr) {
+    for (const l of dr.leans) draft.push(`${l.lean > 0 ? 'Takes' : 'Passes on'} ${l.pos}s: ${pct(l.mine)} of their rookie picks, against ${pct(l.base)} of the picks in the drafts they were in.`)
+    if (!dr.leans.length) draft.push(`No positional lean across ${plural(dr.sample.n, 'rookie pick')}.`)
+  }
   const busy = busyHours(d.trades, o.hourOf)
   const postureParts = [p.contend ? `contending in ${p.contend}` : null, p.middle ? `in between in ${p.middle}` : null, p.rebuild ? `rebuilding in ${p.rebuild}` : null].filter(Boolean)
   return {
@@ -81,6 +101,9 @@ export function scoutView(d: Dossier, o: { now?: number; hourOf?: (ms: number) =
     flows: s.sample.level >= 1 && lean.length ? `Net players by position in their trades: ${lean.map(([pos, n]) => `${pos} ${signed(n, 0)}`).join(', ')}.` : null,
     posture: postureParts.length ? `By record, ${postureParts.join(', ')} of their dynasty leagues.` : null,
     prices,
+    waivers,
+    waiversBy: byPos.length >= 2 ? `Typical bid by position: ${byPos.map(([p, x]) => `${p} ${pct(x.median)}`).join(', ')}.` : null,
+    draft,
     busy: busy ? `Most of their trades happen ${clock(busy.from)}–${clock(busy.to)} your time (${pct(busy.share)}).` : null,
     caveats: [
       'Read from completed trades and current rosters, which are public. Offers they turned down aren’t.',

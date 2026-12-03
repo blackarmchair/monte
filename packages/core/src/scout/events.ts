@@ -11,6 +11,11 @@ export type ScoutAsset =
 
 export type LeagueRef = Pick<SlimLeague, 'id' | 'name' | 'season' | 'teams' | 'dynasty' | 'superflex' | 'tePremium'>
 
+/** A waiver claim with a bid on it, won or lost. `pct` is the bid as a share of a team's FAAB for the season. */
+export type ScoutClaim = { league: LeagueRef; at: number; id: string; bid: number; pct: number; won: boolean }
+/** A rookie-draft pick of theirs. */
+export type ScoutPick = { league: LeagueRef; season: string; no: number; round: number; id: string }
+
 export type ScoutTrade = {
   id: string
   league: LeagueRef
@@ -34,7 +39,16 @@ export type ScoutMove = { league: LeagueRef; at: number; kind: 'add' | 'drop'; i
 /** A team this manager runs this season, with the rest of its league for comparison. */
 export type ScoutHold = { league: LeagueRef; players: string[]; others: string[][]; wins: number; losses: number; coOwned: boolean }
 
-export type ScoutEvents = { trades: ScoutTrade[]; moves: ScoutMove[]; holds: ScoutHold[]; leagueSeasons: number }
+export type ScoutEvents = {
+  trades: ScoutTrade[]
+  moves: ScoutMove[]
+  holds: ScoutHold[]
+  leagueSeasons: number
+  claims: ScoutClaim[]
+  picks: ScoutPick[]
+  /** every pick in the rookie drafts they took part in, by position: what the room took, to compare theirs with */
+  draftBase: Record<string, number>
+}
 
 const SKILL = new Set(['QB', 'RB', 'WR', 'TE'])
 const YEAR_MS = 365.25 * 24 * 3600 * 1000
@@ -54,6 +68,9 @@ export function buildEvents(userId: string, blobs: LeagueBlob[], meta: ScoutMeta
   const trades: ScoutTrade[] = []
   const moves: ScoutMove[] = []
   const holds: ScoutHold[] = []
+  const claims: ScoutClaim[] = []
+  const picks: ScoutPick[] = []
+  const draftBase: Record<string, number> = {}
   for (const b of blobs) {
     const me = b.rosters.find(r => r.owner === userId || r.co.includes(userId))
     if (!me) continue
@@ -61,7 +78,19 @@ export function buildEvents(userId: string, blobs: LeagueBlob[], meta: ScoutMeta
     const ownerOf = new Map(b.rosters.map(r => [r.rid, r.owner]))
     if (b.league.season === season)
       holds.push({ league, players: me.players, others: b.rosters.filter(r => r.rid !== me.rid).map(r => r.players), wins: me.wins, losses: me.losses, coOwned: me.co.length > 0 })
+    for (const d of b.drafts ?? []) {
+      const mine = d.picks.filter(p => p.by === userId || (p.by != null && (p.by === me.owner || me.co.includes(p.by))))
+      if (!mine.length) continue
+      for (const p of mine) picks.push({ league, season: d.season, no: p.no, round: p.round, id: p.pid })
+      for (const p of d.picks) {
+        const pos = meta[p.pid]?.position
+        if (pos && SKILL.has(pos)) draftBase[pos] = (draftBase[pos] ?? 0) + 1
+      }
+    }
     for (const t of b.tx) {
+      // A bid says how they value a pickup whether or not it won.
+      if (t.type === 'waiver' && t.bid != null && b.league.faab)
+        for (const [id, rid] of Object.entries(t.adds)) if (rid === me.rid) claims.push({ league, at: t.updated || t.created, id, bid: t.bid, pct: t.bid / b.league.faab, won: t.status === 'complete' })
       if (t.status !== 'complete') continue
       const at = t.updated || t.created
       if (t.type !== 'trade') {
@@ -96,7 +125,8 @@ export function buildEvents(userId: string, blobs: LeagueBlob[], meta: ScoutMeta
   }
   trades.sort((a, b) => b.at - a.at)
   moves.sort((a, b) => b.at - a.at)
-  return { trades, moves, holds, leagueSeasons: blobs.length }
+  claims.sort((a, b) => b.at - a.at)
+  return { trades, moves, holds, leagueSeasons: blobs.length, claims, picks, draftBase }
 }
 
 export const isSkill = (pos: string | undefined) => !!pos && SKILL.has(pos)

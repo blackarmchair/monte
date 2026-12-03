@@ -8,6 +8,7 @@ import type { WaiverDesk } from '@monte/core/waivers'
 import { monte } from '@/lib/monte'
 import { useApp } from '@/lib/store'
 import { useTrade } from '@/lib/trade'
+import { bidGuide } from '@monte/core/scout/habits'
 import { Btn, ErrorBox, Field, Notice, T } from '@/ui/kit'
 import { useOverlay } from '@/ui/overlay'
 import { useTheme } from '@/ui/theme'
@@ -18,7 +19,7 @@ const SHORT_LIST = 5
 
 export default function Claim({ id, name }: { id: string; name: string }) {
   const t = useTheme()
-  const { context, settings, setSettings, guest } = useApp()
+  const { context, settings, setSettings, guest, scouts } = useApp()
   const x = useTrade()
   const { showToast } = useOverlay()
   const [desk, setDesk] = useState<WaiverDesk | null>(null)
@@ -58,6 +59,8 @@ export default function Claim({ id, name }: { id: string; name: string }) {
   if (!desk || rosterId == null || !leagueId) return <Btn full size="lg" kind="primary" label="Add in Sleeper ↗" onPress={openSleeper} />
 
   const faab = desk.faab
+  // What league-mates usually bid on his position, from every league they play in, in this league's dollars.
+  const guide = faab && context ? bidGuide(context.rosters.filter(r => r.roster_id !== context.myRosterId && r.owner_id).map(r => ({ name: r.display_name, faab: scouts[r.owner_id!]?.faab })), x.d?.freeAgents.find(a => a.id === id)?.pos ?? '', faab.budget) : null
   const bid = faab ? (bidText.trim() === '' ? null : Number(bidText)) : null
   const bad = bidProblem(bid, faab) ?? (full && !drop ? 'Your roster is full, so pick someone to drop.' : null)
   const dropName = choices.find(p => p.id === drop)?.name ?? null
@@ -155,6 +158,11 @@ export default function Claim({ id, name }: { id: string; name: string }) {
           <T v="small" c="mute">
             ${faab.left} of ${faab.budget} left{desk.bids ? ` · median winning bid $${desk.bids.median}` : ''}. The bid only counts if he's on waivers.
           </T>
+          {!!guide && (
+            <T v="small" c="mute">
+              {guide.lines.join(' ')} From how they bid in every league they play in; what each has left to spend here isn’t counted.
+            </T>
+          )}
         </View>
       )}
       <View style={{ gap: 6 }}>

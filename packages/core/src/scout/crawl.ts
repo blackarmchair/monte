@@ -24,7 +24,11 @@ export type SlimLeague = {
   dynasty: boolean
   superflex: boolean
   tePremium: number
+  /** each team's FAAB for the season; null when waivers aren't bid on */
+  faab: number | null
 }
+/** A finished rookie draft: who took whom. Startup drafts are left out (they say nothing about rookie habits). */
+export type SlimDraft = { id: string; season: string; rounds: number; picks: Array<{ no: number; round: number; by: string | null; pid: string }> }
 export type SlimRoster = { rid: number; owner: string | null; co: string[]; players: string[]; wins: number; losses: number }
 export type SlimPick = { season: string; round: number; orig: number; to: number; from: number }
 export type SlimTx = {
@@ -47,6 +51,12 @@ export type LeagueBlob = {
   league: SlimLeague
   rosters: SlimRoster[]
   tx: SlimTx[]
+  /** finished rookie drafts (dynasty leagues only) */
+  drafts: SlimDraft[]
+  /** every draft the league has is finished and in `drafts`, so they needn't be asked for again */
+  draftsDone: boolean
+  /** the shape of this record: an older one is read again */
+  v: number
   /** the last week whose transactions are in `tx` */
   throughWeek: number
   /** the season is over: nothing here can change */
@@ -57,6 +67,10 @@ export type LeagueBlob = {
 /** A current league is re-read at most this often. */
 export const BLOB_FRESH_MS = 6 * 3600 * 1000
 const LAST_WEEK = 18
+/** Bump when a blob gains a field: saved ones without it are re-read in place. 2: FAAB budgets and rookie drafts. */
+const BLOB_V = 2
+/** More rounds than this is a startup draft. */
+const ROOKIE_ROUNDS = 8
 const blobKey = (leagueId: string) => `scout_lg_${leagueId}.json`
 
 export function slimLeague(l: any): SlimLeague {
@@ -70,6 +84,7 @@ export function slimLeague(l: any): SlimLeague {
     dynasty: Number(l.settings?.type) === 2,
     superflex: positions.includes('SUPER_FLEX') || positions.filter(p => p === 'QB').length > 1,
     tePremium: Number(l.scoring_settings?.bonus_rec_te ?? 0),
+    faab: Number(l.settings?.waiver_type) === 2 && Number(l.settings?.waiver_budget) > 0 ? Number(l.settings.waiver_budget) : null,
   }
 }
 
@@ -147,7 +162,8 @@ export type CrawlOpts = {
 /** One league-season, from the cache when it can't have changed (or was read recently). */
 export async function leagueBlob(host: ScoutHost, raw: any, o: CrawlOpts): Promise<LeagueBlob> {
   const league = slimLeague(raw)
-  const cached = await host.read<LeagueBlob>(blobKey(league.id))
+  const saved = await host.read<LeagueBlob>(blobKey(league.id))
+  const cached = saved?.v === BLOB_V ? saved : null
   if (cached?.final) return cached
   if (cached && !o.force && host.now() - Date.parse(cached.fetchedAt) < BLOB_FRESH_MS) return cached
   const past = league.season < o.season
@@ -164,8 +180,31 @@ export async function leagueBlob(host: ScoutHost, raw: any, o: CrawlOpts): Promi
     const s = slimTx(t)
     if (s) byId.set(s.id, s)
   }
+  // Rookie drafts: asked for once they can't change. A failure only leaves them out until next time.
+  let drafts = cached?.drafts ?? []
+  let draftsDone = cached?.draftsDone ?? false
+  if (league.dynasty && !draftsDone) {
+    try {
+      const list = ((await o.limit(() => host.get<any[]>(`/league/${league.id}/drafts`))) ?? []).filter(d => Number(d.settings?.rounds) <= ROOKIE_ROUNDS)
+      const done = list.filter(d => d.status === 'complete')
+      drafts = await Promise.all(
+        done.map(async d => ({
+          id: String(d.draft_id),
+          season: String(d.season),
+          rounds: Number(d.settings?.rounds) || 0,
+          picks: ((await o.limit(() => host.get<any[]>(`/draft/${d.draft_id}/picks`))) ?? []).map(p => ({ no: Number(p.pick_no), round: Number(p.round), by: p.picked_by ? String(p.picked_by) : null, pid: String(p.player_id) })),
+        })),
+      )
+      draftsDone = done.length === list.length
+    } catch {
+      /* next read tries again */
+    }
+  }
   const blob: LeagueBlob = {
     league,
+    drafts,
+    draftsDone,
+    v: BLOB_V,
     rosters: (rosters ?? []).map(slimRoster),
     tx: [...byId.values()].sort((a, b) => a.updated - b.updated),
     throughWeek: last,
@@ -186,9 +225,9 @@ export async function crawlManager(host: ScoutHost, userId: string, o: CrawlOpts
       // A past season's league list is settled; this season's can still gain a league.
       const key = `scout_ul_${userId}_${s}.json`
       const kept = s < o.season ? await host.read<any[]>(key) : null
-      if (kept) return kept
+      if (kept && kept.every(l => l.v === BLOB_V)) return kept
       const list = (await o.limit(() => host.get<any[]>(`/user/${userId}/leagues/nfl/${s}`))) ?? []
-      if (s < o.season) await host.write(key, list.map(l => ({ league_id: l.league_id, name: l.name, season: l.season, status: l.status, total_rosters: l.total_rosters, settings: { type: l.settings?.type }, roster_positions: l.roster_positions, scoring_settings: { bonus_rec_te: l.scoring_settings?.bonus_rec_te } }))).catch(() => undefined)
+      if (s < o.season) await host.write(key, list.map(l => ({ league_id: l.league_id, name: l.name, season: l.season, status: l.status, total_rosters: l.total_rosters, settings: { type: l.settings?.type, waiver_type: l.settings?.waiver_type, waiver_budget: l.settings?.waiver_budget }, v: BLOB_V, roster_positions: l.roster_positions, scoring_settings: { bonus_rec_te: l.scoring_settings?.bonus_rec_te } }))).catch(() => undefined)
       return list
     }),
   )

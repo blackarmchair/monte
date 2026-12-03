@@ -30,13 +30,16 @@ const trade = (o: Partial<SlimTx> & { adds?: Record<string, number>; drops?: Rec
   counter: false,
   ...o,
 })
-const blob = (id: string, o: { season?: string; dynasty?: boolean; mine?: string[]; others?: string[][]; tx?: SlimTx[]; wins?: number; losses?: number } = {}): LeagueBlob => ({
-  league: { id, name: `League ${id}`, season: o.season ?? '2026', status: 'in_season', teams: 10, dynasty: o.dynasty ?? true, superflex: true, tePremium: 0.5 },
+const blob = (id: string, o: { season?: string; dynasty?: boolean; mine?: string[]; others?: string[][]; tx?: SlimTx[]; wins?: number; losses?: number; drafts?: LeagueBlob['drafts']; faab?: number | null } = {}): LeagueBlob => ({
+  league: { id, name: `League ${id}`, season: o.season ?? '2026', status: 'in_season', teams: 10, dynasty: o.dynasty ?? true, superflex: true, tePremium: 0.5, faab: o.faab ?? null },
   rosters: [
     { rid: 1, owner: ME, co: [], players: o.mine ?? [], wins: o.wins ?? 0, losses: o.losses ?? 0 },
     ...(o.others ?? [[]]).map((players, i) => ({ rid: i + 2, owner: `u${i + 2}`, co: [], players, wins: 0, losses: 0 })),
   ],
   tx: o.tx ?? [],
+  drafts: o.drafts ?? [],
+  draftsDone: true,
+  v: 2,
   throughWeek: 13,
   final: false,
   fetchedAt: '2026-12-01T00:00:00Z',
@@ -479,5 +482,103 @@ describe('backtest', async () => {
     assert.equal(picks.n, 25)
     assert.equal(picks.verdict, 'fails')
     assert.equal(backtest([], { now: NOW }).checks.every(c => c.verdict === 'too few'), true)
+  })
+})
+
+describe('waiver and draft habits', async () => {
+  const { bidGuide, draftRead, faabRead } = await import('../src/scout/habits.ts')
+  const { scoutView } = await import('../src/scout/view.ts')
+  const claim = (id: string, bid: number, won = true, daysAgo = 5): SlimTx => ({ ...trade({ created: NOW_H - daysAgo * 24 * HOUR, updated: NOW_H - daysAgo * 24 * HOUR }), type: 'waiver', status: won ? 'complete' : 'failed', adds: { [id]: 1 }, rosters: [1], bid })
+  const NOW_H = Date.UTC(2026, 9, 30)
+
+  it('reads bids won and lost as shares of the budget, leaving throwaways out of the typical bid', () => {
+    // A $200 league: RB bids of 10, 20, 30 (one lost), a WR at 4, and two $1 throwaways.
+    const tx = [claim('b', 20), claim('b', 40, false), claim('b', 60), claim('a', 8), claim('c', 1), claim('d', 1)]
+    const ev = events([blob('1', { faab: 200, tx }), blob('2', { faab: null, tx: [claim('b', 99)] })])
+    assert.equal(ev.claims.length, 6)
+    const f = faabRead(ev.claims, meta)!
+    assert.equal(f.sample.n, 6)
+    assert.equal(f.medianPct, 0.2)
+    assert.equal(f.highPct, 0.3)
+    assert.equal(Math.round(f.winPct * 6), 5)
+    assert.equal(Math.round(f.tokenPct * 6), 2)
+    assert.deepEqual(f.byPos.RB, { n: 3, median: 0.2, high: 0.3 })
+    assert.equal(f.byPos.WR, undefined)
+    assert.equal(faabRead(ev.claims.slice(0, 4), meta), null)
+  })
+
+  it('turns league-mates’ habits into dollars in this league', () => {
+    const f = (median: number, high: number, rb?: [number, number]) => ({ sample: { level: 2, label: 'Fair', n: 20 }, medianPct: median, highPct: high, winPct: 0.5, tokenPct: 0, byPos: rb ? { RB: { n: 5, median: rb[0], high: rb[1] } } : {}, bids: [] }) as any
+    const g = bidGuide([{ name: 'Sam', faab: f(0.05, 0.1, [0.2, 0.35]) }, { name: 'Pat', faab: f(0.08, 0.15) }, { name: 'New', faab: null }], 'RB', 100)!
+    assert.equal(g.n, 2)
+    assert.deepEqual([g.low, g.high], [8, 20])
+    assert.deepEqual(g.top, { name: 'Sam', typical: 20, high: 35 })
+    assert.match(g.lines[0], /2 league-mates typically bid \$8–\$20 on a RB/)
+    assert.match(g.lines[1], /Sam bids most: usually \$20, and \$35 or more one time in five\. \$36 beats their usual high/)
+    assert.equal(bidGuide([{ name: 'New', faab: null }], 'RB', 100), null)
+  })
+
+  it('reads rookie picks against the drafts they were in, and names the latest class', () => {
+    const pick = (no: number, by: string, pid: string) => ({ no, round: 1, by, pid })
+    // Two drafts in 2026 (took a both times, and c), one in 2025 (took a). The room took RBs and TEs.
+    const d26 = (id: string) => ({ id, season: '2026', rounds: 4, picks: [pick(1, ME, 'a'), pick(2, 'u2', 'b'), pick(3, 'u3', 'd'), pick(4, 'u2', 'b')] })
+    const ev = events([
+      blob('1', { drafts: [d26('d1')] }),
+      blob('2', { drafts: [{ ...d26('d2'), picks: [...d26('d2').picks, pick(5, ME, 'c')] }] }),
+      blob('3', { season: '2025', drafts: [{ id: 'd3', season: '2025', rounds: 4, picks: [pick(1, ME, 'a'), pick(2, 'u2', 'b')] }] }),
+      blob('4', { drafts: [{ id: 'd4', season: '2026', rounds: 4, picks: [pick(1, 'u2', 'b')] }] }),
+    ])
+    assert.equal(ev.picks.length, 4)
+    const r = draftRead(ev.picks, ev.draftBase, meta)!
+    assert.equal(r.sample.n, 4)
+    assert.deepEqual(r.leans[0], { pos: 'WR', lean: 1, mine: 0.75, base: 3 / 11 })
+    assert.equal(r.latest!.season, '2026')
+    assert.deepEqual(r.latest!.picks.map(p => [p.name, p.times]), [['Alpha Wideout', 2], ['Charlie Passer', 1]])
+    assert.equal(draftRead(ev.picks.slice(0, 3), ev.draftBase, meta), null)
+  })
+
+  it('shows on the dossier and its view', () => {
+    const tx = Array.from({ length: 6 }, () => claim('b', 30))
+    const d = buildDossier({ userId: ME, events: events([blob('1', { faab: 100, tx })]), meta, seasons: ['2026'], failed: 0, asOf: 'now' })
+    assert.equal(d.faab!.medianPct, 0.3)
+    assert.equal(d.draft, null)
+    const v = scoutView(d)
+    assert.deepEqual(v.waivers.map(t => [t.k, t.v]), [['Typical bid', '30%'], ['A high bid', '30%'], ['Claims won', '100%']])
+    assert.deepEqual(v.draft, [])
+  })
+})
+
+describe('scout crawl, drafts and older records', () => {
+  it('reads a dynasty league’s finished rookie drafts once, skips startups, and re-reads a record saved before drafts were kept', async () => {
+    const store = new Map<string, unknown>()
+    const calls: string[] = []
+    const host: ScoutHost = {
+      async get(path) {
+        calls.push(path)
+        if (path.startsWith('/user/')) return (path.endsWith('/2026') ? [{ league_id: 'D', season: '2026', status: 'in_season', settings: { type: 2, waiver_type: 2, waiver_budget: 200 } }] : []) as any
+        if (path.endsWith('/rosters')) return [{ roster_id: 1, owner_id: ME, players: [] }] as any
+        if (path.endsWith('/drafts')) return [{ draft_id: 'rook', season: '2026', status: 'complete', settings: { rounds: 4 } }, { draft_id: 'start', season: '2026', status: 'complete', settings: { rounds: 26 } }] as any
+        if (path === '/draft/rook/picks') return [{ pick_no: 1, round: 1, picked_by: ME, player_id: 'a' }] as any
+        return [] as any
+      },
+      read: async key => (store.get(key) as any) ?? null,
+      write: async (key, value) => void store.set(key, value),
+      now: () => Date.parse('2026-12-01T00:00:00Z'),
+    }
+    const opts = { season: '2026', week: 2, seasonsBack: 0, limit: createLimiter(1000, 6) }
+    const [b] = (await crawlManager(host, ME, opts)).blobs
+    assert.equal(b.league.faab, 200)
+    assert.deepEqual(b.drafts, [{ id: 'rook', season: '2026', rounds: 4, picks: [{ no: 1, round: 1, by: ME, pid: 'a' }] }])
+    assert.equal(calls.includes('/draft/start/picks'), false)
+    // Forced again: the drafts are settled, so only rosters and weeks are asked for.
+    calls.length = 0
+    await crawlManager(host, ME, { ...opts, force: true })
+    assert.equal(calls.some(c => c.includes('draft')), false)
+    // A record from before drafts were kept is read again in full.
+    const key = [...store.keys()].find(k => k.startsWith('scout_lg_'))!
+    store.set(key, { ...(store.get(key) as object), v: 1, final: true })
+    calls.length = 0
+    await crawlManager(host, ME, opts)
+    assert.ok(calls.includes('/league/D/drafts'))
   })
 })

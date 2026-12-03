@@ -26,7 +26,7 @@ for (const r of rosters) {
   try {
     const d = await service.scout(r.owner_id)
     dossiers.push(d)
-    console.log(`roster ${String(r.roster_id).padStart(2)}: ${String(d.counts.trades).padStart(4)} trades, ${d.prices ? `${d.prices.sample.n} priced` : 'none priced'}`)
+    console.log(`roster ${String(r.roster_id).padStart(2)}: ${String(d.counts.trades).padStart(4)} trades, ${d.prices ? `${d.prices.sample.n} priced` : 'none priced'}, ${d.faab ? `${d.faab.sample.n} bids (typical ${Math.round(d.faab.medianPct * 100)}%, high ${Math.round(d.faab.highPct * 100)}%)` : 'no bids'}, ${d.draft ? `${d.draft.sample.n} rookie picks${d.draft.leans.map(l => ` ${l.lean > 0 ? '+' : '-'}${l.pos}`).join('')}` : 'no rookie picks'}`)
   } catch (e) {
     console.log(`roster ${r.roster_id}: failed (${e instanceof Error ? e.message : e})`)
   }

@@ -58,6 +58,20 @@ positions, ages and NFL team they collect), since rosters can't be wound back. T
 small (3–4%) and should be treated as unproven. One league is a small base: the in-app version
 re-scores on whichever managers have been read.
 
+**Phase 4 (2026-12-03):** built, except the live draft board. League records now carry each
+league's FAAB budget and its finished rookie drafts (a record saved before this is re-read in
+place). `scout/habits.ts` reads how a manager bids (every bid, won or lost, as a share of the
+budget; throwaway bids counted but left out of the typical bid) and what they take in rookie drafts
+(positions against the drafts they were in, and the latest class they drafted). The Scouting tab
+shows both; the bid box on a claim says what league-mates usually bid on that position in this
+league's dollars. The backtest gained "Big bidders": holds, modestly (62% of hidden bids over the
+room's typical bid, against 52%).
+
+Not built: predictions on the live Draft board ("likely gone before your pick"). There is no draft
+to test them against in December; the reads they need (positional lean, the class each manager has
+already drafted elsewhere) are in the dossier, so this is board work for when rookie drafts open.
+The bid guidance uses each manager's habit, not what they have left to spend in this league.
+
 ## The idea
 
 Every manager in your league is also a manager in other leagues, and Sleeper publishes what they do

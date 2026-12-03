@@ -6,12 +6,13 @@ import type { AddResult } from '@shared/sleeperWaivers'
 import type { WaiverDesk } from '@shared/waivers'
 import { useApp } from './store'
 import { useTrade } from './tradeModel'
+import { bidGuide } from '@shared/scout/habits'
 import { Btn, ErrorBox, Link, Notice } from './ui'
 
 type Step = 'edit' | 'confirm' | 'sending' | 'sent'
 
 export default function Claim({ id, name }: { id: string; name: string }) {
-  const { context, settings, settingsSaved, showToast, openSettings, guest } = useApp()
+  const { context, settings, settingsSaved, showToast, openSettings, guest, scouts } = useApp()
   const x = useTrade()
   const [desk, setDesk] = useState<WaiverDesk | null>(null)
   const [step, setStep] = useState<Step>('edit')
@@ -50,6 +51,8 @@ export default function Claim({ id, name }: { id: string; name: string }) {
   if (!desk || rosterId == null || !leagueId) return <Btn kind="primary" label="Add in Sleeper ↗" onClick={openSleeper} />
 
   const faab = desk.faab
+  // What league-mates usually bid on his position, from every league they play in, in this league's dollars.
+  const guide = faab && context ? bidGuide(context.rosters.filter(r => r.roster_id !== context.myRosterId && r.owner_id).map(r => ({ name: r.display_name, faab: scouts[r.owner_id!]?.faab })), x.d?.freeAgents.find(a => a.id === id)?.pos ?? '', faab.budget) : null
   const bid = faab ? (bidText.trim() === '' ? null : Number(bidText)) : null
   const bad = bidProblem(bid, faab) ?? (full && !drop ? 'Your roster is full, so pick someone to drop.' : null)
   const dropName = choices.find(p => p.id === drop)?.name ?? null
@@ -165,6 +168,11 @@ export default function Claim({ id, name }: { id: string; name: string }) {
         {desk.roster ? `${desk.roster.active} of ${desk.roster.slots} roster spots used` : ''}
         {faab ? ". The bid only counts if he's on waivers." : ''}
       </span>
+      {guide && (
+        <span className="small mute">
+          {guide.lines.join(' ')} From how they bid in every league they play in; what each has left to spend here isn’t counted.
+        </span>
+      )}
       {bad && (bidText.trim() !== '' || full) && <span className="small" style={{ color: 'var(--neg)' }}>{bad}</span>}
       {error && <ErrorBox message={error} />}
       <div className="row" style={{ gap: 14, flexWrap: 'wrap' }}>
