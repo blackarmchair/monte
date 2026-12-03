@@ -15,6 +15,18 @@ a player of yours lists who pays most for him; the open league is scanned in the
 partner is read). Not built: per-partner Market influence (that is Phase 5's fitted lean) and the
 acceptance read as three levels.
 
+**Phase 3 (2026-12-03):** built. The radar (`scout/radar.ts`) puts league-mates' moves in other
+leagues into This week on both apps: a buyer for a player you hold, a seller of one they hold here,
+and free agents several of them just picked up. Radar alerts are desktop-only and opt-in (Settings),
+checked hourly. A player's page shows his recent real trades ("Around the market").
+
+**Correction to the data table below:** past prices ARE available. FantasyCalc's
+`/trades/implied/<fantasycalc player id>` returns `historicalValues`, his value on every day of the
+current year, and `impliedValues`, up to 1,000 real trades with him in them. (`/trades?playerId=`
+does not filter by player; it is only the latest 50 trades of any kind.) So Phase 5's price-based
+reads can be built now for this season's trades, without waiting for Monte's own archive; the
+archive still matters for earlier seasons and as a second source. `marketTrades.ts` parses both.
+
 ## The idea
 
 Every manager in your league is also a manager in other leagues, and Sleeper publishes what they do

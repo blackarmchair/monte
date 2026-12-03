@@ -303,3 +303,56 @@ describe('scouting at the trade table', async () => {
     assert.ok(texts([], []).some(t => /^note: /.test(t)))
   })
 })
+
+describe('radar', async () => {
+  const { buildRadar, radarAlerts, radarInbox } = await import('../src/scout/radar.ts')
+  const { slimMarketTrades } = await import('../src/marketTrades.ts')
+  const NOW = Date.UTC(2026, 9, 10)
+  const DAY = 24 * HOUR
+  const at = (daysAgo: number) => ({ created: NOW - daysAgo * DAY - HOUR, updated: NOW - daysAgo * DAY })
+  const dossierOf = (blobs: LeagueBlob[]) => buildDossier({ userId: ME, events: events(blobs), meta, seasons: ['2026'], failed: 0, asOf: 'now', now: NOW })
+  const add = (id: string, daysAgo: number): SlimTx => ({ ...trade({ ...at(daysAgo) }), type: 'free_agent', adds: { [id]: 1 }, rosters: [1] })
+
+  it('flags a buyer for a player you hold and a seller of one they hold here, from other leagues only', () => {
+    const d = dossierOf([
+      blob('other', { tx: [trade({ ...at(2), adds: { a: 1, d: 2 }, drops: { a: 2, d: 1 } }), trade({ ...at(20), adds: { b: 1 }, drops: { b: 2 } })] }),
+      blob('here', { tx: [trade({ ...at(1), adds: { c: 1 }, drops: { c: 2 } })] }),
+    ])
+    const items = buildRadar({ leagueId: 'here', managers: [{ rid: 4, name: 'Sam', dossier: d }], myPlayers: new Set(['a', 'b', 'c']), holder: new Map([['a', 9], ['d', 4]]), now: NOW })
+    // a: bought two days ago elsewhere. d: sold then, and Sam has him here. b: too old. c: this league.
+    assert.deepEqual(items.map(i => [i.kind, i.player.name]), [['bought', 'Alpha Wideout'], ['sold', 'Delta End']])
+    assert.match(items[0].title, /Sam just traded for Alpha Wideout elsewhere/)
+    assert.match(items[0].detail, /2 days ago, in a 10-team superflex league\. You have him here: Sam is a buyer$/)
+    assert.deepEqual(radarAlerts(items, 'here').map(a => a.title), ['A buyer for Alpha Wideout'])
+    assert.deepEqual(radarInbox(items).map(i => [i.tone, i.cta, i.action.kind]), [['note', 'Shop him', 'player'], ['note', 'Trade for him', 'player']])
+  })
+
+  it('wants two league-mates on a free agent before saying so, and only while he is unrostered here', () => {
+    const one = dossierOf([blob('x', { tx: [add('a', 1), add('k', 1)] })])
+    const two = dossierOf([blob('y', { tx: [add('a', 2), add('b', 9)] })])
+    const managers = [{ rid: 4, name: 'Sam', dossier: one }, { rid: 5, name: 'Pat', dossier: two }]
+    const items = buildRadar({ leagueId: 'here', managers, myPlayers: new Set(), holder: new Map(), now: NOW })
+    assert.deepEqual(items.map(i => [i.kind, i.player.name, i.rids]), [['added', 'Alpha Wideout', [4, 5]]])
+    assert.match(items[0].detail, /Sam, Pat, most recently yesterday\. He is unrostered here$/)
+    assert.equal(buildRadar({ leagueId: 'here', managers, myPlayers: new Set(), holder: new Map([['a', 7]]), now: NOW }).length, 0)
+    assert.equal(buildRadar({ leagueId: 'here', managers: managers.slice(0, 1), myPlayers: new Set(), holder: new Map(), now: NOW }).length, 0)
+  })
+
+  it('reads a player’s FantasyCalc trades, newest first, and his value history', async () => {
+    const { valueHistory } = await import('../src/marketTrades.ts')
+    const payload = {
+      historicalValues: [{ date: '01/02/2026', value: 3600 }, { date: '01/01/2026', value: 3656 }],
+      impliedValues: [
+        { date: '11/30/2026', value: 4057.4, side1: 'Him', side2: '2027 Pick 1.08, 2027 Pick 2.12' },
+        { date: '12/02/2026', value: 3900, side1: 'Him, Other', side2: 'Back' },
+        { date: '12/01/2026', value: 0, side1: 'Him', side2: '' },
+      ],
+    }
+    assert.deepEqual(slimMarketTrades(payload), [
+      { date: '2026-12-02', with: ['Him', 'Other'], for: ['Back'], implied: 3900 },
+      { date: '2026-11-30', with: ['Him'], for: ['2027 Pick 1.08', '2027 Pick 2.12'], implied: 4057 },
+    ])
+    assert.deepEqual(valueHistory(payload), [{ date: '2026-01-01', value: 3656 }, { date: '2026-01-02', value: 3600 }])
+    assert.deepEqual(slimMarketTrades(null), [])
+  })
+})

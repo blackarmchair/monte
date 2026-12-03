@@ -7,6 +7,7 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import Claim from './Claim'
 import { gameTable } from '@shared/gameLog'
+import type { MarketTrade } from '@shared/marketTrades'
 import { shortDate } from '@shared/nflSchedule'
 import { injuryLabel, isAvailableOverride, isCurrentInjury } from '@shared/injuries'
 import { tepBoardFor, boardRankFor, boardRankLabel, type GameLog, type ManualInjury, type PlayerInfo, type Result } from '@shared/types'
@@ -317,6 +318,17 @@ function TradeTab({ id, name, owner }: { id: string; name: string; owner: number
   const v = deal && verdictText(deal.verdict)
   // Yours: the league-mates who pay over the market for him (their team, and how they trade elsewhere).
   const buyers = yours && a ? x.buyers(a).slice(0, 3) : []
+  // What he actually went for lately, in leagues shaped like this one.
+  const superflex = !!context?.league.superflex
+  const [market, setMarket] = useState<MarketTrade[]>([])
+  useEffect(() => {
+    let live = true
+    setMarket([])
+    void window.monte.marketTrades(id, superflex).then(r => live && r.ok && setMarket(r.value))
+    return () => {
+      live = false
+    }
+  }, [id, superflex])
   const line =
     owner == null
       ? `${name} is not on a team here.`
@@ -361,6 +373,22 @@ function TradeTab({ id, name, owner }: { id: string; name: string; owner: number
             </button>
           ))}
           {scoutLeft > 0 && <span className="small mute">Still reading how {scoutLeft} league-mate{scoutLeft === 1 ? ' trades' : 's trade'} elsewhere…</span>}
+        </div>
+      )}
+      {market.length > 0 && (
+        <div className="stack" style={{ gap: 6 }}>
+          <span className="small" style={{ fontWeight: 700 }}>
+            Around the market
+          </span>
+          {market.slice(0, 4).map((m, i) => (
+            <div key={i} className="stack" style={{ gap: 1 }}>
+              <span className="small mute">{new Date(`${m.date}T12:00:00`).toLocaleDateString([], { month: 'short', day: 'numeric' })} · implies {num(m.implied)}</span>
+              <span className="small">
+                {m.with.join(' + ')} <span className="mute">for</span> {m.for.join(' + ')}
+              </span>
+            </div>
+          ))}
+          <span className="small mute">Real trades from FantasyCalc’s feed, with the value each implies for him on its scale.</span>
         </div>
       )}
       {deal && v && (

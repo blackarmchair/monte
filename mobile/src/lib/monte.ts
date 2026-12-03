@@ -163,6 +163,7 @@ export const monte = {
   bundledInjuries: () => toResult(() => service.bundledInjuries()),
   trackRecord: (userId: string) => toResult(() => service.trackRecord(userId)),
   scout: (userId: string, refresh?: boolean) => toResult(() => service.scout(userId, refresh)),
+  marketTrades: (playerId: string, superflex: boolean) => toResult(() => service.marketTrades(playerId, superflex)),
   waiverDesk: (leagueId: string, userId: string) => toResult(async () => guestNote(await service.waiverDesk(leagueId, userId, await readerToken()), guestOpen, GUEST_NOTES.claims)),
 
   /** Keep the sheet current from a Google Sheets link; null stops. A link that fails changes nothing. */

@@ -2,6 +2,7 @@
 // Monte's win chance and (click) the starters side by side. Trades: your open offers when Sleeper is
 // connected, then the league's completed trades this season, newest first.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { leagueRadar, radarInbox } from '@shared/scout/radar'
 import { connectionItems, irItems, lineupItems, lowestNote, offerItems, orderInbox, waiverItems, type InboxAction, type InboxItem } from '@shared/inbox'
 import { hasKickedOff, matchupPollMs, type LeagueTrades, type LeagueWeek, type MatchPlayer, type MatchSide, type TradeTx } from '@shared/leagueWeek'
 import { offerRole } from '@shared/offers'
@@ -67,7 +68,9 @@ const shortTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'n
 
 /** What needs you this week in this league: the top thing first, then the rest, then waivers. */
 export function ThisWeek({ onTrades }: { onTrades: () => void }) {
-  const { context, sheet, settings, setSettings, settingsSaved, showToast, go, openPlayer, openSettings, guest } = useApp()
+  const { context, sheet, settings, setSettings, settingsSaved, showToast, go, openPlayer, openSettings, guest, scouts } = useApp()
+  // What league-mates just did in their other leagues that bears on this one.
+  const radar = useMemo(() => (context ? radarInbox(leagueRadar(context, scouts)) : []), [context, scouts])
   const { rank } = useHeat()
   const [irBusy, setIrBusy] = useState<string | null>(null)
   const x = useTrade()
@@ -85,7 +88,7 @@ export function ThisWeek({ onTrades }: { onTrades: () => void }) {
   const ssWeek = lineup.res?.ok ? lineup.res.value.week : undefined
   const waved = lineupDismissed(settings, leagueId, ssWeek)
   const fixes = lineup.res?.ok ? lineupItems(lineup.res.value, undefined, new Set(waved.map(d => d.key))) : []
-  const items = orderInbox([...irItems(desk?.ir ?? null).filter(i => i.id.startsWith('ir-off')), ...offers, ...fixes, ...irItems(desk?.ir ?? null).filter(i => !i.id.startsWith('ir-off')), ...(guest ? [] : connectionItems(settings.sleeperLink, lt?.pendingNote ?? null))])
+  const items = orderInbox([...irItems(desk?.ir ?? null).filter(i => i.id.startsWith('ir-off')), ...offers, ...fixes, ...irItems(desk?.ir ?? null).filter(i => !i.id.startsWith('ir-off')), ...(guest ? [] : connectionItems(settings.sleeperLink, lt?.pendingNote ?? null)), ...radar])
   const acts = items.filter(i => i.tone === 'act')
   const notes = items.filter(i => i.tone === 'note')
   const worth = x.d ? waiverItems(x.d.freeAgents, x.mine, x.d.ranks, desk?.likelyOnWaivers) : []

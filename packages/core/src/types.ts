@@ -132,6 +132,8 @@ export type Settings = {
    *  Desktop: on unless turned off. Phone: off until turned on (a league is a few thousand requests);
    *  the manager you are trading with is always read. */
   scoutLeague?: boolean
+  /** desktop: notify when a league-mate trades, in another league, for a player you hold (scout/radar.ts). Off until turned on. */
+  radarAlerts?: boolean
   /** friends looked at in guest mode, newest first (see guest.ts) */
   recentGuests?: import('./guest').Guest[]
   /** leagues hidden from Monte: not listed, no alerts, left out of the track record */
@@ -634,6 +636,8 @@ export type MonteApi = {
   trackRecord(userId: string): Promise<Result<import('./trackRecord').TrackRecord>>
   /** a manager's scouting dossier, from every league they play in; `refresh` reads again now */
   scout(userId: string, refresh?: boolean): Promise<Result<import('./scout/dossier').Dossier>>
+  /** a player's latest real trades in this kind of league, from FantasyCalc's feed */
+  marketTrades(playerId: string, superflex: boolean): Promise<Result<import('./marketTrades').MarketTrade[]>>
   /** fires when a new-offer notification is clicked, with its league */
   onOpenLeague(cb: (leagueId: string) => void): () => void
   /** fires when the watched rankings file changes on disk */

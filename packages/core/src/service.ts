@@ -28,6 +28,8 @@ import { FC_SCORING } from './tradeMath'
 import { crawlManager, createLimiter, type ScoutHost } from './scout/crawl'
 import { buildEvents } from './scout/events'
 import { buildDossier, type Dossier } from './scout/dossier'
+import { buildRadar, radarAlerts } from './scout/radar'
+import { slimMarketTrades, type MarketTrade } from './marketTrades'
 import type {
   BBResult,
   DraftData,
@@ -333,6 +335,18 @@ export function createMonteService(host: Host) {
     return d
   }
 
+  async function scoutManager(userId: string, refresh = false): Promise<Dossier> {
+    if (!userId) throw new Error('This team has no manager to scout.')
+    const held = scoutMem.get(userId)
+    if (!refresh && scoutFresh(held)) return held
+    const flying = scoutFlight.get(userId)
+    if (flying) return flying
+    const run = readDossier(userId, refresh).finally(() => scoutFlight.delete(userId))
+    scoutFlight.set(userId, run)
+    return run
+  }
+  const marketTradeMem = new Map<string, { at: number; trades: MarketTrade[] }>()
+
   /** The league's market: KeepTradeCut in this format, else FantasyCalc (the phone's web build,
    *  which KTC's missing CORS header blocks, or a first run with KTC down). */
   async function market(league: any, teams: number): Promise<Market> {
@@ -416,15 +430,56 @@ export function createMonteService(host: Host) {
      * about how they trade (scout/dossier.ts). Public data only. League data is kept for a few hours; `refresh`
      * reads this season's again now. The first read of a manager takes a while: it is a few hundred requests.
      */
-    async scout(userId: string, refresh = false): Promise<Dossier> {
-      if (!userId) throw new Error('This team has no manager to scout.')
-      const held = scoutMem.get(userId)
-      if (!refresh && scoutFresh(held)) return held
-      const flying = scoutFlight.get(userId)
-      if (flying) return flying
-      const run = readDossier(userId, refresh).finally(() => scoutFlight.delete(userId))
-      scoutFlight.set(userId, run)
-      return run
+    scout: scoutManager,
+
+    /**
+     * Radar alerts across your dynasty leagues: a league-mate who just traded, in another league,
+     * for a player you hold (scout/radar.ts). Reads every league-mate's dossier, so the first check
+     * is slow and the rest ride the league cache. A manager who can't be read is left out.
+     */
+    async radarAlerts(userId: string, hideNames: boolean): Promise<Alert[]> {
+      const state = await sleeper<any>('/state/nfl')
+      const leagues = (await shownLeagues(userId, state.league_season || state.season)).filter(l => Number(l.settings?.type) === 2)
+      const out: Alert[] = []
+      for (const league of leagues) {
+        try {
+          const id = String(league.league_id)
+          const [rosters, users] = await Promise.all([sleeper<any[]>(`/league/${id}/rosters`), sleeper<any[]>(`/league/${id}/users`)])
+          const mine = rosters.find(r => r.owner_id === userId || (r.co_owners ?? []).includes(userId))
+          if (!mine) continue
+          const nameOf = new Map(users.map(u => [u.user_id, u.display_name as string]))
+          const managers: Array<{ rid: number; name: string; dossier: Dossier }> = []
+          for (const r of rosters) {
+            if (r === mine || !r.owner_id) continue
+            const dossier = await scoutManager(r.owner_id).catch(() => null)
+            if (dossier) managers.push({ rid: r.roster_id, name: hideNames ? `Team #${r.roster_id}` : nameOf.get(r.owner_id) ?? `Team #${r.roster_id}`, dossier })
+          }
+          const holder = new Map<string, number>(rosters.flatMap(r => (r.players ?? []).map((p: string) => [p, r.roster_id] as [string, number])))
+          out.push(...radarAlerts(buildRadar({ leagueId: id, managers, myPlayers: new Set<string>(mine.players ?? []), holder }), id))
+        } catch {
+          /* one league failing leaves the others */
+        }
+      }
+      return out
+    },
+
+    /**
+     * A player's latest real trades from FantasyCalc's per-player feed, 1QB or superflex: a check on the
+     * market's number. Empty when FantasyCalc doesn't know him. Kept for an hour.
+     */
+    async marketTrades(playerId: string, superflex: boolean): Promise<MarketTrade[]> {
+      const key = `${playerId}|${superflex}`
+      const hit = marketTradeMem.get(key)
+      if (hit && Date.now() - hit.at < 3600 * 1000) return hit.trades
+      const qbs = superflex ? 2 : 1
+      const fc = await fantasyCalc({ teams: 12, qbs, ppr: 1 })
+      const fcId = fc.rows.find(r => String(r.player?.sleeperId ?? '') === playerId)?.player?.id
+      if (fcId == null) return []
+      const res = await get(`https://api.fantasycalc.com/trades/implied/${fcId}?isDynasty=true&numQbs=${qbs}`)
+      if (!res.ok) throw new Error(`FantasyCalc returned ${res.status}`)
+      const trades = slimMarketTrades(await res.json())
+      marketTradeMem.set(key, { at: Date.now(), trades })
+      return trades
     },
 
     async findUser(username: string) {

@@ -4,6 +4,7 @@
 // season, newest first, each side stacked ("You get" first).
 import { useFocusEffect, router } from 'expo-router'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { leagueRadar, radarInbox } from '@monte/core/scout/radar'
 import { AppState, Linking, Pressable, View } from 'react-native'
 import { connectionItems, irItems, lineupItems, lowestNote, offerItems, orderInbox, waiverItems, type InboxAction, type InboxItem } from '@monte/core/inbox'
 import { hasKickedOff, matchupPollMs, type LeagueTrades, type LeagueWeek, type MatchPlayer, type MatchSide, type TradeTx } from '@monte/core/leagueWeek'
@@ -74,7 +75,9 @@ const shortDate = (ms: number) => new Date(ms).toLocaleDateString([], { month: '
 /** What needs you this week in this league: the top thing first, then the rest, then waivers. */
 export function ThisWeek({ onTrades }: { onTrades: () => void }) {
   const t = useTheme()
-  const { context, sheet, settings, setSettings, openPlayer, guest } = useApp()
+  const { context, sheet, settings, setSettings, openPlayer, guest, scouts } = useApp()
+  // What league-mates just did in their other leagues that bears on this one.
+  const radar = useMemo(() => (context ? radarInbox(leagueRadar(context, scouts)) : []), [context, scouts])
   const { showToast } = useOverlay()
   const x = useTrade()
   const update = useAppUpdate()
@@ -100,6 +103,7 @@ export function ThisWeek({ onTrades }: { onTrades: () => void }) {
     ...fixes,
     ...ir.filter(i => !i.id.startsWith('ir-off')),
     ...(guest ? [] : connectionItems(settings?.sleeperLink, lt?.pendingNote ?? null)),
+    ...radar,
     ...(update ? [{ id: 'app-update', tone: 'note' as const, title: `Monte ${update.version} is ready`, detail: 'Download it from Settings', action: { kind: 'settings' as const } }] : []),
   ])
   const acts = items.filter(i => i.tone === 'act')

@@ -103,6 +103,15 @@ export default function Settings() {
         </span>
         <Toggle on={settings.scoutLeague !== false} />
       </button>
+      <button style={{ ...line, padding: '14px 18px', width: '100%' }} onClick={() => void setSettings({ radarAlerts: !settings.radarAlerts })} role="switch" aria-checked={!!settings.radarAlerts}>
+        <span className="stack" style={{ flex: 1 }}>
+          <span style={{ fontWeight: 600 }}>Radar alerts</span>
+          <span className="small mute">
+            A notification when a league-mate trades, in another league, for a player you hold: they’re a buyer for yours. Checks your dynasty leagues hourly while Monte runs; the first check reads every league-mate and takes a while.
+          </span>
+        </span>
+        <Toggle on={!!settings.radarAlerts} />
+      </button>
       <div style={line}>
         <span className="stack" style={{ flex: 1 }}>
           <span style={{ fontWeight: 600 }}>Simulations</span>

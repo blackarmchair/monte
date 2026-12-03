@@ -41,7 +41,7 @@ function ppgRanks(stats: Record<string, Record<string, number>>, meta: Meta): Ma
 export type MarketRow = { name: string; pos: string; value: number; sleeperId?: string; trend?: number }
 export type Market = { source: 'KeepTradeCut' | 'FantasyCalc'; rows: MarketRow[]; asOf: string | null; stale: boolean; scoring: { te: number; passTd: number } }
 
-export type FcRow = { player?: { name?: string; position?: string; sleeperId?: string }; value?: number; overallRank?: number }
+export type FcRow = { player?: { id?: number; name?: string; position?: string; sleeperId?: string }; value?: number; overallRank?: number }
 export const fromFantasyCalc = (rows: FcRow[]): MarketRow[] =>
   rows
     .filter(r => r.value != null)

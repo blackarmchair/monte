@@ -8,6 +8,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native'
 import { Image } from 'expo-image'
 import { useLocalSearchParams } from 'expo-router'
 import { gameTable } from '@monte/core/gameLog'
+import type { MarketTrade } from '@monte/core/marketTrades'
 import { shortDate } from '@monte/core/nflSchedule'
 import { injuryLabel, isAvailableOverride, isCurrentInjury } from '@monte/core/injuries'
 import { tepBoardFor, boardRankFor, boardRankLabel, type GameLog, type ManualInjury, type PlayerInfo, type Result } from '@monte/core/types'
@@ -430,6 +431,17 @@ function TradeTab({ id, name, owner }: { id: string; name: string; owner: number
   const v = deal && verdictText(deal.verdict)
   // Yours: the league-mates who pay over the market for him (their team, and how they trade elsewhere).
   const buyers = yours && a ? x.buyers(a).slice(0, 3) : []
+  // What he actually went for lately, in leagues shaped like this one.
+  const superflex = !!context?.league.superflex
+  const [market, setMarket] = useState<MarketTrade[]>([])
+  useEffect(() => {
+    let live = true
+    setMarket([])
+    void monte.marketTrades(id, superflex).then(r => live && r.ok && setMarket(r.value))
+    return () => {
+      live = false
+    }
+  }, [id, superflex])
   const line =
     owner == null
       ? `${name} is not on a team here.`
@@ -478,6 +490,26 @@ function TradeTab({ id, name, owner }: { id: string; name: string; owner: number
               Still reading how {scoutLeft} league-mate{scoutLeft === 1 ? ' trades' : 's trade'} elsewhere…
             </T>
           )}
+        </View>
+      )}
+      {market.length > 0 && (
+        <View style={{ gap: 6 }}>
+          <T v="bold" size={13}>
+            Around the market
+          </T>
+          {market.slice(0, 4).map((m, i) => (
+            <View key={i} style={{ gap: 1 }}>
+              <T v="small" c="mute">
+                {new Date(`${m.date}T12:00:00`).toLocaleDateString([], { month: 'short', day: 'numeric' })} · implies {num(m.implied)}
+              </T>
+              <T v="small">
+                {m.with.join(' + ')} for {m.for.join(' + ')}
+              </T>
+            </View>
+          ))}
+          <T v="small" c="mute">
+            Real trades from FantasyCalc’s feed, with the value each implies for him on its scale.
+          </T>
         </View>
       )}
       {deal && v && (

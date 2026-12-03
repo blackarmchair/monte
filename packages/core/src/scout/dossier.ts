@@ -78,7 +78,12 @@ export type Dossier = {
   }
   posture: { contend: number; middle: number; rebuild: number; leagues: Array<{ league: LeagueRef; mode: Mode; wins: number; losses: number }> }
   trades: ScoutTrade[]
+  /** skill players they picked up off waivers or as free agents in dynasty leagues lately, newest first (the radar) */
+  recentAdds: Array<{ id: string; name: string; pos: string; team: string; at: number; league: LeagueRef }>
 }
+
+/** How far back `recentAdds` goes. */
+export const RECENT_ADDS_DAYS = 14
 
 const POS = ['QB', 'RB', 'WR', 'TE']
 const median = (xs: number[]) => {
@@ -330,7 +335,7 @@ function headline(d: Pick<Dossier, 'guys' | 'table' | 'shape' | 'counts' | 'fade
   return out.join(' ') || 'No strong lean in how they trade.'
 }
 
-export function buildDossier(o: { userId: string; events: ScoutEvents; meta: ScoutMeta; seasons: string[]; failed: number; asOf: string; weigh?: (id: string) => number }): Dossier {
+export function buildDossier(o: { userId: string; events: ScoutEvents; meta: ScoutMeta; seasons: string[]; failed: number; asOf: string; weigh?: (id: string) => number; now?: number }): Dossier {
   const ev = o.events
   const dynastyTrades = ev.trades.filter(t => t.league.dynasty)
   const counts = { teamsNow: ev.holds.length, dynastyNow: ev.holds.filter(h => h.league.dynasty).length, leagueSeasons: ev.leagueSeasons, trades: ev.trades.length, dynastyTrades: dynastyTrades.length }
@@ -352,6 +357,9 @@ export function buildDossier(o: { userId: string; events: ScoutEvents; meta: Sco
     archetype: archetype(core),
     headline: headline(core),
     trades: ev.trades,
+    recentAdds: ev.moves
+      .filter(m => m.kind === 'add' && m.league.dynasty && isSkill(o.meta[m.id]?.position) && (o.now ?? Date.now()) - m.at < RECENT_ADDS_DAYS * 86_400_000)
+      .map(m => ({ id: m.id, name: playerName(m.id, o.meta[m.id]), pos: o.meta[m.id]?.position ?? '', team: o.meta[m.id]?.team ?? '', at: m.at, league: m.league })),
   }
 }
 

@@ -297,7 +297,32 @@ async function checkPresence() {
   }
 }
 
+/**
+ * Radar (opt-in): a league-mate just traded, in another league, for a player you hold. Public data,
+ * so no Sleeper session is needed. It reads every league-mate's dossier: slow the first time, so it
+ * runs on its own slower clock and never twice at once.
+ */
+let radarRunning = false
+async function checkRadar() {
+  const s = await loadSettings()
+  if (s.radarAlerts !== true || !s.userId || !Notification.isSupported() || radarRunning) return
+  radarRunning = true
+  try {
+    const found = diffAlerts(await monte.radarAlerts(s.userId, !!s.hideNames), (await loadSettings()).seenAlerts ?? [])
+    if (!found.fresh.length) return
+    await saveSettings({ seenAlerts: found.seen })
+    for (const m of alertMessages(found.fresh)) notify(m, m.leagueId)
+  } finally {
+    radarRunning = false
+  }
+}
+const RADAR_FIRST_CHECK_MS = 2 * 60 * 1000
+const RADAR_CHECK_MS = 60 * 60 * 1000
+
 function startOfferChecks() {
+  const radar = () => void checkRadar().catch(e => console.warn('radar check failed:', e instanceof Error ? e.message : e))
+  setTimeout(radar, RADAR_FIRST_CHECK_MS)
+  setInterval(radar, RADAR_CHECK_MS)
   const presence = () => void checkPresence().catch(e => console.warn('presence check failed:', e instanceof Error ? e.message : e))
   setTimeout(presence, OFFER_FIRST_CHECK_MS)
   setInterval(presence, OFFER_CHECK_MS)
@@ -484,6 +509,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('ranks:link', wrap(setSheetLink))
   ipcMain.handle('league:trackRecord', wrap(monte.trackRecord))
   ipcMain.handle('scout:dossier', wrap(monte.scout))
+  ipcMain.handle('market:trades', wrap(monte.marketTrades))
   ipcMain.handle('league:waivers', wrap(async (leagueId: string, userId: string) => guestNote(await monte.waiverDesk(leagueId, userId, await readerToken()), guestOpen, GUEST_NOTES.claims)))
   ipcMain.handle('ranks:info', wrap(async () => loadRanksFile((await loadSettings()).ranksFile)))
   ipcMain.handle('sleeper:connect', wrap(connectSleeper))
