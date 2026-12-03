@@ -356,3 +356,86 @@ describe('radar', async () => {
     assert.deepEqual(slimMarketTrades(null), [])
   })
 })
+
+describe('prices', async () => {
+  const { priceTrade, priceRead, historyLookup, tradesToPrice, priceKey, PRICE_GAMMA } = await import('../src/scout/prices.ts')
+  const { eff } = await import('../src/tradeMath.ts')
+  const { scoutLean, pitch } = await import('../src/scout/lean.ts')
+  const { scoutView } = await import('../src/scout/view.ts')
+  const day = (d: number) => ({ created: Date.UTC(2026, 5, d) - HOUR, updated: Date.UTC(2026, 5, d) })
+  // a is worth 6,000 until June 10 and 3,000 after; b 3,000; c 2,000; the 2027 1st 3,000.
+  const values: Record<string, (d: string) => number | null> = {
+    a: historyLookup([{ date: '2026-06-10', value: 3000 }, { date: '2026-01-01', value: 6000 }]),
+    b: () => 3000,
+    c: () => 2000,
+    FP_2027_1: () => 3000,
+  }
+  const valueAt = (key: string, d: string) => (key === 'k' ? 0 : values[key]?.(d) ?? null)
+
+  it('looks a value up as of the day, not as of today', () => {
+    assert.equal(values.a('2026-06-09'), 6000)
+    assert.equal(values.a('2026-06-10'), 3000)
+    assert.equal(historyLookup([{ date: '2026-03-01', value: 5 }])('2026-02-28'), null)
+  })
+
+  it('prices each side in effective value on the day, and leaves a trade with an unknown asset out', () => {
+    const [t] = events([blob('1', { tx: [trade({ ...day(5), adds: { a: 1, b: 2, c: 2 }, drops: { a: 2, b: 1, c: 1 } })] })]).trades
+    const p = priceTrade(t, valueAt)!
+    // One 6,000 player for a 3,000 and a 2,000: well ahead, since a star beats a bundle.
+    assert.equal(Math.round(p.got), Math.round(eff(6000, PRICE_GAMMA)))
+    assert.equal(Math.round(p.gave), Math.round(eff(3000, PRICE_GAMMA) + eff(2000, PRICE_GAMMA)))
+    assert.ok(p.edge > 0.3)
+    const [later] = events([blob('1', { tx: [trade({ ...day(20), adds: { a: 1, b: 2, c: 2 }, drops: { a: 2, b: 1, c: 1 } })] })]).trades
+    assert.ok(priceTrade(later, valueAt)!.edge < 0)
+    const [unknown] = events([blob('1', { tx: [trade({ ...day(5), adds: { a: 1, d: 2 }, drops: { a: 2, d: 1 } })] })]).trades
+    assert.equal(priceTrade(unknown, valueAt), null)
+    const [dump] = events([blob('1', { tx: [trade({ ...day(5), adds: { a: 1, k: 2 }, drops: { a: 2, k: 1 } })] })]).trades
+    assert.equal(priceTrade(dump, valueAt), null)
+    assert.equal(priceKey({ kind: 'pick', season: '2027', round: 1, yearsOut: 1 }), 'FP_2027_1')
+  })
+
+  it('only prices this year’s dynasty trades with something on both sides', () => {
+    const ev = events([
+      blob('1', { tx: [trade({ ...day(5), adds: { a: 1, b: 2 }, drops: { a: 2, b: 1 } }), trade({ created: Date.UTC(2025, 5, 1), updated: Date.UTC(2025, 5, 2), adds: { a: 1, b: 2 }, drops: { a: 2, b: 1 } })] }),
+      blob('2', { dynasty: false, tx: [trade({ ...day(6), adds: { a: 1, b: 2 }, drops: { a: 2, b: 1 } })] }),
+    ])
+    assert.equal(tradesToPrice(ev.trades, '2026').length, 1)
+  })
+
+  // Eight trades this year: a (one of their guys) bought each time for more than he was worth then, all of them behind.
+  const overpay = (d: number) => trade({ ...day(d), creator: 'u2', adds: { a: 1, b: 2, c: 2 }, drops: { a: 2, b: 1, c: 1 }, picks: [{ season: '2027', round: 1, orig: 1, to: 2, from: 1 }] })
+  const d = buildDossier({
+    userId: ME,
+    events: events([blob('1', { mine: ['a'], tx: [overpay(20), overpay(21)] }), blob('2', { mine: ['a'], tx: [overpay(22), overpay(23)] }), blob('3', { mine: ['a'], tx: [overpay(24), overpay(25), overpay(26), overpay(27)] })]),
+    meta,
+    seasons: ['2026'],
+    failed: 0,
+    asOf: 'now',
+    now: Date.UTC(2026, 9, 1),
+    valueAt: (key, dd) => valueAt(key, dd),
+  })
+
+  it('reads how they do against the market, and what their guys cost them', () => {
+    const p = d.prices!
+    assert.equal(p.sample.n, 8)
+    assert.equal(p.losePct, 1)
+    assert.equal(p.winPct, 0)
+    assert.ok(p.medianEdge < -0.3)
+    assert.equal(p.guyPremium!.n, 8)
+    assert.equal(priceRead([], [], []), null)
+    const tiles = scoutView(d).prices
+    assert.deepEqual(tiles.map(t => t.k), ['Came out ahead', 'Came out behind', 'Typical edge', 'From the market', 'For their guys'])
+    assert.equal(tiles[1].v, '100%')
+  })
+
+  it('sizes the lean for their guys by what they actually paid, within limits, and says so in the pitch', () => {
+    const [part] = scoutLean(d)({ id: 'a', kind: 'player', name: 'Alpha Wideout', pos: 'WR', team: 'GB', age: 23, owner: 2, sheet: 1, val: 1, market: 1 } as any, 'Sam')
+    assert.equal(part.x, 1.12)
+    assert.match(part.text, /has paid \d+% over the market for their guys/)
+    assert.ok(pitch(d, { give: [], get: [] }).some(x => x.tone === 'good' && /Gave up market value in 100%/.test(x.text)))
+  })
+
+  it('has no price read without prices', () => {
+    assert.equal(buildDossier({ userId: ME, events: events([blob('1')]), meta, seasons: ['2026'], failed: 0, asOf: 'now' }).prices, null)
+  })
+})

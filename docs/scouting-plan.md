@@ -27,6 +27,15 @@ does not filter by player; it is only the latest 50 trades of any kind.) So Phas
 reads can be built now for this season's trades, without waiting for Monte's own archive; the
 archive still matters for earlier seasons and as a second source. `marketTrades.ts` parses both.
 
+**Phase 5 (2026-12-03):** built for this year's trades (`scout/prices.ts`). Each dynasty trade is
+valued at FantasyCalc's price on the day it was made, in effective value. The Scouting tab gains
+"Against the market" (came out ahead / behind, typical edge, distance from the market, what their
+guys cost them); the pitch says when a manager wins most trades or trades far from the market; and
+the lean for their guys is sized by what they actually paid, within 3–12%. Not built: a fitted
+per-partner Market influence (distance from the market is shown and pitched, but it is not the
+same thing as agreeing with your sheet, so the slider is left alone), and triggers (trades after a
+loss, an injury, near the deadline).
+
 ## The idea
 
 Every manager in your league is also a manager in other leagues, and Sleeper publishes what they do

@@ -24,6 +24,10 @@ export const LEAN = {
 }
 const YOUNG = 24
 const VET = 28
+/** With enough priced trades for their guys, what they actually paid over the market replaces the flat figure, within these. */
+const PREMIUM_MIN = 1.03
+const PREMIUM_MAX = 1.12
+const PREMIUM_TRADES = 3
 
 export type LeanPart = { text: string; x: number }
 
@@ -33,6 +37,8 @@ export function scoutLean(d: Dossier): (a: Asset, nm: string) => LeanPart[] {
   const fades = new Map(d.fades.map(f => [f.id, f]))
   const types = d.types
   const picks = d.shape.sample.level >= 2 ? (d.shape.picksNet >= 0.4 ? 1 : d.shape.picksNet <= -0.4 ? -1 : 0) : 0
+  const prem = d.prices?.guyPremium
+  const paid = prem && prem.n >= PREMIUM_TRADES && prem.median > 0 ? Math.min(PREMIUM_MAX, Math.max(PREMIUM_MIN, 1 + prem.median)) : null
   return (a, nm) => {
     const out: LeanPart[] = []
     const add = (x: number, text: string) => out.push({ x, text })
@@ -47,7 +53,9 @@ export function scoutLean(d: Dossier): (a: Asset, nm: string) => LeanPart[] {
     if (g) {
       const held = g.held >= 2 ? `holds him on ${g.held} of ${g.of} teams` : null
       const bought = g.tradedFor >= 1 ? `traded for him in ${g.tradedFor} league${g.tradedFor === 1 ? '' : 's'}` : null
-      add(g.tradedFor >= 2 ? LEAN.chased : LEAN.guy, `${nm} ${[held, bought].filter(Boolean).join(' and ')}`)
+      const why = `${nm} ${[held, bought].filter(Boolean).join(' and ')}`
+      if (paid) add(paid, `${why}, and has paid ${pct(prem!.median)} over the market for their guys`)
+      else add(g.tradedFor >= 2 ? LEAN.chased : LEAN.guy, why)
     } else if (f) add(LEAN.fade, `${nm} has traded him away in ${f.sold} leagues`)
     for (const t of types) {
       if (t.kind === 'pos' && t.subject === a.pos) add(t.lean > 0 ? LEAN.position : less(LEAN.position), `${nm} is ${t.lean > 0 ? 'heavy' : 'light'} at ${a.pos} across their teams`)
@@ -118,6 +126,13 @@ export function pitch(d: Dossier, o: { give: Asset[]; get: Asset[]; hourOf?: (ms
     else if (t.proposedPct >= 0.65) out.push({ tone: 'note', text: `Sends most of the offers in their trades (${pct(t.proposedPct)})${speed}.` })
     else if (speed) out.push({ tone: 'note', text: `Sends and answers about evenly${speed}.` })
     if (t.counterPct != null && t.counterPct >= 0.4) out.push({ tone: 'note', text: `${pct(t.counterPct)} of their trades came from a counter: leave room to be countered.` })
+  }
+  const p = d.prices
+  if (p && p.sample.level >= 2) {
+    if (p.winPct >= 0.6) out.push({ tone: 'warn', text: `Came out ahead at market value in ${pct(p.winPct)} of this year's trades: a marginal offer rarely gets through.` })
+    else if (p.losePct >= 0.5) out.push({ tone: 'good', text: `Gave up market value in ${pct(p.losePct)} of this year's trades.` })
+    if (p.medianGap <= 0.12) out.push({ tone: 'note', text: `Their trades land close to market value (typically ${pct(p.medianGap)} apart): price this on the market.` })
+    else if (p.medianGap >= 0.3) out.push({ tone: 'note', text: `Their trades often land far from market value (typically ${pct(p.medianGap)} apart): the market is a loose guide to what they take.` })
   }
   const busy = busyHours(d.trades, o.hourOf)
   if (busy) out.push({ tone: 'note', text: `Most active ${clock(busy.from)}–${clock(busy.to)} your time.` })

@@ -6,6 +6,7 @@
 // down never show. Redraft and keeper leagues count for behaviour (who proposes, how fast, how
 // often) and never for which players or kinds of player they like.
 import { isSkill, playerName, type LeagueRef, type ScoutEvents, type ScoutMeta, type ScoutTrade } from './events'
+import { priceRead, priceTrade, tradesToPrice, type PriceRead } from './prices'
 
 export type Sample = { level: 0 | 1 | 2 | 3; label: 'Too few' | 'Thin' | 'Fair' | 'Solid'; n: number }
 /** `n` events against the counts where a read becomes thin, fair and solid. */
@@ -78,6 +79,8 @@ export type Dossier = {
   }
   posture: { contend: number; middle: number; rebuild: number; leagues: Array<{ league: LeagueRef; mode: Mode; wins: number; losses: number }> }
   trades: ScoutTrade[]
+  /** this year's trades against the market on the day; null when too few could be priced (scout/prices.ts) */
+  prices: PriceRead | null
   /** skill players they picked up off waivers or as free agents in dynasty leagues lately, newest first (the radar) */
   recentAdds: Array<{ id: string; name: string; pos: string; team: string; at: number; league: LeagueRef }>
 }
@@ -335,7 +338,7 @@ function headline(d: Pick<Dossier, 'guys' | 'table' | 'shape' | 'counts' | 'fade
   return out.join(' ') || 'No strong lean in how they trade.'
 }
 
-export function buildDossier(o: { userId: string; events: ScoutEvents; meta: ScoutMeta; seasons: string[]; failed: number; asOf: string; weigh?: (id: string) => number; now?: number }): Dossier {
+export function buildDossier(o: { userId: string; events: ScoutEvents; meta: ScoutMeta; seasons: string[]; failed: number; asOf: string; weigh?: (id: string) => number; now?: number; /** an asset's market value on a day in a 1QB or superflex league; null = unknown */ valueAt?: (key: string, day: string, superflex: boolean) => number | null }): Dossier {
   const ev = o.events
   const dynastyTrades = ev.trades.filter(t => t.league.dynasty)
   const counts = { teamsNow: ev.holds.length, dynastyNow: ev.holds.filter(h => h.league.dynasty).length, leagueSeasons: ev.leagueSeasons, trades: ev.trades.length, dynastyTrades: dynastyTrades.length }
@@ -357,6 +360,13 @@ export function buildDossier(o: { userId: string; events: ScoutEvents; meta: Sco
     archetype: archetype(core),
     headline: headline(core),
     trades: ev.trades,
+    prices: o.valueAt
+      ? priceRead(
+          tradesToPrice(ev.trades, new Date(o.now ?? Date.now()).toISOString().slice(0, 4)).flatMap(t => priceTrade(t, (key, day) => o.valueAt!(key, day, t.league.superflex)) ?? []),
+          ev.trades,
+          core.guys,
+        )
+      : null,
     recentAdds: ev.moves
       .filter(m => m.kind === 'add' && m.league.dynasty && isSkill(o.meta[m.id]?.position) && (o.now ?? Date.now()) - m.at < RECENT_ADDS_DAYS * 86_400_000)
       .map(m => ({ id: m.id, name: playerName(m.id, o.meta[m.id]), pos: o.meta[m.id]?.position ?? '', team: o.meta[m.id]?.team ?? '', at: m.at, league: m.league })),

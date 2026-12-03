@@ -12,6 +12,8 @@ export type ScoutView = {
   flows: string | null
   posture: string | null
   busy: string | null
+  /** this year's trades against the market on the day; empty when too few could be priced */
+  prices: ScoutTile[]
   caveats: string[]
 }
 
@@ -57,6 +59,19 @@ export function scoutView(d: Dossier, o: { now?: number; hourOf?: (ms: number) =
   const lean = Object.entries(s.posNet)
     .filter(([, n]) => Math.abs(n) >= 2)
     .sort((x, y) => Math.abs(y[1]) - Math.abs(x[1]))
+  const prices: ScoutTile[] = []
+  const pr = d.prices
+  if (pr) {
+    const dots = sampleDots(pr.sample)
+    prices.push({ k: 'Came out ahead', v: pct(pr.winPct), sub: `of ${plural(pr.sample.n, 'priced trade')} ${dots}`, ids: pr.ids.won })
+    prices.push({ k: 'Came out behind', v: pct(pr.losePct), sub: 'gave up more than a tenth', ids: pr.ids.lost })
+    prices.push({ k: 'Typical edge', v: `${signed(pr.medianEdge * 100, 0)}%`, sub: pr.medianEdge >= 0 ? 'in their favour' : 'against them' })
+    prices.push({ k: 'From the market', v: pct(pr.medianGap), sub: pr.medianGap <= 0.12 ? 'trades close to it' : pr.medianGap >= 0.3 ? 'trades far from it' : 'typical distance from even' })
+    if (pr.guyPremium) {
+      const over = pr.guyPremium.median >= 0
+      prices.push({ k: 'For their guys', v: `${Math.round(Math.abs(pr.guyPremium.median) * 100)}% ${over ? 'over' : 'under'}`, sub: `the market, in ${plural(pr.guyPremium.n, 'trade')}`, ids: pr.ids.guyBuys })
+    }
+  }
   const busy = busyHours(d.trades, o.hourOf)
   const postureParts = [p.contend ? `contending in ${p.contend}` : null, p.middle ? `in between in ${p.middle}` : null, p.rebuild ? `rebuilding in ${p.rebuild}` : null].filter(Boolean)
   return {
@@ -65,9 +80,11 @@ export function scoutView(d: Dossier, o: { now?: number; hourOf?: (ms: number) =
     shape,
     flows: s.sample.level >= 1 && lean.length ? `Net players by position in their trades: ${lean.map(([pos, n]) => `${pos} ${signed(n, 0)}`).join(', ')}.` : null,
     posture: postureParts.length ? `By record, ${postureParts.join(', ')} of their dynasty leagues.` : null,
+    prices,
     busy: busy ? `Most of their trades happen ${clock(busy.from)}–${clock(busy.to)} your time (${pct(busy.share)}).` : null,
     caveats: [
       'Read from completed trades and current rosters, which are public. Offers they turned down aren’t.',
+      pr ? 'Priced at FantasyCalc’s value on the day of each trade, this year’s dynasty trades only; a side is worth more as one star than as a bundle.' : null,
       c.dynastyTrades < c.trades ? 'Redraft and keeper leagues count for how they trade, never for which players they like.' : null,
       d.coOwned ? 'At least one of their teams has a co-owner, so some of this is two people.' : null,
       d.failed ? `${plural(d.failed, 'league')} couldn’t be read this time.` : null,

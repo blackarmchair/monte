@@ -29,7 +29,9 @@ import { crawlManager, createLimiter, type ScoutHost } from './scout/crawl'
 import { buildEvents } from './scout/events'
 import { buildDossier, type Dossier } from './scout/dossier'
 import { buildRadar, radarAlerts } from './scout/radar'
-import { slimMarketTrades, type MarketTrade } from './marketTrades'
+import { slimMarketTrades, valueHistory, type MarketTrade, type ValuePoint } from './marketTrades'
+import { dayOf, historyLookup, priceKey, tradesToPrice } from './scout/prices'
+import type { ScoutTrade } from './scout/events'
 import type {
   BBResult,
   DraftData,
@@ -311,6 +313,63 @@ export function createMonteService(host: Host) {
   const scoutMem = new Map<string, Dossier>()
   const scoutFlight = new Map<string, Promise<Dossier>>()
   const scoutFresh = (d: Dossier | null | undefined): d is Dossier => !!d && Date.now() - Date.parse(d.asOf) < SCOUT_FRESH_MS
+  // FantasyCalc's value for one asset on every day of this year. A past day never changes, so a
+  // copy is good until a trade newer than it needs pricing (or for a day, whichever is sooner).
+  const fcLimit = createLimiter(4, 3)
+  async function fcHistory(fcId: number, qbs: number, needDay: string): Promise<ValuePoint[]> {
+    const key = `fc_hist_${qbs}_${fcId}.json`
+    const cached = await cachedJson<{ at: string; points: ValuePoint[] }>(key)
+    const last = cached?.points[cached.points.length - 1]?.date ?? ''
+    if (cached && (last >= needDay || Date.now() - Date.parse(cached.at) < 24 * 3600 * 1000)) return cached.points
+    try {
+      const points = await fcLimit(async () => {
+        const res = await get(`https://api.fantasycalc.com/trades/implied/${fcId}?isDynasty=true&numQbs=${qbs}`)
+        if (!res.ok) throw new Error(`FantasyCalc returned ${res.status}`)
+        return valueHistory(await res.json())
+      })
+      await host.cacheWrite(key, JSON.stringify({ at: new Date().toISOString(), points })).catch(() => undefined)
+      return points
+    } catch (e) {
+      if (cached) return cached.points
+      throw e
+    }
+  }
+
+  /**
+   * What each asset in these trades was worth on a given day, 1QB or superflex. A player FantasyCalc
+   * doesn't list is worth nothing; a pick it doesn't list, or a history that failed, is unknown.
+   */
+  async function priceLookup(trades: ScoutTrade[]): Promise<(key: string, day: string, superflex: boolean) => number | null> {
+    const need = new Map<string, { qbs: number; key: string; pick: boolean; day: string }>()
+    for (const t of trades) {
+      const qbs = t.league.superflex ? 2 : 1
+      for (const a of [...t.got, ...t.gave]) {
+        const key = priceKey(a)
+        const k = `${qbs}|${key}`
+        const day = dayOf(t.at)
+        const had = need.get(k)
+        if (!had || had.day < day) need.set(k, { qbs, key, pick: a.kind === 'pick', day })
+      }
+    }
+    const ids = new Map<number, Map<string, number>>()
+    for (const qbs of new Set([...need.values()].map(n => n.qbs))) {
+      const fc = await fantasyCalc({ teams: 12, qbs, ppr: 1 })
+      ids.set(qbs, new Map(fc.rows.flatMap(r => (r.player?.sleeperId != null && r.player.id != null ? [[String(r.player.sleeperId), r.player.id] as const] : []))))
+    }
+    const book = new Map<string, ((day: string) => number | null) | 'none' | 'unknown'>()
+    await Promise.all(
+      [...need].map(async ([k, n]) => {
+        const fcId = ids.get(n.qbs)?.get(n.key)
+        if (fcId == null) return void book.set(k, n.pick ? 'unknown' : 'none')
+        book.set(k, await fcHistory(fcId, n.qbs, n.day).then(historyLookup, () => 'unknown' as const))
+      }),
+    )
+    return (key, day, superflex) => {
+      const h = book.get(`${superflex ? 2 : 1}|${key}`)
+      return h == null || h === 'unknown' ? null : h === 'none' ? 0 : h(day)
+    }
+  }
+
   async function readDossier(userId: string, force: boolean): Promise<Dossier> {
     const [state, meta, fc] = await Promise.all([
       sleeper<any>('/state/nfl'),
@@ -321,11 +380,16 @@ export function createMonteService(host: Host) {
     const season = String(state.league_season || state.season)
     const week = Math.max(1, Math.min(18, Number(state.display_week || state.week) || 1))
     const crawl = await crawlManager(scoutHost, userId, { season, week, seasonsBack: SCOUT_SEASONS_BACK, force, limit: scoutLimit })
+    const events = buildEvents(userId, crawl.blobs, meta, season)
+    // Prices for this year's trades as of the day each was made; without them the price reads are left out.
+    const toPrice = tradesToPrice(events.trades, new Date().toISOString().slice(0, 4))
+    const valueAt = toPrice.length >= 4 ? await priceLookup(toPrice).catch(() => null) : null
     const values = fc ? new Map(fc.rows.flatMap(r => (r.player?.sleeperId && r.value ? [[String(r.player.sleeperId), Number(r.value)] as const] : []))) : null
     const d = buildDossier({
       userId,
-      events: buildEvents(userId, crawl.blobs, meta, season),
+      events,
       meta,
+      valueAt: valueAt ?? undefined,
       seasons: crawl.seasons,
       failed: crawl.failed,
       asOf: new Date().toISOString(),

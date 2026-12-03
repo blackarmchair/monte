@@ -41,7 +41,7 @@ export default function Scouting({ rid }: { rid: number }) {
   const say = (text: string) => (mine ? mirror(text) : text)
   const raw = scoutView(d)
   const tile = (x: ScoutTile) => ({ ...x, sub: say(x.sub) })
-  const v = { ...raw, table: raw.table.map(tile), shape: raw.shape.map(tile), flows: raw.flows && say(raw.flows), posture: raw.posture && say(raw.posture), busy: raw.busy && say(raw.busy) }
+  const v = { ...raw, table: raw.table.map(tile), shape: raw.shape.map(tile), prices: raw.prices.map(tile), flows: raw.flows && say(raw.flows), posture: raw.posture && say(raw.posture), busy: raw.busy && say(raw.busy) }
   const shown = ev ? d.trades.filter(t => ev.ids.includes(t.id)) : d.trades.slice(0, 6)
   const open = (title: string, ids?: string[]) => ids?.length && setEv({ title, ids })
 
@@ -100,6 +100,13 @@ export default function Scouting({ rid }: { rid: number }) {
           <span className="title-l">The shape of {mine ? 'your' : 'their'} dynasty trades</span>
           <Tiles tiles={v.shape} onOpen={open} />
           {v.flows && <span className="sub">{v.flows}</span>}
+        </div>
+      )}
+
+      {v.prices.length > 0 && (
+        <div className="stack" style={{ gap: 8 }}>
+          <span className="title-l">Against the market</span>
+          <Tiles tiles={v.prices} onOpen={open} />
         </div>
       )}
 
