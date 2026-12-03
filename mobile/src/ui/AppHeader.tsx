@@ -1,5 +1,6 @@
-// The 56px header. On a tab: the Monte tile, the league name with a chevron (opens the Leagues sheet) and the gear
-// (Settings). On a pushed page (Team, Player, Settings): a round back button and the page title.
+// The 56px header. On a tab: the Monte tile, the league name with a chevron (opens the Leagues sheet), Messages
+// (with a dot when something is new) and the gear (Settings). On a pushed page (Team, Player, Settings): a round back button and the page title.
+import type { ReactNode } from 'react'
 import { Pressable, View } from 'react-native'
 import { Image } from 'expo-image'
 import { router } from 'expo-router'
@@ -16,10 +17,10 @@ const LOGO_LIGHT = require('../../assets/logo-light.png')
 
 export const goBack = () => (router.canGoBack() ? router.back() : router.navigate('/'))
 
-export default function AppHeader({ title }: { title?: string }) {
+export default function AppHeader({ title, sub, right }: { title?: string; /** a second line under the title */ sub?: string; right?: ReactNode }) {
   const t = useTheme()
   const insets = useSafeAreaInsets()
-  const { leagues, selected, guest, exitGuest, hide } = useApp()
+  const { leagues, selected, guest, exitGuest, hide, openChat, chat } = useApp()
   const { openSheet } = useOverlay()
   const bar = { paddingTop: insets.top, backgroundColor: t.bg }
 
@@ -35,9 +36,17 @@ export default function AppHeader({ title }: { title?: string }) {
           >
             <Icon name="back" size={20} color={t.ink} stroke={2} />
           </Pressable>
-          <T v="bold" size={16} lines={1} style={{ flex: 1, paddingLeft: 8 }}>
-            {title}
-          </T>
+          <View style={{ flex: 1, minWidth: 0, paddingLeft: 8 }}>
+            <T v="bold" size={16} lines={1}>
+              {title}
+            </T>
+            {!!sub && (
+              <T size={12} c="mute" lines={1}>
+                {sub}
+              </T>
+            )}
+          </View>
+          {right}
         </View>
       </View>
     )
@@ -56,6 +65,10 @@ export default function AppHeader({ title }: { title?: string }) {
             {league?.name ?? 'Choose a league'}
           </T>
           <Icon name="chevronDown" size={14} color={t.mute} stroke={2.4} />
+        </Pressable>
+        <Pressable onPress={() => openChat()} hitSlop={4} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }} accessibilityLabel={chat.unread ? `Messages, ${chat.unread} new` : 'Messages'}>
+          <Icon name="chat" color={t.ink2} stroke={1.7} />
+          {chat.unread > 0 && <View style={{ position: 'absolute', top: 9, right: 8, width: 10, height: 10, borderRadius: 5, backgroundColor: t.acc, borderWidth: 2, borderColor: t.bg }} />}
         </Pressable>
         <Pressable onPress={() => router.navigate('/settings')} hitSlop={4} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }} accessibilityLabel="Settings">
           <Icon name="gear" color={t.ink2} stroke={1.7} />

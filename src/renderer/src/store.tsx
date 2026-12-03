@@ -8,6 +8,8 @@ import { anonBB, anonContext, leagueLabel } from './names'
 import { rosterSig } from '@shared/simCache'
 import { guestView, rememberGuest, splitGuestPatch, type Guest, type GuestLocal } from '@monte/core/guest'
 import type { Dossier } from '@monte/core/scout/dossier'
+import { unreadCount, type ChatInbox } from '@monte/core/chat'
+import { snowflakeAfter } from '@monte/core/presence'
 
 export type TradeState = {
   give: string[]
@@ -23,11 +25,13 @@ export const PLAYERS_UI: PlayersUi = { mode: 'value', pos: 'All', q: '', who: 'a
 export type Forced = Record<number, number[]>
 
 export type Section = 'league' | 'lineup' | 'trade' | 'players' | 'picks' | 'draft'
-export type Page = { kind: 'player'; id: string; name: string } | { kind: 'team'; rid: number; name: string } | { kind: 'settings' }
+export type Page = { kind: 'player'; id: string; name: string } | { kind: 'team'; rid: number; name: string } | { kind: 'settings' } | { kind: 'chat' }
 type Toast = { msg: string; action?: { label: string; onClick: () => void } }
 
 type Runs<T> = Record<string, Run<T>>
 const TOAST_MS = 2800
+/** how often the inbox is read for the sidebar's unread count */
+const CHAT_IDLE_MS = 3 * 60 * 1000
 
 type App = {
   /** your settings, or while a guest is open the guest's view of them (their userId, none of your per-league choices) */
@@ -82,6 +86,20 @@ type App = {
   openPlayer: (id: string, name: string) => void
   openTeam: (rid: number, name: string) => void
   openSettings: () => void
+  /** Messages: every DM and league chat. `key` opens that chat. */
+  openChat: (key?: string) => void
+  chat: {
+    inbox: ChatInbox | null
+    error: string | null
+    /** chats with something new to you */
+    unread: number
+    /** the chat on screen, by key */
+    open: string | null
+    setOpen: (key: string | null) => void
+    reload: () => Promise<void>
+    /** you've seen this chat up to this message, in Monte only */
+    markSeen: (key: string, messageId: string) => void
+  }
   back: () => void
   /** the scroll container, so navigation can start a page at the top */
   scrollRef: React.RefObject<HTMLDivElement | null>
@@ -135,6 +153,9 @@ export function AppProvider({ settings: saved, setSettingsState, children }: { s
   const [forced, setForced] = useState<Forced>({})
   const [section, setSection] = useState<Section>('league')
   const [stack, setStack] = useState<Page[]>([])
+  const [chatInbox, setChatInbox] = useState<ChatInbox | null>(null)
+  const [chatError, setChatError] = useState<string | null>(null)
+  const [chatOpen, setChatOpen] = useState<string | null>(null)
   const [toast, setToast] = useState<Toast | null>(null)
   const toastTimer = useRef<number | undefined>(undefined)
   const scrollRef = useRef<HTMLDivElement | null>(null)
@@ -333,6 +354,59 @@ export function AppProvider({ settings: saved, setSettingsState, children }: { s
     if (bbRuns[id]?.base) void runBBFor(id, { sims: settings.sims, strengthCV: settings.strengthCV, seed: settings.seed, model: settings.model, cached: true })
   }, [id, rosters]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Messages: read on start and every few minutes for the sidebar's count; the Messages page asks
+  // more often while it's open. Your own only, so not for a guest, and only with a Sleeper session.
+  const connected = !!saved.sleeperLink && !guest
+  const reloadChat = useCallback(async () => {
+    const r = await window.monte.chatInbox()
+    if (r.ok) {
+      setChatInbox(r.value)
+      setChatError(null)
+    } else {
+      setChatError(r.error)
+      if (r.needsConnect) {
+        setChatInbox(null)
+        setSettingsState(await window.monte.getSettings())
+      }
+    }
+  }, [setSettingsState])
+  useEffect(() => {
+    if (!connected) {
+      setChatInbox(null)
+      setChatError(null)
+      return
+    }
+    void reloadChat()
+    const t = window.setInterval(() => void reloadChat(), CHAT_IDLE_MS)
+    return () => window.clearInterval(t)
+  }, [connected, reloadChat])
+  // The background check found new messages, or one of its notifications was clicked (`open`).
+  useEffect(
+    () =>
+      window.monte.onChatNews(open => {
+        void reloadChat()
+        // settings carry what's been announced and seen; main just saved them
+        void window.monte.getSettings().then(setSettingsState)
+        if (!open) return
+        setChatOpen(open)
+        setStack(s => (s[s.length - 1]?.kind === 'chat' ? s : [...s.filter(p => p.kind !== 'chat'), { kind: 'chat' }]))
+      }),
+    [reloadChat, setSettingsState],
+  )
+  const chatSeen = saved.chatSeen
+  const chatUnread = useMemo(() => (chatInbox?.threads ?? []).filter(t => unreadCount(t, chatSeen) > 0).length, [chatInbox, chatSeen])
+  const seenRef = useRef(chatSeen)
+  seenRef.current = chatSeen
+  const markSeen = useCallback(
+    (key: string, messageId: string) => {
+      const at = seenRef.current?.[key]
+      if (at && !snowflakeAfter(messageId, at)) return
+      seenRef.current = { ...seenRef.current, [key]: messageId }
+      void window.monte.setSettings({ chatSeen: seenRef.current }).then(setSettingsState)
+    },
+    [setSettingsState],
+  )
+
   const top = () => scrollRef.current?.scrollTo(0, 0)
   const go = (s: Section) => {
     setSection(s)
@@ -424,6 +498,11 @@ export function AppProvider({ settings: saved, setSettingsState, children }: { s
       setStack(s => [...s.filter(p => !(p.kind === 'team' && p.rid === rid)), { kind: 'team', rid, name }])
       top()
     },
+    openChat(key) {
+      if (key) setChatOpen(key)
+      setStack(s => (s[s.length - 1]?.kind === 'chat' ? s : [...s.filter(p => p.kind !== 'chat'), { kind: 'chat' }]))
+    },
+    chat: { inbox: chatInbox, error: chatError, unread: chatUnread, open: chatOpen, setOpen: setChatOpen, reload: reloadChat, markSeen },
     openSettings() {
       setStack(s => (s[s.length - 1]?.kind === 'settings' ? s : [...s, { kind: 'settings' }]))
       top()

@@ -7,6 +7,8 @@ import { router } from 'expo-router'
 import type { BBResult, LeagueContext, LeagueSummary, PickOddsOpts, PWOPRResult, Run, Settings } from '@monte/core/types'
 import { anonBB, anonContext, leagueLabel } from '@monte/core/names'
 import { rosterSig } from '@monte/core/simCache'
+import { unreadCount, type ChatInbox } from '@monte/core/chat'
+import { snowflakeAfter } from '@monte/core/presence'
 import { guestView, rememberGuest, splitGuestPatch, type Guest, type GuestLocal } from '@monte/core/guest'
 import type { Dossier } from '@monte/core/scout/dossier'
 import { monte, type SheetInfo } from './monte'
@@ -91,6 +93,19 @@ type App = {
   /** push the Player page (name shows in the header while he loads) */
   /** `tab` opens on that tab of his page, as Claim does for the box on Trade */
   openPlayer: (id: string, name: string, tab?: 'trade') => void
+  /** Messages: every DM and league chat. `key` goes straight to that chat. */
+  openChat: (key?: string) => void
+  chat: {
+    inbox: ChatInbox | null
+    error: string | null
+    /** chats with something new to you */
+    unread: number
+    /** the chat on screen, by key */
+    open: string | null
+    reload: () => Promise<void>
+    /** you've seen this chat up to this message, in Monte only */
+    markSeen: (key: string, messageId: string) => void
+  }
   switchUser: () => Promise<void>
   /** connect Sleeper for sending trade offers; resolves to an error message, or null */
   connectSleeper: (token: string) => Promise<string | null>
@@ -108,6 +123,9 @@ type App = {
   /** back to your own leagues */
   exitGuest: () => void
 }
+
+/** how often the inbox is read for the header's unread dot */
+const CHAT_IDLE_MS = 3 * 60 * 1000
 
 const Ctx = createContext<App | null>(null)
 
@@ -140,6 +158,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [sheet, setSheet] = useState<SheetInfo | null>(null)
   const [sheetError, setSheetError] = useState<string | null>(null)
   const [sheetBusy, setSheetBusy] = useState(false)
+  const [chatInbox, setChatInbox] = useState<ChatInbox | null>(null)
+  const [chatError, setChatError] = useState<string | null>(null)
+  const [chatOpen, setChatOpen] = useState<string | null>(null)
   const bbSeq = useRef<Record<string, number>>({})
   /** when the open league's rosters were last asked for */
   const lastRead = useRef(0)
@@ -268,6 +289,47 @@ export function AppProvider({ children }: { children: ReactNode }) {
     for (const r of rawContext.rosters) if (r.roster_id !== rawContext.myRosterId) wantScout(r.owner_id)
   }, [scoutLeague, scoutLeagueId]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Messages: read on start, when the app comes back to the front, and every few minutes for the
+  // header's dot. Your own only, so not for a guest, and only with a Sleeper session.
+  const connected = !!saved?.sleeperLink && !guest
+  const reloadChat = useCallback(async () => {
+    const r = await monte.chatInbox()
+    if (r.ok) {
+      setChatInbox(r.value)
+      setChatError(null)
+    } else {
+      setChatError(r.error)
+      if (r.needsConnect) {
+        setChatInbox(null)
+        setSettingsState(await monte.getSettings())
+      }
+    }
+  }, [])
+  useEffect(() => {
+    if (!connected) {
+      setChatInbox(null)
+      setChatError(null)
+      return
+    }
+    void reloadChat()
+    const timer = setInterval(() => AppState.currentState === 'active' && void reloadChat(), CHAT_IDLE_MS)
+    const sub = AppState.addEventListener('change', s => s === 'active' && void reloadChat())
+    return () => {
+      clearInterval(timer)
+      sub.remove()
+    }
+  }, [connected, reloadChat])
+  const chatSeen = saved?.chatSeen
+  const chatUnread = useMemo(() => (chatInbox?.threads ?? []).filter(t => unreadCount(t, chatSeen) > 0).length, [chatInbox, chatSeen])
+  const seenRef = useRef(chatSeen)
+  seenRef.current = chatSeen
+  const markSeen = useCallback((key: string, messageId: string) => {
+    const at = seenRef.current?.[key]
+    if (at && !snowflakeAfter(messageId, at)) return
+    seenRef.current = { ...seenRef.current, [key]: messageId }
+    void monte.setSettings({ chatSeen: seenRef.current }).then(setSettingsState)
+  }, [])
+
   const hide = !!settings?.hideNames
   const id = rawContext?.league.league_id ?? null
   const context = useMemo(() => (rawContext && hide ? anonContext(rawContext) : rawContext), [rawContext, hide])
@@ -390,6 +452,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     openTeam(rid) {
       router.navigate({ pathname: '/team', params: { rid: String(rid) } })
     },
+    openChat(key) {
+      if (!key) return router.navigate('/messages')
+      setChatOpen(key)
+      router.navigate('/chat')
+    },
+    chat: { inbox: chatInbox, error: chatError, unread: chatUnread, open: chatOpen, reload: reloadChat, markSeen },
     openPlayer(id, name, tab) {
       router.navigate({ pathname: '/player', params: { id, name, ...(tab ? { tab } : {}) } })
     },

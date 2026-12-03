@@ -10,6 +10,7 @@ import { ENGINE_DEADLINE_MS, ENGINE_TIMEOUT_MESSAGE, withDeadline } from '@monte
 import type { EngineJob } from '@monte/core/engine'
 import { alertMessages, diffAlerts, offerExpiryAlerts } from '@monte/core/alerts'
 import { diffOffers, offerMessage } from '@monte/core/offerWatch'
+import { chatNewsMessage, diffChat, type ChatRef } from '@monte/core/chat'
 import { diffPresence, presenceMessage } from '@monte/core/presence'
 import { fetchSheet, sameWorkbook, SHEET_CHECK_MS } from '@monte/core/sheetLink'
 import { isSleeperPage, LOGIN_URL, loginMayVisit, READ_TOKEN_JS, TOKEN_POLL_MS, tokenFromStorage } from '@monte/core/sleeperLogin'
@@ -195,6 +196,21 @@ const sendTrade = (p: TradeProposal) =>
       return { transactionId: r.transactionId, mismatch: [r.mismatch, dm].filter(Boolean).join(' ') || null }
   })
 
+/** Chats are the user's own: none for a guest, and they need the session (see core chat.ts). */
+const CHAT_GUEST = "Messages are your own, so they're not shown while you're looking at a friend's team."
+async function withChat<T>(run: (userId: string, token: string) => Promise<T>): Promise<Result<T> & { needsConnect?: boolean }> {
+  if (guestOpen) return { ok: false, error: CHAT_GUEST }
+  const [token, s] = await Promise.all([readSleeperToken(), loadSettings()])
+  if (!token || !s.userId) return { ok: false, error: 'Connect Sleeper in Settings to use Messages.', needsConnect: true }
+  try {
+    return { ok: true, value: await run(s.userId, token) }
+  } catch (e) {
+    const auth = e instanceof SleeperAuthError
+    if (auth) await disconnectSleeper()
+    return { ok: false, error: e instanceof Error ? e.message : String(e), needsConnect: auth }
+  }
+}
+
 const sendAnswer = (a: OfferAnswer) => withSleeper(token => answerOffer(a, token))
 
 const sendLineup = (w: LineupWrite) => withSleeper(token => setStarters(w, token))
@@ -252,16 +268,42 @@ const OFFER_FIRST_CHECK_MS = 30 * 1000
 /** Electron drops a notification's click handler if the object is collected. */
 const liveNotifications = new Set<Notification>()
 
-function notify(m: { title: string; body: string }, leagueId: string) {
-  const n = new Notification({ ...m, icon: process.platform === 'win32' ? iconIco : iconPng })
+/** A click opens `leagueId` on League, or does `onClick` instead when given. */
+function notify(m: { title: string; body: string }, leagueId: string, onClick?: () => void) {
+  const n = new Notification({ title: m.title, body: m.body, icon: process.platform === 'win32' ? iconIco : iconPng })
   liveNotifications.add(n)
   n.once('close', () => liveNotifications.delete(n))
   n.once('click', () => {
     liveNotifications.delete(n)
     showWindow()
-    if (leagueId) broadcast('offers:open', leagueId)
+    if (onClick) onClick()
+    else if (leagueId) broadcast('offers:open', leagueId)
   })
   n.show()
+}
+
+/**
+ * New DMs and league chat messages (see core chat.ts diffChat). The inbox read is light, so it runs
+ * every minute. On unless turned off, with the rest of the notifications; never for a guest's view,
+ * since the chats are yours either way but the screen isn't. The window is told too, so its unread
+ * count doesn't wait for its own slower read.
+ */
+const CHAT_CHECK_MS = 60 * 1000
+async function checkMessages() {
+  const s = await loadSettings()
+  if (guestOpen || s.notifyOffers === false || s.notifyMessages === false || !s.userId || !s.sleeperLink || !Notification.isSupported()) return
+  const token = await readSleeperToken()
+  if (!token) return
+  const inbox = await monte.chatInbox(s.userId, token)
+  const now = await loadSettings()
+  const { fresh, notified } = diffChat(inbox.threads, now.chatNotified, now.chatSeen)
+  await saveSettings({ chatNotified: notified })
+  if (!fresh.length) return
+  broadcast('chat:news', null)
+  for (const n of fresh) {
+    const m = chatNewsMessage(n, !!s.hideNames)
+    notify(m, m.leagueId, () => broadcast('chat:news', m.chatKey))
+  }
 }
 
 async function checkOffers() {
@@ -323,6 +365,9 @@ function startOfferChecks() {
   const radar = () => void checkRadar().catch(e => console.warn('radar check failed:', e instanceof Error ? e.message : e))
   setTimeout(radar, RADAR_FIRST_CHECK_MS)
   setInterval(radar, RADAR_CHECK_MS)
+  const messages = () => void checkMessages().catch(e => console.warn('message check failed:', e instanceof Error ? e.message : e))
+  setTimeout(messages, OFFER_FIRST_CHECK_MS)
+  setInterval(messages, CHAT_CHECK_MS)
   const presence = () => void checkPresence().catch(e => console.warn('presence check failed:', e instanceof Error ? e.message : e))
   setTimeout(presence, OFFER_FIRST_CHECK_MS)
   setInterval(presence, OFFER_CHECK_MS)
@@ -521,6 +566,11 @@ app.whenReady().then(async () => {
   ipcMain.handle('sleeper:claim', (_e, c: WaiverClaim) => withSleeper(token => monte.sendWaiverClaim(c, token)))
   ipcMain.handle('sleeper:cancelClaim', (_e, r: ClaimRef) => withSleeper(token => monte.cancelWaiverClaim(r, token)))
   ipcMain.handle('sleeper:claimBid', (_e, r: ClaimRef, bid: number) => withSleeper(token => monte.updateWaiverBid(r, bid, token)))
+  ipcMain.handle('chat:inbox', () => withChat((userId, token) => monte.chatInbox(userId, token)))
+  ipcMain.handle('chat:thread', (_e, ref: ChatRef, before?: string) => withChat((userId, token) => monte.chatThread(userId, token, ref, before)))
+  ipcMain.handle('chat:send', (_e, ref: ChatRef, text: string) => withChat((userId, token) => monte.chatSend(userId, token, ref, text)))
+  ipcMain.handle('chat:react', (_e, ref: ChatRef, messageId: string, reaction: string, on: boolean) => withChat((_u, token) => monte.chatReact(token, ref, messageId, reaction, !!on).then(() => null)))
+  ipcMain.handle('chat:markRead', (_e, ref: ChatRef, messageId: string) => withChat((_u, token) => monte.chatMarkRead(token, ref, messageId).then(() => null)))
   ipcMain.handle('sleeper:ir', (_e, m: IrMove) => withSleeper(token => monte.moveIr(m, token)))
   const updater = createUpdater(state => broadcast('update:changed', state))
   ipcMain.handle('update:state', () => updater.state())

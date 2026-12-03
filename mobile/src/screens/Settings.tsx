@@ -296,6 +296,22 @@ export default function Settings() {
                 await setSettings({ notifyOffers: true })
               }}
             />
+            {settings.notifyOffers && (
+              <Pressable
+                onPress={() => setSettings({ notifyMessages: !settings.notifyMessages })}
+                style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 6, opacity: pressed ? 0.85 : 1 })}
+                accessibilityRole="switch"
+                accessibilityState={{ checked: !!settings.notifyMessages }}
+              >
+                <View style={{ flex: 1 }}>
+                  <T v="semi">Message alerts</T>
+                  <T v="small" c="mute">
+                    Also alert you to new Sleeper DMs and league chat messages, on the same check. Off by default: Sleeper’s own app already does this, and sooner.
+                  </T>
+                </View>
+                <Toggle on={!!settings.notifyMessages} />
+              </Pressable>
+            )}
             <Btn
               size="sm"
               label="Disconnect"

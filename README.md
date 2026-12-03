@@ -42,6 +42,12 @@ sections: League, Lineup, Trade, Players and Picks, plus a page for every player
   if he's a free agent, as a claim if he's on waivers.
 - **Answer offers.** Accept, reject or counter from the Trades tab. New offers notify you: on desktop
   while Monte is open, on the phone from a background check Android schedules.
+- **Messages.** Every Sleeper DM and league chat in one inbox, on desktop and phone. Reading is
+  quiet: Monte sends no read receipt, so nobody sees that you've looked, and what's new is tracked
+  in Monte. Send messages and reactions from here (sending marks the chat read in Sleeper, as does
+  "Mark read in Sleeper"). Trade offers in a chat show Monte's values and its read when their
+  league is the open one. New messages notify you on desktop (checked every minute while Monte
+  runs; clicking one opens the chat) and, if you turn it on, on the phone.
 - **Scouting.** Every team has a Scouting tab: how its manager trades in every league they play
   in, read from Sleeper's public data. Their guys and fades, how they bid on waivers, what they take
   in rookie drafts, and how their trades did against the market on the day. Trades and ideas are

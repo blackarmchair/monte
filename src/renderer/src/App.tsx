@@ -21,6 +21,7 @@ import Player from './Player'
 import Team from './Team'
 import { teamLabel } from './names'
 import SettingsPage from './Settings'
+import Chat from './Chat'
 import { UpdateCard } from './Update'
 
 const SECTIONS: Array<{ id: Section; label: string; icon: IconName }> = [
@@ -77,11 +78,14 @@ function Shell() {
       ? app.hide
         ? teamLabel(page.rid)
         : page.name
+      : page.kind === 'chat'
+      ? 'Messages'
       : 'Settings'
     : SECTIONS.find(s => s.id === section)!.label
 
   let body: React.ReactNode
   if (page?.kind === 'settings') body = <SettingsPage />
+  else if (page?.kind === 'chat') body = <Chat />
   else if (contextError) body = <ErrorBox message={`Could not load league: ${contextError}`} onRetry={loadContext} />
   else if (!context) body = <Loading label={selected ? 'Loading league…' : 'Loading your leagues…'} />
   else if (page?.kind === 'player') body = <Player key={page.id} id={page.id} fallbackName={page.name} />
@@ -127,6 +131,11 @@ function Shell() {
             {s.id === 'trade' && count > 0 && <span className="nav-badge">{count}</span>}
           </button>
         ))}
+        <button className={`nav-item${page?.kind === 'chat' ? ' on' : ''}`} onClick={() => app.openChat()}>
+          <Icon name="chat" />
+          <span style={{ flex: 1 }}>Messages</span>
+          {app.chat.unread > 0 && <span className="nav-badge">{app.chat.unread}</span>}
+        </button>
         <div style={{ flex: 1 }} />
         <UpdateCard />
         <button className={`nav-item${page?.kind === 'settings' ? ' on' : ''}`} onClick={app.openSettings} style={{ color: 'var(--ink2)' }}>

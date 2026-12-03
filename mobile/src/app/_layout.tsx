@@ -33,16 +33,19 @@ export default function RootLayout() {
 }
 
 function Shell() {
-  const { settings, selectLeague } = useApp()
+  const { settings, selectLeague, openChat } = useApp()
   const t = useTheme()
   const userId = settings?.userId
   useEffect(() => {
     if (!userId) return
     // League opens on This week, which lists the offer.
-    return watchOffers(leagueId => {
-      selectLeague(leagueId)
-      router.navigate('/')
-    })
+    return watchOffers(
+      leagueId => {
+        selectLeague(leagueId)
+        router.navigate('/')
+      },
+      key => openChat(key),
+    )
   }, [userId]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!settings) return <View style={{ flex: 1, backgroundColor: t.bg }} />
   return (

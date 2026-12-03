@@ -49,6 +49,16 @@ const api: MonteApi = {
   scout: (userId, refresh) => ipcRenderer.invoke('scout:dossier', userId, refresh),
   marketTrades: (playerId, superflex) => ipcRenderer.invoke('market:trades', playerId, superflex),
   waiverDesk: (leagueId, userId) => ipcRenderer.invoke('league:waivers', leagueId, userId),
+  chatInbox: () => ipcRenderer.invoke('chat:inbox'),
+  chatThread: (ref, before) => ipcRenderer.invoke('chat:thread', ref, before),
+  chatSend: (ref, text) => ipcRenderer.invoke('chat:send', ref, text),
+  chatReact: (ref, messageId, reaction, on) => ipcRenderer.invoke('chat:react', ref, messageId, reaction, on),
+  chatMarkRead: (ref, messageId) => ipcRenderer.invoke('chat:markRead', ref, messageId),
+  onChatNews: cb => {
+    const h = (_e: unknown, open: string | null) => cb(open)
+    ipcRenderer.on('chat:news', h)
+    return () => ipcRenderer.removeListener('chat:news', h)
+  },
   onOpenLeague: cb => {
     const h = (_e: unknown, leagueId: string) => cb(leagueId)
     ipcRenderer.on('offers:open', h)

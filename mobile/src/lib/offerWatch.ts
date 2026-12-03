@@ -48,9 +48,20 @@ async function notifyPresence() {
     await Notifications.scheduleNotificationAsync({ content: { title: m.title, body: m.body, data: m.leagueId ? { leagueId: m.leagueId } : {} }, trigger: { channelId: PRESENCE_CHANNEL } })
 }
 
+const MESSAGE_CHANNEL = 'messages'
+
+/** New DMs and league chat messages (opt-in). Its own channel, so it can be muted alone. The tap opens the chat. */
+async function notifyMessages() {
+  const found = await monte.newMessages()
+  if (!found.length) return
+  await Notifications.setNotificationChannelAsync(MESSAGE_CHANNEL, { name: 'Messages', importance: Notifications.AndroidImportance.HIGH })
+  for (const m of found) await Notifications.scheduleNotificationAsync({ content: { title: m.title, body: m.body, data: { chatKey: m.chatKey } }, trigger: { channelId: MESSAGE_CHANNEL } })
+}
+
 async function checkAndNotify() {
   await notifyUpdate().catch(() => undefined)
   await notifyPresence().catch(() => undefined)
+  await notifyMessages().catch(() => undefined)
   const { fresh, all, hideNames } = await monte.newOffers()
   for (const o of fresh) {
     const { title, body } = offerMessage(o, hideNames)
@@ -88,8 +99,8 @@ export async function disableOfferAlerts(): Promise<void> {
   if (await TaskManager.isTaskRegisteredAsync(TASK)) await BackgroundTask.unregisterTaskAsync(TASK)
 }
 
-/** While the app runs: check on each return to the front, and open the league a tapped alert is about. */
-export function watchOffers(openLeague: (leagueId: string) => void): () => void {
+/** While the app runs: check on each return to the front, and open the league or the chat a tapped alert is about. */
+export function watchOffers(openLeague: (leagueId: string) => void, openChat: (chatKey: string) => void): () => void {
   const check = () => void checkAndNotify().catch(() => undefined)
   // getLastNotificationResponseAsync returns the last tap on every launch, however old: acting on
   // it each time reopened a stale "Monte 1.7.1 is ready" download after 1.7.2 was out. So a tap is
@@ -105,6 +116,7 @@ export function watchOffers(openLeague: (leagueId: string) => void): () => void 
       if (!version || compareVersions(version, appVersion) > 0) void Linking.openURL(data.url)
       return
     }
+    if (typeof data?.chatKey === 'string') return openChat(data.chatKey)
     const leagueId = data?.leagueId
     if (typeof leagueId === 'string') openLeague(leagueId)
   }

@@ -103,6 +103,15 @@ export default function Settings() {
         </span>
         <Toggle on={settings.scoutLeague !== false} />
       </button>
+      <button style={{ ...line, padding: '14px 18px', width: '100%' }} onClick={() => void setSettings({ notifyMessages: settings.notifyMessages === false })} role="switch" aria-checked={settings.notifyMessages !== false}>
+        <span className="stack" style={{ flex: 1 }}>
+          <span style={{ fontWeight: 600 }}>Message notifications</span>
+          <span className="small mute">
+            A notification for a new Sleeper DM or league chat message, checked every minute while Monte runs with Sleeper connected and notifications on. Clicking one opens the chat. Sleeper’s own posts (waivers, trades, reports) never notify.
+          </span>
+        </span>
+        <Toggle on={settings.notifyMessages !== false} />
+      </button>
       <button style={{ ...line, padding: '14px 18px', width: '100%' }} onClick={() => void setSettings({ radarAlerts: !settings.radarAlerts })} role="switch" aria-checked={!!settings.radarAlerts}>
         <span className="stack" style={{ flex: 1 }}>
           <span style={{ fontWeight: 600 }}>Radar alerts</span>

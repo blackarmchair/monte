@@ -17,6 +17,7 @@ import { setStarters, type LineupWrite } from '@monte/core/sleeperLineup'
 import { answerOffer, type OfferAnswer } from '@monte/core/sleeperOffers'
 import type { ClaimRef, IrMove, WaiverClaim } from '@monte/core/sleeperWaivers'
 import { GUEST_BLOCKED, GUEST_NOTES, guestNote } from '@monte/core/guest'
+import { chatNewsMessage, diffChat, type ChatRef } from '@monte/core/chat'
 import * as storage from './storage'
 
 /** A phone runs the sim on the UI's JS thread, so it defaults to fewer sims than desktop. */
@@ -115,6 +116,23 @@ async function withSleeper<T>(run: (token: string) => Promise<T>): Promise<Resul
   }
 }
 
+/** Chats are the user's own: none for a guest, and they need the session (see core chat.ts). */
+async function withChat<T>(run: (userId: string, token: string) => Promise<T>): Promise<Result<T> & { needsConnect?: boolean }> {
+  if (guestOpen) return { ok: false, error: "Messages are your own, so they're not shown while you're looking at a friend's team." }
+  const [token, s] = await Promise.all([storage.readToken(), loadSettings()])
+  if (!token || !s.userId) return { ok: false, error: 'Connect Sleeper in Settings to use Messages.', needsConnect: true }
+  try {
+    return { ok: true, value: await run(s.userId, token) }
+  } catch (e) {
+    const auth = e instanceof SleeperAuthError
+    if (auth) {
+      await storage.clearToken()
+      await saveSettings({ sleeperLink: undefined })
+    }
+    return { ok: false, error: e instanceof Error ? e.message : String(e), needsConnect: auth }
+  }
+}
+
 const LINKED_NAME = 'Your linked Google Sheet'
 
 /** Download the linked sheet and swap it in if its data changed. The new sheet, or null if nothing changed. */
@@ -201,6 +219,17 @@ export const monte = {
     return saveSettings({ sleeperLink: undefined })
   },
 
+  /** every DM and league chat, newest first. Needs the Sleeper session. */
+  chatInbox: () => withChat((userId, token) => service.chatInbox(userId, token)),
+  /** one page of a chat, oldest first; `before` = the oldest message on screen. Sends no read receipt. */
+  chatThread: (ref: ChatRef, before?: string) => withChat((userId, token) => service.chatThread(userId, token, ref, before)),
+  /** post a message as you; the chat is then marked read in Sleeper up to it */
+  chatSend: (ref: ChatRef, text: string) => withChat((userId, token) => service.chatSend(userId, token, ref, text)),
+  /** give a message a reaction (`on`), or take yours back */
+  chatReact: (ref: ChatRef, messageId: string, reaction: string, on: boolean) => withChat((_u, token) => service.chatReact(token, ref, messageId, reaction, on).then(() => null)),
+  /** mark a chat read in Sleeper up to this message */
+  chatMarkRead: (ref: ChatRef, messageId: string) => withChat((_u, token) => service.chatMarkRead(token, ref, messageId).then(() => null)),
+
   /** Send a trade offer in Sleeper. `needsConnect` means connect (again) and retry. */
   proposeTrade: (p: TradeProposal) =>
     withSleeper(async token => {
@@ -212,6 +241,22 @@ export const monte = {
       )
       return { transactionId: r.transactionId, mismatch: [r.mismatch, dm].filter(Boolean).join(' ') || null }
     }),
+
+  /**
+   * New DMs and league chat messages not yet announced, as notifications (`chatKey` = the chat to
+   * open). Off until turned on in Settings, and only with alerts on: Sleeper's own app already
+   * notifies on a phone. Like the other checks, a refused token just throws.
+   */
+  async newMessages(): Promise<Array<Message & { chatKey: string }>> {
+    const s = await loadSettings()
+    const token = s.notifyOffers && s.notifyMessages && s.userId && s.sleeperLink && !guestOpen ? await storage.readToken() : null
+    if (!token) return []
+    const inbox = await service.chatInbox(s.userId!, token)
+    const now = await loadSettings()
+    const { fresh, notified } = diffChat(inbox.threads, now.chatNotified, now.chatSeen)
+    await saveSettings({ chatNotified: notified })
+    return fresh.map(n => chatNewsMessage(n, !!s.hideNames))
+  },
 
   /**
    * Offers Monte hasn't alerted about yet, across every league, marked as seen. Nothing when alerts

@@ -144,6 +144,14 @@ export type Settings = {
   dismissedLineup?: import('./dismiss').LineupDismissal[]
   /** pending trades you resolved by hand: dismissed, refused or completed (see dismiss.ts) */
   resolvedTrades?: import('./dismiss').TradeResolution[]
+  /** the newest message you've seen in Monte, by chat ("dm:<id>" / "league:<id>"): Monte reads chats
+   *  without moving your read marker in Sleeper, so it keeps its own (see chat.ts) */
+  chatSeen?: Record<string, string>
+  /** notify of new DMs and league chat messages (see chat.ts diffChat). Desktop: on unless turned off, while
+   *  notifications are on. Phone: off until turned on, since Sleeper's own app already notifies there. */
+  notifyMessages?: boolean
+  /** the newest message already announced, by chat; unset until the first check has run */
+  chatNotified?: Record<string, string>
 }
 
 export type LeagueSummary = {
@@ -638,6 +646,18 @@ export type MonteApi = {
   scout(userId: string, refresh?: boolean): Promise<Result<import('./scout/dossier').Dossier>>
   /** a player's latest real trades in this kind of league, from FantasyCalc's feed */
   marketTrades(playerId: string, superflex: boolean): Promise<Result<import('./marketTrades').MarketTrade[]>>
+  /** every DM and league chat, newest first. Needs the Sleeper session; `needsConnect` means connect (again). */
+  chatInbox(): Promise<Result<import('./chat').ChatInbox> & { needsConnect?: boolean }>
+  /** one page of a chat, oldest first; `before` = the id of the oldest message on screen. Sends no read receipt. */
+  chatThread(ref: import('./chat').ChatRef, before?: string): Promise<Result<import('./chat').ChatPage> & { needsConnect?: boolean }>
+  /** post a message as you; the chat is then marked read in Sleeper up to it */
+  chatSend(ref: import('./chat').ChatRef, text: string): Promise<Result<import('./chat').ChatMessage> & { needsConnect?: boolean }>
+  /** give a message a reaction (`on`), or take yours back */
+  chatReact(ref: import('./chat').ChatRef, messageId: string, reaction: string, on: boolean): Promise<Result<null> & { needsConnect?: boolean }>
+  /** mark a chat read in Sleeper up to this message */
+  chatMarkRead(ref: import('./chat').ChatRef, messageId: string): Promise<Result<null> & { needsConnect?: boolean }>
+  /** fires when the background check finds new messages (`open` is null), and when a message notification is clicked (`open` = that chat's key) */
+  onChatNews(cb: (open: string | null) => void): () => void
   /** fires when a new-offer notification is clicked, with its league */
   onOpenLeague(cb: (leagueId: string) => void): () => void
   /** fires when the watched rankings file changes on disk */

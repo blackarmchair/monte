@@ -13,6 +13,7 @@ import { buildRanks, boardIndex } from './ranks'
 import { rosterSig, simCacheKey, simResultFresh } from './simCache'
 import { findDms, readMarkers, type Chat, type Read, type WatchedUser } from './presence'
 import { buildTradeDm, postTradeDm } from './sleeperTradeDm'
+import { fetchDms, fetchLeagueThreads, fetchThread, markRead, sendMessage, setReaction, sortThreads, type ChatInbox, type ChatMessage, type ChatPage, type ChatRef, type ChatThread } from './chat'
 import { addFreeAgent, bidProblem, cancelClaim, claimProblem, irProblem, isOnWaivers, liveRosters, moveIr, submitClaim, updateClaimBid, type AddResult, type ClaimRef, type IrMove, type WaiverClaim } from './sleeperWaivers'
 import { buildWaiverDesk, fetchLegTransactions, fetchPendingClaims, pendingClaimsIn, type WaiverDesk } from './waivers'
 import { claimAlerts, deadlineAlerts, faabLeft, lineupAlerts, tokenAlerts, waiverResultAlerts, type Alert, type WeekPlayer } from './alerts'
@@ -1020,6 +1021,52 @@ export function createMonteService(host: Host) {
       const [[league, rosters, users], players] = await Promise.all([league4(p.leagueId, false), playersMeta()])
       const dm = buildTradeDm({ proposal: p, transactionId, leagueName: String(league?.name ?? ''), rosters, users, players })
       await postTradeDm(dm, token)
+    },
+
+    /**
+     * Every DM and every shown league's chat, newest activity first (see chat.ts). The DMs are the
+     * part that must work; league chats that can't be read are left out, with a note.
+     */
+    async chatInbox(userId: string, token: string): Promise<ChatInbox> {
+      const state = await sleeper<any>('/state/nfl')
+      const leagues = await shownLeagues(userId, state.league_season || state.season).catch(() => [] as any[])
+      let note: string | null = null
+      const [dms, chats] = await Promise.all([
+        fetchDms(userId, token),
+        fetchLeagueThreads(userId, leagues, token).catch(e => {
+          if (e instanceof SleeperAuthError) throw e
+          note = `Couldn’t read the league chats: ${e instanceof Error ? e.message : String(e)}`
+          return [] as ChatThread[]
+        }),
+      ])
+      return { threads: sortThreads([...dms, ...chats]), note }
+    },
+
+    /** One page of a chat, oldest first; `before` asks for the page older than that message. Sends no read receipt. */
+    chatThread(userId: string, token: string, ref: ChatRef, before?: string): Promise<ChatPage> {
+      return fetchThread(ref, userId, token, before)
+    },
+
+    /**
+     * Post a message in a chat as the user. Writing in a chat shows you're there, so the chat is
+     * then marked read in Sleeper up to that message; that part failing is not worth an error.
+     */
+    async chatSend(userId: string, token: string, ref: ChatRef, text: string): Promise<ChatMessage> {
+      const sent = await sendMessage(ref, text, userId, token)
+      await markRead(ref, sent.id, token).catch(e => {
+        if (e instanceof SleeperAuthError) throw e
+      })
+      return sent
+    },
+
+    /** Give a message a reaction, or take yours back. */
+    chatReact(token: string, ref: ChatRef, messageId: string, reaction: string, on: boolean): Promise<void> {
+      return setReaction(ref, messageId, reaction, on, token)
+    },
+
+    /** Mark a chat read in Sleeper up to this message: the one thing here others can see without you writing. */
+    chatMarkRead(token: string, ref: ChatRef, messageId: string): Promise<void> {
+      return markRead(ref, messageId, token)
     },
 
     /**
