@@ -42,6 +42,13 @@ sections: League, Lineup, Trade, Players and Picks, plus a page for every player
   if he's a free agent, as a claim if he's on waivers.
 - **Answer offers.** Accept, reject or counter from the Trades tab. New offers notify you: on desktop
   while Monte is open, on the phone from a background check Android schedules.
+- **Scouting.** Every team has a Scouting tab: how its manager trades in every league they play
+  in, read from Sleeper's public data. Their guys and fades, how they bid on waivers, what they take
+  in rookie drafts, and how their trades did against the market on the day. Trades and ideas are
+  priced for the person, Build says how to pitch the offer, and This week notes what league-mates
+  just did in their other leagues. Settings › Track record scores these reads on trades they never saw.
+- **Guest mode.** Look at a friend's leagues as theirs from the league switcher (a username or a
+  league link). Reads only: nothing is sent to Sleeper or saved as yours.
 - **Hide names** for sharing screenshots, light and dark themes, and injury overrides that feed
   every model.
 
