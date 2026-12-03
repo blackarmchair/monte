@@ -11,15 +11,20 @@
 //     `text` is HTML-escaped ("can&#39;t"), with Sleeper's stored markup for mentions and links
 //     ("<@name>", "<host.com>"), itself sometimes escaped.
 //   attachment types seen: trade_dm (see sleeperTradeDm.ts), photo { url width height }, reply
-//     { displayName messageId text }, transactions (league chat, from "sys": a list of
-//     { type, transactions_by_roster }), league_report.
+//     { displayName messageId text }, and from "sys" in a league chat: transactions (a list of
+//     { type: waiver | free_agent | trade | commissioner, transaction_id, transactions_by_roster:
+//     { <roster>: { adds drops added_picks dropped_picks settings.waiver_bid status user } } },
+//     status complete | failed | pending), trade_block_player { owner player roster },
+//     league_report, roster_settings_updated, player_nickname_update, matchup_leg_fixed,
+//     league_dues_commissioner_update (those four say it all in their text).
 //   reactions: { like: 1 }; user_reactions: [{ reactor_id, reaction }]. Names in use: like, happy,
 //     heart, fire, sad, eyes, smart, and meme_* stickers.
 //   Asking for messages did not move the reader's own read receipt.
 // Schema: github.com/Filip-Kin/sleeper-graphql (schema/schema.graphql).
 import { snowflakeAfter } from './presence'
 import { gql } from './sleeperLineup'
-import type { TradeTx } from './leagueWeek'
+import { SleeperAuthError } from './sleeperTrade'
+import type { TradeAssetMove, TradeTx } from './leagueWeek'
 
 export type ChatRef = { type: 'dm' | 'league'; id: string }
 export const refKey = (r: ChatRef) => `${r.type}:${r.id}`
@@ -40,15 +45,39 @@ export type ChatThread = ChatRef & {
   lastReadId: string | null
   /** ids of messages from other people (never Sleeper's own posts) newer than your Sleeper read marker, newest first; a DM lists at most its last message */
   fresh: string[]
+  /** a DM whose last message is yours: has everyone else opened the chat since? null when that isn't known or doesn't apply */
+  seen: boolean | null
 }
 
 export type ChatInbox = { threads: ChatThread[]; /** why some chats are missing */ note: string | null }
 
+/** A trade as a chat shows it: an offer in a DM, or one the league chat reports pending or done (tx.status). */
+export type ChatTrade = { kind: 'trade'; leagueId: string; tx: TradeTx; /** roster id -> manager's name, as the card had it */ names: Record<number, string>; /** your side of it, when you're in it */ myRosterId: number | null }
+/** One team's roster move, as the league chat reports it. */
+export type ChatMove = {
+  kind: 'move'
+  id: string
+  type: 'waiver' | 'free_agent' | 'commissioner' | 'other'
+  rosterId: number
+  /** the manager's name */
+  team: string
+  adds: TradeAssetMove[]
+  drops: TradeAssetMove[]
+  /** the winning (or losing) waiver bid, in leagues that bid */
+  bid: number | null
+  /** a waiver claim that didn't go through */
+  failed: boolean
+}
+export type ChatEvent = ChatTrade | ChatMove
+
 export type ChatAttachment =
-  | { kind: 'trade'; leagueId: string; tx: TradeTx; /** roster id -> manager's name, as the card had it */ names: Record<number, string>; /** your side of it, when you're in it */ myRosterId: number | null }
+  | ChatTrade
   | { kind: 'photo'; url: string; width: number | null; height: number | null }
   | { kind: 'reply'; author: string; text: string }
-  | { kind: 'moves'; lines: string[] }
+  /** what a league-chat post from Sleeper reports: each trade and each team's move on its own */
+  | { kind: 'events'; events: ChatEvent[] }
+  /** a player put on the trade block */
+  | { kind: 'block'; owner: string; rosterId: number | null; player: TradeAssetMove }
   | { kind: 'other'; label: string }
 
 export type ChatMessage = {
@@ -104,65 +133,99 @@ const obj = (v: unknown): any => {
 const playerName = (p: any) => [p?.first_name, p?.last_name].filter(Boolean).join(' ') || `#${p?.player_id ?? '?'}`
 const pickName = (p: any) => `${p?.season ?? ''} round ${p?.round ?? '?'}`.trim()
 
-/** A trade_dm card as the trade Monte's screens already draw. Null when the card can't be read. */
-export function tradeFromCard(data: any, authorId: string, time: number, me = ''): Extract<ChatAttachment, { kind: 'trade' }> | null {
+const asset = (p: any): TradeAssetMove => ({ id: String(p?.player_id ?? ''), name: playerName(p), pos: String(p?.position ?? ''), team: String(p?.team ?? '') })
+const assets = (ps: any): TradeAssetMove[] => (Array.isArray(ps) ? ps : []).map(asset).filter(p => p.id)
+
+/**
+ * A trade's card as the trade Monte's screens already draw: a DM's trade_dm card, or one entry of a
+ * league chat's transactions post (there with `complete` or pending sides, and nobody as its author).
+ * Null when the card can't be read.
+ */
+export function tradeFromCard(data: any, authorId: string, time: number, me = ''): ChatTrade | null {
   const by = obj(data?.transactions_by_roster)
   if (!by || typeof by !== 'object' || !data?.league_id) return null
   const names: Record<number, string> = {}
   let creator: number | null = null
   let myRosterId: number | null = null
   const sides: TradeTx['sides'] = []
+  const statuses: string[] = []
   for (const [rid, s] of Object.entries(by as Record<string, any>)) {
     const rosterId = Number(rid)
     if (!Number.isFinite(rosterId)) continue
     if (s?.user?.display_name) names[rosterId] = String(s.user.display_name)
     if (s?.user?.user_id != null && String(s.user.user_id) === authorId) creator = rosterId
     if (me && s?.user?.user_id != null && String(s.user.user_id) === me) myRosterId = rosterId
+    statuses.push(String(s?.status ?? ''))
     sides.push({
       rosterId,
-      players: (s?.adds ?? [])
-        .map((p: any) => ({ id: String(p?.player_id ?? ''), name: playerName(p), pos: String(p?.position ?? ''), team: String(p?.team ?? '') }))
-        .filter((p: { id: string }) => p.id),
+      players: assets(s?.adds),
       picks: (s?.added_picks ?? []).map((p: any) => ({ season: String(p?.season ?? ''), round: Number(p?.round), orig: Number(p?.roster_id) })),
     })
   }
   if (!sides.length) return null
+  const done = statuses.length > 0 && statuses.every(s => s === 'complete')
   return {
     kind: 'trade',
     leagueId: String(data.league_id),
     names,
     myRosterId,
-    tx: { id: String(data.transaction_id ?? ''), status: 'proposed', created: time, week: 0, creator, consenters: [], sides },
+    tx: { id: String(data.transaction_id ?? ''), status: done ? 'complete' : 'proposed', created: time, week: 0, creator, consenters: [], sides },
   }
 }
 
-/** Sleeper's transaction posts in a league chat, one line a team: "name: + A, B · − C". */
-export function moveLines(data: any): string[] {
-  const out: string[] = []
+const MOVE_TYPES = new Set(['waiver', 'free_agent', 'commissioner'])
+
+/** A league chat's transactions post, as its separate events: each trade, and each team's adds and drops. */
+export function eventsFrom(data: any, leagueId: string, time: number, me = ''): ChatEvent[] {
+  const out: ChatEvent[] = []
   for (const t of Array.isArray(data) ? data : []) {
     const by = obj(t?.transactions_by_roster)
-    for (const s of Object.values((by ?? {}) as Record<string, any>)) {
-      const adds = [...(s?.adds ?? []).map(playerName), ...(s?.added_picks ?? []).map(pickName)]
-      const drops = [...(s?.drops ?? []).map(playerName), ...(s?.dropped_picks ?? []).map(pickName)]
+    if (!by || typeof by !== 'object') continue
+    if (t?.type === 'trade') {
+      const trade = tradeFromCard({ ...t, league_id: leagueId }, '', time, me)
+      if (trade) out.push(trade)
+      continue
+    }
+    for (const [rid, s] of Object.entries(by as Record<string, any>)) {
+      const adds = assets(s?.adds)
+      const drops = assets(s?.drops)
       if (!adds.length && !drops.length) continue
-      const bid = t?.type === 'waiver' && Number(s?.settings?.waiver_bid) > 0 ? ` ($${Number(s.settings.waiver_bid)})` : ''
-      const parts = [adds.length ? `+ ${adds.join(', ')}${bid}` : '', drops.length ? `− ${drops.join(', ')}` : ''].filter(Boolean)
-      out.push(`${s?.user?.display_name ?? 'A team'}: ${parts.join(' · ')}`)
+      const bid = Number(s?.settings?.waiver_bid)
+      out.push({
+        kind: 'move',
+        id: `${t?.transaction_id ?? ''}:${rid}`,
+        type: MOVE_TYPES.has(t?.type) ? t.type : 'other',
+        rosterId: Number(rid),
+        team: String(s?.user?.display_name ?? ''),
+        adds,
+        drops,
+        bid: t?.type === 'waiver' && Number.isFinite(bid) && bid > 0 ? bid : null,
+        failed: s?.status === 'failed',
+      })
     }
   }
   return out
 }
 
-function attachmentOf(a: any, authorId: string, time: number, me: string): ChatAttachment | null {
+/** What a move's card is headed: "Waiver claim · $20", "Claim failed", "Free agent", "Dropped". */
+export function moveLabel(m: ChatMove): string {
+  if (m.type === 'waiver') return `${m.failed ? 'Claim failed' : 'Waiver claim'}${m.bid != null ? ` · $${m.bid}` : ''}`
+  if (m.type === 'commissioner') return 'Commissioner move'
+  return m.adds.length ? 'Free agent' : 'Dropped'
+}
+
+function attachmentOf(a: any, authorId: string, time: number, me: string, parentId: string): ChatAttachment | null {
   if (!a || typeof a !== 'object') return null
   const type = String(a.type ?? '')
   const d = a.data
   if (type === 'trade_dm') return tradeFromCard(d, authorId, time, me) ?? { kind: 'other', label: 'Trade offer' }
   if (type === 'reply') return { kind: 'reply', author: String(d?.displayName ?? ''), text: cleanText(d?.text) }
   if (type === 'transactions') {
-    const lines = moveLines(d)
-    return lines.length ? { kind: 'moves', lines } : null
+    const events = eventsFrom(d, parentId, time, me)
+    return events.length ? { kind: 'events', events } : null
   }
+  if (type === 'trade_block_player' && d?.player?.player_id != null)
+    return { kind: 'block', owner: String(d.owner?.display_name ?? ''), rosterId: Number.isFinite(Number(d.roster?.roster_id)) ? Number(d.roster.roster_id) : null, player: asset(d.player) }
   const url = typeof d?.url === 'string' && /^https:\/\//.test(d.url) ? d.url : null
   if (url && (type === 'photo' || type === 'gif' || type === 'image' || /\.(jpe?g|png|gif|webp)(\?|$)/i.test(url)))
     return { kind: 'photo', url, width: Number(d.width) || null, height: Number(d.height) || null }
@@ -187,7 +250,7 @@ export function parseMessage(m: any, me: string): ChatMessage {
     reactions: Object.entries((m?.reactions ?? {}) as Record<string, unknown>)
       .map(([name, n]) => ({ name, count: Number(n) || 0, mine: mineOf.has(name) }))
       .filter(r => r.count > 0),
-    attachment: attachmentOf(m?.attachment, authorId, time, me),
+    attachment: attachmentOf(m?.attachment, authorId, time, me, String(m?.parent_id ?? '')),
   }
 }
 
@@ -230,6 +293,7 @@ export function parseDm(d: any, me: string): ChatThread | null {
     last,
     lastReadId,
     fresh: last && !last.mine && !d.last_author_is_bot && (!lastReadId || snowflakeAfter(last.id, lastReadId)) ? [last.id] : [],
+    seen: null,
   }
 }
 
@@ -260,6 +324,7 @@ export function leagueThread(league: { league_id: string; name?: string; avatar?
     fresh: ms
       .filter(m => !m.author_is_bot && String(m.author_id ?? '') !== me && (!lastReadId || snowflakeAfter(String(m.message_id), lastReadId)))
       .map(m => String(m.message_id)),
+    seen: null,
   }
 }
 
@@ -322,9 +387,55 @@ function num(id: string): string {
 
 const DMS = `query dms { my_dms(limit: 60) { dm_id dm_type title hidden_at deleted_at last_author_id last_author_display_name last_author_is_bot last_message_id last_message_text last_message_attachment last_message_time last_read_id recent_users } }`
 
+/**
+ * Your DMs. Two things my_dms doesn't say are asked for in one more request, and not knowing either
+ * is not an error:
+ *  - whether the "last message" still exists. Sleeper keeps naming it after it's deleted (it removes
+ *    a trade's card when the offer is withdrawn), so a row could announce an offer that's gone.
+ *  - where your message is the last one, the others' read markers: has it been seen.
+ */
 export async function fetchDms(me: string, token: string, fetchFn: typeof fetch = fetch): Promise<ChatThread[]> {
   const data = await gql<{ my_dms: any[] | null }>(DMS, {}, token, fetchFn)
-  return (data.my_dms ?? []).map(d => parseDm(d, me)).filter((t): t is ChatThread => !!t)
+  const threads = (data.my_dms ?? []).map(d => parseDm(d, me)).filter((t): t is ChatThread => !!t)
+  const withLast = threads.filter(t => t.last)
+  if (!withLast.length) return threads
+  const fields = withLast
+    .map((t, i) => {
+      const id = num(t.id)
+      const exists = `e${i}: message(message_id: "${num(t.last!.id)}", parent_id: "${id}") { message_id }`
+      return t.last!.mine ? `${exists}\nr${i}: read_receipts(parent_type: "dm", parent_id: "${id}") { user_id last_read_id }` : exists
+    })
+    .join('\n')
+  const more = await gql<Record<string, any>>(`query dmState {\n${fields}\n}`, {}, token, fetchFn).catch(e => {
+    if (e instanceof SleeperAuthError) throw e
+    return null
+  })
+  if (!more) return threads
+  withLast.forEach((t, i) => {
+    // null: asked for and not there. (Left out of the reply altogether: not known, so nothing changes.)
+    if (more[`e${i}`] === null) {
+      t.last = { ...t.last!, text: `${t.last!.text} (removed)`.trim() }
+      t.fresh = []
+      return
+    }
+    if (t.last!.mine && more[`r${i}`]) t.seen = seenBy(t.last!.id, readsOf(more[`r${i}`]), me)
+  })
+  return threads
+}
+
+const readsOf = (rs: any[] | null | undefined): ChatPage['reads'] =>
+  (rs ?? []).filter(r => r?.user_id != null && r.last_read_id != null).map(r => ({ userId: String(r.user_id), lastReadId: String(r.last_read_id) }))
+
+/**
+ * Has everyone else in the chat read up to this message? A marker moves when they open the chat in
+ * Sleeper, not when they look at an offer on its trade screen. Someone who has never opened the chat
+ * has no marker at all: with only your own to go by, that's a no. With none at all (the markers
+ * haven't been read yet), it isn't known: null.
+ */
+export function seenBy(messageId: string, reads: ChatPage['reads'], me: string): boolean | null {
+  const others = reads.filter(r => r.userId !== me)
+  if (!others.length) return reads.length ? false : null
+  return others.every(r => !snowflakeAfter(messageId, r.lastReadId))
 }
 
 /** Each league's chat as an inbox row: its latest page (without attachments, which run large) and your read marker. */
@@ -345,7 +456,7 @@ export async function fetchLeagueThreads(
   return leagues.map((l, i) => leagueThread(l, data[`m${i}`] ?? [], data[`r${i}`] ?? [], me))
 }
 
-const MESSAGE = 'message_id author_id author_display_name author_avatar author_is_bot created edited reactions user_reactions text attachment'
+const MESSAGE = 'message_id parent_id author_id author_display_name author_avatar author_is_bot created edited reactions user_reactions text attachment'
 
 /** One page of a chat, and everyone's read markers. */
 export async function fetchThread(ref: ChatRef, me: string, token: string, before?: string, fetchFn: typeof fetch = fetch): Promise<ChatPage> {
@@ -360,7 +471,7 @@ export async function fetchThread(ref: ChatRef, me: string, token: string, befor
   return {
     messages: raw.map(m => parseMessage(m, me)).reverse(),
     more: raw.length >= PAGE,
-    reads: (data.read_receipts ?? []).filter(r => r?.user_id != null && r.last_read_id != null).map(r => ({ userId: String(r.user_id), lastReadId: String(r.last_read_id) })),
+    reads: readsOf(data.read_receipts),
   }
 }
 
@@ -395,6 +506,20 @@ export function seenUpTo(messages: ChatMessage[], reads: ChatPage['reads'], me: 
     if (m.mine && !snowflakeAfter(m.id, floor)) return m.id
   }
   return null
+}
+
+/**
+ * Whether to say one of your DM messages has been seen, and which way. Every trade offer of yours
+ * says, since that's the question with an offer; so does your newest message; and the newest one
+ * that has been seen says so. Null: say nothing (not yours, or nobody else's marker to go by).
+ */
+export function seenState(m: ChatMessage, messages: ChatMessage[], reads: ChatPage['reads'], me: string): 'seen' | 'unseen' | null {
+  if (!m.mine) return null
+  const seen = seenBy(m.id, reads, me)
+  if (seen == null) return null
+  const newestMine = [...messages].reverse().find(x => x.mine)?.id
+  if (m.attachment?.kind === 'trade' || m.id === newestMine) return seen ? 'seen' : 'unseen'
+  return m.id === seenUpTo(messages, reads, me) ? 'seen' : null
 }
 
 const REACTIONS: Record<string, string> = { like: '👍', heart: '❤️', happy: '😄', fire: '🔥', sad: '😢', eyes: '👀', smart: '🧠' }
@@ -469,15 +594,17 @@ export function chatTime(ms: number, now = Date.now()): string {
 }
 
 /**
- * What a message says in words, beside its attachment. A trade card's text only announces the card,
- * and Sleeper's own posts often name the move already, so those aren't said twice.
+ * What a message says in words, beside its attachment. A trade card's text only announces the card.
+ * One of Sleeper's own posts is said by its cards; its text is kept as a heading when it sums up
+ * several ("4 new waiver claims have been processed."), and when there's no card to say it.
  */
-export function messageWords(m: ChatMessage): { text: string; lines: string[] } {
+export function messageWords(m: ChatMessage): string {
   const a = m.attachment
-  if (a?.kind === 'trade') return { text: /has proposed a trade/i.test(m.text) ? '' : m.text, lines: [] }
-  if (!m.system) return { text: m.text, lines: a?.kind === 'moves' ? a.lines : [] }
-  if (a?.kind === 'moves') return { text: m.text, lines: m.text.includes(':') ? [] : a.lines }
-  return { text: m.text || (a?.kind === 'other' ? a.label : ''), lines: [] }
+  if (a?.kind === 'trade') return /has proposed a trade/i.test(m.text) ? '' : m.text
+  if (!m.system) return m.text
+  if (a?.kind === 'events') return a.events.length > 1 ? m.text : ''
+  if (a?.kind === 'block') return ''
+  return m.text || (a?.kind === 'other' ? a.label : '')
 }
 
 /** The day heading over a run of messages. */

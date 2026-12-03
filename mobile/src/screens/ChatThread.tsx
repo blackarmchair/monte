@@ -6,7 +6,8 @@ import { AppState, FlatList, Linking, Pressable, TextInput, View } from 'react-n
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Image } from 'expo-image'
 import { useFocusEffect } from 'expo-router'
-import { chatDay, chatTime, mergeLatest, mergeMessages, messageWords, REACTION_CHOICES, reactionLabel, seenUpTo, unreadInSleeper, withReaction, type ChatAttachment, type ChatMessage, type ChatPage, type ChatThread as Thread } from '@monte/core/chat'
+import { chatDay, chatTime, mergeLatest, mergeMessages, messageWords, moveLabel, REACTION_CHOICES, reactionLabel, seenState, unreadInSleeper, withReaction, type ChatMessage, type ChatMove, type ChatPage, type ChatThread as Thread, type ChatTrade } from '@monte/core/chat'
+import type { TradeAssetMove } from '@monte/core/leagueWeek'
 import { pickAssetId } from '@monte/core/offers'
 import { snowflakeAfter } from '@monte/core/presence'
 import { teamLabel } from '@monte/core/names'
@@ -47,6 +48,10 @@ export default function ChatThread() {
 }
 
 type Item = { key: string; kind: 'day' | 'new'; label: string } | { key: string; kind: 'msg'; m: ChatMessage; head: boolean; seen: string | null }
+
+/** How a DM says one of your messages was read, or wasn't. */
+const seenText = (state: 'seen' | 'unseen' | null, group: boolean) =>
+  state === 'seen' ? (group ? 'Seen by everyone' : 'Seen') : state === 'unseen' ? (group ? 'Not seen by everyone yet' : 'Not seen yet') : null
 
 function Body({ thread, hide }: { thread: Thread; hide: boolean }) {
   const t = useTheme()
@@ -151,7 +156,7 @@ function Body({ thread, hide }: { thread: Thread; hide: boolean }) {
   }, [lastId, thread.key, markSeen])
 
   const me = settings?.userId ?? ''
-  const seenId = thread.type === 'dm' && msgs ? seenUpTo(msgs, reads, me) : null
+  const dm = thread.type === 'dm'
   const hasSystem = !!msgs?.some(m => m.system)
   const behind = !!msgs && unreadInSleeper(msgs, reads, me)
   // Built oldest first, then turned over for the upside-down list (newest at the bottom).
@@ -170,11 +175,11 @@ function Body({ thread, hide }: { thread: Thread; hide: boolean }) {
         out.push({ key: `n${m.id}`, kind: 'new', label: 'New' })
       }
       const head = newDay || isNew || !prev || prev.system || prev.authorId !== m.authorId || m.time - prev.time > RUN_MS
-      out.push({ key: m.id, kind: 'msg', m, head, seen: m.id === seenId ? (thread.group ? 'Seen by everyone' : 'Seen') : null })
+      out.push({ key: m.id, kind: 'msg', m, head, seen: dm && msgs ? seenText(seenState(m, msgs, reads, me), thread.group) : null })
       prev = m
     }
     return out.reverse()
-  }, [msgs, peopleOnly, seenId, thread.group, newAfter])
+  }, [msgs, peopleOnly, reads, me, dm, thread.group, newAfter])
 
   const title = chatTitle(thread, hide)
   return (
@@ -238,7 +243,9 @@ function Body({ thread, hide }: { thread: Thread; hide: boolean }) {
             ) : null
           }
           renderItem={({ item }) =>
-            item.kind === 'msg' ? (
+            item.kind === 'msg' && item.m.system ? (
+              <SystemPost m={item.m} hide={hide} leagueId={thread.type === 'league' ? thread.id : null} />
+            ) : item.kind === 'msg' ? (
               <Message
                 m={item.m}
                 head={item.head}
@@ -314,24 +321,6 @@ function Message(props: { m: ChatMessage; head: boolean; seen: string | null; hi
   const t = useTheme()
   const a = m.attachment
   const words = messageWords(m)
-  if (m.system)
-    return (
-      <View style={{ alignItems: 'center', paddingVertical: 6, paddingHorizontal: 12, gap: 1 }}>
-        {!!words.text && (
-          <T size={12} c="mute" style={{ textAlign: 'center' }}>
-            {words.text}
-          </T>
-        )}
-        {words.lines.map((l, i) => (
-          <T key={i} size={12} c="mute" style={{ textAlign: 'center' }}>
-            {hide ? l.replace(/^[^:]*:/, 'A team:') : l}
-          </T>
-        ))}
-        <T size={11} c="mute" style={{ opacity: 0.7 }}>
-          {chatTime(m.time)}
-        </T>
-      </View>
-    )
   const author = chatPerson(m.author, hide)
   const ink = m.mine ? t.accInk : t.ink
   const photoW = a?.kind === 'photo' ? Math.min(240, a.width ?? 240) : 0
@@ -347,7 +336,7 @@ function Message(props: { m: ChatMessage; head: boolean; seen: string | null; hi
             {` · ${chatTime(m.time)}`}
           </T>
         )}
-        {(!!words.text || a?.kind === 'reply') && (
+        {(!!words || a?.kind === 'reply') && (
           <Bubble mine={m.mine}>
             {a?.kind === 'reply' && (
               <View style={{ borderLeftWidth: 2, borderLeftColor: ink, paddingLeft: 8, marginBottom: 4, opacity: 0.8 }}>
@@ -359,7 +348,7 @@ function Message(props: { m: ChatMessage; head: boolean; seen: string | null; hi
                 </T>
               </View>
             )}
-            <Words text={words.text} color={ink} />
+            <Words text={words} color={ink} />
             {m.edited && (
               <T size={11} color={ink} style={{ opacity: 0.6 }}>
                 edited
@@ -377,16 +366,7 @@ function Message(props: { m: ChatMessage; head: boolean; seen: string | null; hi
             />
           </Pressable>
         )}
-        {a?.kind === 'trade' && <TradeCard a={a} />}
-        {words.lines.length > 0 && (
-          <Bubble mine={m.mine}>
-            {words.lines.map((l, i) => (
-              <T key={i} size={14} color={ink}>
-                {l}
-              </T>
-            ))}
-          </Bubble>
-        )}
+        {a?.kind === 'trade' && <TradeCard a={a} seen={seen} />}
         {a?.kind === 'other' && (
           <Bubble mine={false}>
             <T size={14} c="mute">
@@ -422,7 +402,7 @@ function Message(props: { m: ChatMessage; head: boolean; seen: string | null; hi
             {chatTime(m.time)}
           </T>
         )}
-        {!!seen && (
+        {!!seen && a?.kind !== 'trade' && (
           <T size={11} c="mute">
             {seen}
           </T>
@@ -432,10 +412,68 @@ function Message(props: { m: ChatMessage; head: boolean; seen: string | null; hi
   )
 }
 
-/** A trade offer's card: one side under the other, with Monte's values and read when its league is the open one. */
-function TradeCard({ a }: { a: Extract<ChatAttachment, { kind: 'trade' }> }) {
+/** A player in a card: his face, name and team, Monte's figure for him when it has one, and a +/− when he's being added or dropped. */
+function AssetRow({ p, value, sign }: { p: TradeAssetMove; value?: string | null; sign?: '+' | '−' }) {
   const t = useTheme()
-  const { context, leagues, selectLeague, openPlayer, hide } = useApp()
+  const { openPlayer } = useApp()
+  return (
+    <Pressable
+      onPress={() => openPlayer(p.id, p.name)}
+      accessibilityLabel={`${sign === '+' ? 'Added ' : sign === '−' ? 'Dropped ' : ''}${p.name}`}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 40, paddingVertical: 4, paddingHorizontal: 8, borderRadius: 10, backgroundColor: t.card }}
+    >
+      {!!sign && (
+        <T v="bold" size={14} color={sign === '+' ? t.pos : t.mute} style={{ width: 12 }}>
+          {sign}
+        </T>
+      )}
+      <Headshot id={p.id} name={p.name} size={28} />
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <T v="semi" size={14} lines={1}>
+          {p.name}
+        </T>
+        <T size={12} c="mute">
+          {[p.pos, p.team].filter(Boolean).join(' · ')}
+        </T>
+      </View>
+      {!!value && (
+        <T v="bold" size={13} num>
+          {value}
+        </T>
+      )}
+    </Pressable>
+  )
+}
+
+/** A card: what it is on the top left; a read, a seen mark and the time on the right. */
+function CardBox({ label, tone, right, time, wide, children }: { label: string; tone?: string; right?: ReactNode; time?: string; wide?: boolean; children: ReactNode }) {
+  const t = useTheme()
+  return (
+    <View style={{ width: wide ? '100%' : 300, maxWidth: '100%', gap: 8, padding: 12, borderRadius: 16, backgroundColor: t.surf, borderWidth: 1, borderColor: t.surf2 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <T v="label" lines={1} color={tone} style={{ flex: 1 }}>
+          {label}
+        </T>
+        {right}
+        {!!time && (
+          <T size={12} c="mute">
+            {time}
+          </T>
+        )}
+      </View>
+      {children}
+    </View>
+  )
+}
+
+/**
+ * A trade's card: one side under the other, with Monte's values and read when its league is the
+ * open one. In a DM it's an offer, and yours says whether it's been seen; in a league chat (`time`
+ * given) it's a trade pending or done.
+ */
+function TradeCard({ a, seen, time }: { a: ChatTrade; seen?: string | null; time?: string }) {
+  const t = useTheme()
+  const { context, leagues, selectLeague, hide } = useApp()
   const x = useTrade()
   const here = context?.league.league_id === a.leagueId
   const me = here ? context?.myRosterId ?? a.myRosterId : a.myRosterId
@@ -446,51 +484,44 @@ function TradeCard({ a }: { a: Extract<ChatAttachment, { kind: 'trade' }> }) {
     return (known && (x.byId.size ? x.teamName(rid) : known.display_name)) || (hide ? teamLabel(rid) : a.names[rid] ?? teamLabel(rid))
   }
   const sides = [...a.tx.sides].sort((p, q) => Number(q.rosterId === me) - Number(p.rosterId === me))
-  // The read is for an offer made to you; your own offers just show their values.
-  const read = here && me != null && a.tx.creator !== me && x.byId.size ? x.readOffer(a.tx) : null
-  const row = { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 40, paddingVertical: 4, paddingHorizontal: 8, borderRadius: 10, backgroundColor: t.card } as const
+  const posted = time != null
+  const done = a.tx.status === 'complete'
+  // The read is for an offer made to you; your own offers and finished trades just show their values.
+  const read = here && !done && me != null && a.tx.creator !== me && a.tx.sides.some(s => s.rosterId === me) && x.byId.size ? x.readOffer(a.tx) : null
+  const verb = done ? 'got' : 'gets'
   return (
-    <View style={{ width: 300, maxWidth: '100%', gap: 10, padding: 12, borderRadius: 16, backgroundColor: t.surf, borderWidth: 1, borderColor: t.surf2 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <T v="label" lines={1} style={{ flex: 1 }}>
-          Trade offer{league ? ` · ${league.name}` : ''}
-        </T>
-        {!!read?.label && (
-          <T v="bold" size={13} color={toneColor(t, read.tone)}>
-            {read.label}
-          </T>
-        )}
-      </View>
+    <CardBox
+      wide={posted}
+      label={posted ? (done ? 'Trade completed' : 'Trade pending') : `Trade offer${league ? ` · ${league.name}` : ''}`}
+      time={time}
+      right={
+        <>
+          {!!read?.label && (
+            <T v="bold" size={13} color={toneColor(t, read.tone)}>
+              {read.label}
+            </T>
+          )}
+          {!!seen && (
+            <T v="bold" size={13} color={seen.startsWith('Not') ? t.ink2 : t.pos}>
+              {seen}
+            </T>
+          )}
+        </>
+      }
+    >
       {sides.map(s => (
         <View key={s.rosterId} style={{ gap: 6 }}>
           <T v="bold" size={13} lines={1}>
-            {s.rosterId === me ? 'You get' : `${name(s.rosterId)} gets`}
+            {s.rosterId === me ? (done ? 'You got' : 'You get') : `${name(s.rosterId)} ${verb}`}
           </T>
           {s.players.map(p => {
             const asset = here ? x.byId.get(p.id) : undefined
-            return (
-              <Pressable key={p.id} onPress={() => openPlayer(p.id, p.name)} style={row}>
-                <Headshot id={p.id} name={p.name} size={28} />
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <T v="semi" size={14} lines={1}>
-                    {p.name}
-                  </T>
-                  <T size={12} c="mute">
-                    {[p.pos, p.team].filter(Boolean).join(' · ')}
-                  </T>
-                </View>
-                {asset && (
-                  <T v="bold" size={13} num>
-                    {x.num(asset)}
-                  </T>
-                )}
-              </Pressable>
-            )
+            return <AssetRow key={p.id} p={p} value={asset ? x.num(asset) : null} />
           })}
           {s.picks.map((p, i) => {
             const asset = here ? x.byId.get(pickAssetId(p)) : undefined
             return (
-              <View key={i} style={row}>
+              <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 40, paddingVertical: 4, paddingHorizontal: 8, borderRadius: 10, backgroundColor: t.card }}>
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <T v="semi" size={14}>
                     {p.season} {ORD[p.round] ?? `R${p.round}`}
@@ -520,6 +551,87 @@ function TradeCard({ a }: { a: Extract<ChatAttachment, { kind: 'trade' }> }) {
           From a league that isn’t shown in Monte.
         </T>
       )}
+    </CardBox>
+  )
+}
+
+/** The name a league post's team goes by: the open league's own (hidden with Hide names), else as Sleeper wrote it. */
+function useTeamName(leagueId: string | null) {
+  const { context, hide } = useApp()
+  const here = !!leagueId && context?.league.league_id === leagueId
+  return (rosterId: number | null, written: string) => {
+    const known = here && rosterId != null ? context?.rosters.find(r => r.roster_id === rosterId) : undefined
+    return known?.display_name || (hide ? (rosterId != null ? teamLabel(rosterId) : 'A team') : written || 'A team')
+  }
+}
+
+/** One team's waiver claim, free-agent move or drop. */
+function MoveCard({ e, time, leagueId }: { e: ChatMove; time: string; leagueId: string | null }) {
+  const t = useTheme()
+  const { context } = useApp()
+  const x = useTrade()
+  const teamName = useTeamName(leagueId)
+  const here = !!leagueId && context?.league.league_id === leagueId
+  const value = (id: string) => {
+    const asset = here ? x.byId.get(id) : undefined
+    return asset ? x.num(asset) : null
+  }
+  return (
+    <CardBox wide label={moveLabel(e)} tone={e.failed ? t.neg : undefined} time={time}>
+      <T v="bold" size={13} lines={1}>
+        {teamName(e.rosterId, e.team)}
+        {e.failed ? ' didn’t get' : ''}
+      </T>
+      {e.adds.map(p => (
+        <AssetRow key={`a${p.id}`} p={p} sign="+" value={value(p.id)} />
+      ))}
+      {e.drops.map(p => (
+        <AssetRow key={`d${p.id}`} p={p} sign="−" value={value(p.id)} />
+      ))}
+    </CardBox>
+  )
+}
+
+/**
+ * One of Sleeper's own posts in a league chat, as cards: each trade and each team's move on its own,
+ * under the post's line when it sums up several. Posts with nothing to draw are a card of their text.
+ */
+function SystemPost({ m, hide, leagueId }: { m: ChatMessage; hide: boolean; leagueId: string | null }) {
+  const a = m.attachment
+  const words = messageWords(m)
+  const time = chatTime(m.time)
+  const teamName = useTeamName(leagueId)
+  const box = { gap: 8, marginTop: 10, marginBottom: 4 } as const
+  if (a?.kind === 'events')
+    return (
+      <View style={box}>
+        {!!words && (
+          <T v="smallSemi" c="ink2" style={{ paddingHorizontal: 4 }}>
+            {words}
+          </T>
+        )}
+        {a.events.map(e => (e.kind === 'trade' ? <TradeCard key={`t${e.tx.id}`} a={e} time={time} /> : <MoveCard key={e.id} e={e} time={time} leagueId={leagueId} />))}
+      </View>
+    )
+  if (a?.kind === 'block')
+    return (
+      <View style={box}>
+        <CardBox wide label="On the trade block" time={time}>
+          <T v="bold" size={13} lines={1}>
+            {teamName(a.rosterId, a.owner)}
+          </T>
+          <AssetRow p={a.player} />
+        </CardBox>
+      </View>
+    )
+  // Names sit in the text itself, so Hide names shows only what kind of post it is.
+  const text = hide ? (a?.kind === 'other' ? a.label : 'League update') : words
+  if (!text) return null
+  return (
+    <View style={box}>
+      <CardBox wide label={a?.kind === 'other' && !hide ? a.label : 'Sleeper'} time={time}>
+        <T size={14}>{text}</T>
+      </CardBox>
     </View>
   )
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { chatNewsMessage, cleanText, diffChat, fetchThread, mergeLatest, markRead, sendMessage, setReaction, unreadInSleeper, withReaction, leagueThread, mergeMessages, messageWords, moveLines, parseDm, parseMessage, seenUpTo, sortThreads, tradeFromCard, unreadCount, type ChatMessage } from '../src/chat.ts'
+import { chatNewsMessage, cleanText, diffChat, fetchThread, mergeLatest, markRead, sendMessage, setReaction, unreadInSleeper, withReaction, leagueThread, mergeMessages, messageWords, eventsFrom, moveLabel, seenBy, seenState, fetchDms, parseDm, parseMessage, seenUpTo, sortThreads, tradeFromCard, unreadCount, type ChatMessage } from '../src/chat.ts'
 
 const ME = '100'
 
@@ -125,24 +125,67 @@ test('messages: attachments by kind, system posts, reactions', () => {
   assert.equal(parseMessage({ message_id: '5', attachment: { type: 'photo', data: { url: 'javascript:alert(1)' } } }, ME).attachment?.kind, 'other')
 })
 
-test('transaction posts read as one line a team', () => {
-  const lines = moveLines([
-    { type: 'waiver', transactions_by_roster: { 8: { adds: [{ first_name: 'Mason', last_name: 'Rudolph' }], drops: [{ first_name: 'Joe', last_name: 'Milton' }], settings: { waiver_bid: 7 }, user: { display_name: 'sully' } } } },
-    { type: 'free_agent', transactions_by_roster: { 3: { adds: [], drops: [{ first_name: 'A', last_name: 'B' }], user: { display_name: 'al' } } } },
-  ])
-  assert.deepEqual(lines, ['sully: + Mason Rudolph ($7) · − Joe Milton', 'al: − A B'])
+const waivers = [
+  { type: 'waiver', transaction_id: 't1', transactions_by_roster: { 8: { adds: [{ player_id: '4972', first_name: 'Mason', last_name: 'Rudolph', position: 'QB', team: 'PIT' }], drops: [{ player_id: '11557', first_name: 'Joe', last_name: 'Milton', position: 'QB', team: 'PHI' }], settings: { waiver_bid: 7 }, status: 'complete', user: { display_name: 'sully' } } } },
+  { type: 'waiver', transaction_id: 't2', transactions_by_roster: { 3: { adds: [{ player_id: '99', first_name: 'A', last_name: 'B', position: 'WR', team: 'NYJ' }], drops: [], settings: { waiver_bid: 0 }, status: 'failed', user: { display_name: 'al' } } } },
+  { type: 'free_agent', transaction_id: 't3', transactions_by_roster: { 3: { adds: [], drops: [{ player_id: '12', first_name: 'C', last_name: 'D', position: 'RB', team: 'DAL' }], status: 'complete', user: { display_name: 'al' } } } },
+]
+const leagueTrade = {
+  type: 'trade',
+  transaction_id: 't9',
+  transactions_by_roster: {
+    1: { adds: [{ player_id: '7', first_name: 'Drake', last_name: 'Maye', position: 'QB', team: 'NE' }], added_picks: [], status: 'complete', user: { user_id: ME, display_name: 'me' } },
+    7: { adds: [], added_picks: [{ season: '2027', round: 2, roster_id: 1 }], status: 'complete', user: { user_id: '200', display_name: 'sam' } },
+  },
+}
+
+test('a transactions post becomes separate events: each team\u2019s move, and each trade as a trade', () => {
+  const ev = eventsFrom([...waivers, leagueTrade], '77', 5, ME)
+  assert.deepEqual(ev.map(e => e.kind), ['move', 'move', 'move', 'trade'])
+  const [claim, failed, drop, trade] = ev as any[]
+  assert.deepEqual(
+    { id: claim.id, type: claim.type, rosterId: claim.rosterId, team: claim.team, bid: claim.bid, failed: claim.failed },
+    { id: 't1:8', type: 'waiver', rosterId: 8, team: 'sully', bid: 7, failed: false },
+  )
+  assert.deepEqual(claim.adds, [{ id: '4972', name: 'Mason Rudolph', pos: 'QB', team: 'PIT' }])
+  assert.deepEqual(claim.drops, [{ id: '11557', name: 'Joe Milton', pos: 'QB', team: 'PHI' }])
+  assert.equal(moveLabel(claim), 'Waiver claim · $7')
+  assert.equal(failed.failed, true)
+  assert.equal(failed.bid, null)
+  assert.equal(moveLabel(failed), 'Claim failed')
+  assert.equal(moveLabel(drop), 'Dropped')
+  assert.equal(moveLabel({ ...drop, adds: claim.adds }), 'Free agent')
+  // the trade: this league, done, your side known, nobody as its sender
+  assert.equal(trade.leagueId, '77')
+  assert.equal(trade.tx.status, 'complete')
+  assert.equal(trade.tx.creator, null)
+  assert.equal(trade.myRosterId, 1)
+  assert.deepEqual(trade.tx.sides.find((x: any) => x.rosterId === 7).picks, [{ season: '2027', round: 2, orig: 1 }])
+  // a pending one is still an offer on the table
+  const pending = eventsFrom([{ ...leagueTrade, transactions_by_roster: { 1: { ...leagueTrade.transactions_by_roster[1], status: 'pending' }, 7: leagueTrade.transactions_by_roster[7] } }], '77', 5)
+  assert.equal((pending[0] as any).tx.status, 'proposed')
+  assert.deepEqual(eventsFrom(null, '77', 5), [])
 })
 
-test('words are not said twice: a trade card, a system post that names its move', () => {
+test('a league post carries its league from the message, and a trade-block post its player', () => {
+  const post = parseMessage({ message_id: '1', parent_id: '77', author_is_bot: true, text: 'A trade has been completed.', attachment: { type: 'transactions', data: [leagueTrade] } }, ME)
+  assert.equal(post.attachment?.kind, 'events')
+  assert.equal((post.attachment as any).events[0].leagueId, '77')
+  const block = parseMessage({ message_id: '2', author_is_bot: true, text: 'NoSkill put a player on the trade block: J. Jeudy (WR - CLE)', attachment: { type: 'trade_block_player', data: { owner: { display_name: 'NoSkill' }, roster: { roster_id: 5 }, player: { player_id: '6783', first_name: 'Jerry', last_name: 'Jeudy', position: 'WR', team: 'CLE' } } } }, ME)
+  assert.deepEqual(block.attachment, { kind: 'block', owner: 'NoSkill', rosterId: 5, player: { id: '6783', name: 'Jerry Jeudy', pos: 'WR', team: 'CLE' } })
+  assert.equal(messageWords(block), '')
+})
+
+test('words are not said twice: a trade card, a post its cards already tell', () => {
   const trade = parseMessage({ message_id: '1', author_id: '200', text: '&lt;@sam&gt; has proposed a trade in Fam', attachment: { type: 'trade_dm', data: card } }, ME)
-  assert.deepEqual(messageWords(trade), { text: '', lines: [] })
-  const moves = [{ type: 'free_agent', transactions_by_roster: { 3: { adds: [{ first_name: 'Sam', last_name: 'Roush' }], user: { display_name: 'al' } } } }]
-  const named = parseMessage({ message_id: '2', author_is_bot: true, text: 'al made a roster move: Added S. Roush (TE - CHI)', attachment: { type: 'transactions', data: moves } }, ME)
-  assert.deepEqual(messageWords(named).lines, [])
-  const bare = parseMessage({ message_id: '3', author_is_bot: true, text: 'A trade has been completed.', attachment: { type: 'transactions', data: moves } }, ME)
-  assert.deepEqual(messageWords(bare), { text: 'A trade has been completed.', lines: ['al: + Sam Roush'] })
+  assert.equal(messageWords(trade), '')
+  const one = parseMessage({ message_id: '2', author_is_bot: true, text: 'al made a roster move: Dropped C. D (RB - DAL)', attachment: { type: 'transactions', data: [waivers[2]] } }, ME)
+  assert.equal(messageWords(one), '')
+  const several = parseMessage({ message_id: '3', author_is_bot: true, text: '2 new waiver claims have been processed.', attachment: { type: 'transactions', data: waivers } }, ME)
+  assert.equal(messageWords(several), '2 new waiver claims have been processed.')
   const report = parseMessage({ message_id: '4', author_is_bot: true, text: 'The weekly report is ready to view!', attachment: { type: 'league_report', data: {} } }, ME)
-  assert.deepEqual(messageWords(report), { text: 'The weekly report is ready to view!', lines: [] })
+  assert.equal(messageWords(report), 'The weekly report is ready to view!')
+  assert.equal(messageWords(parseMessage({ message_id: '5', author_id: '200', text: 'hey' }, ME)), 'hey')
 })
 
 const msg = (id: string, mine = false): ChatMessage => ({ id, authorId: mine ? ME : '200', author: '', avatar: null, system: false, mine, time: Number(id), edited: false, text: id, reactions: [], attachment: null })
@@ -299,4 +342,50 @@ test('the notification quotes the message, names the sender in a league chat, an
   // a system post came after the news: no quote, just the count
   const sys = leagueThread({ league_id: '77', name: 'Fam' }, [{ message_id: '50', author_id: '1', author_is_bot: true, text: 'A trade has been completed.', created: 5 }, ...ms], [{ user_id: ME, last_read_id: '25' }], ME)
   assert.deepEqual(chatNewsMessage({ thread: sys, count: 2 }, false), { leagueId: '77', chatKey: 'league:77', title: 'Fam', body: '2 new messages' })
+})
+
+test('seen: everyone else has read up to the message; unknown without their markers', () => {
+  assert.equal(seenBy('30', [{ userId: ME, lastReadId: '10' }, { userId: '200', lastReadId: '30' }], ME), true)
+  assert.equal(seenBy('30', [{ userId: '200', lastReadId: '29' }], ME), false)
+  assert.equal(seenBy('30', [{ userId: '200', lastReadId: '40' }, { userId: '300', lastReadId: '20' }], ME), false)
+  // they have never opened the chat: only your marker exists
+  assert.equal(seenBy('30', [{ userId: ME, lastReadId: '40' }], ME), false)
+  assert.equal(seenBy('30', [], ME), null)
+})
+
+test('which of your messages say seen or not: every trade offer, your newest, and the newest seen', () => {
+  const offer = (id: string): ChatMessage => ({ ...msg(id, true), attachment: tradeFromCard(card, ME, 1, ME) })
+  const ms = [offer('10'), msg('20', true), msg('25'), offer('30'), msg('40', true), msg('50', true)]
+  const reads = [{ userId: '200', lastReadId: '40' }]
+  assert.deepEqual(ms.map(m => seenState(m, ms, reads, ME)), ['seen', null, null, 'seen', 'seen', 'unseen'])
+  const behind = [{ userId: '200', lastReadId: '20' }]
+  assert.deepEqual(ms.map(m => seenState(m, ms, behind, ME)), ['seen', 'seen', null, 'unseen', null, 'unseen'])
+  assert.deepEqual(ms.map(m => seenState(m, ms, [], ME)), [null, null, null, null, null, null])
+})
+
+test('the inbox says whether your last DM message was seen, and drops a last message that no longer exists', async () => {
+  const mine = dm({ dm_id: '1', last_author_id: ME, last_message_id: '50' })
+  const theirs = dm({ dm_id: '2' })
+  const calls: string[] = []
+  const answer = (more: unknown, fail = false) =>
+    (async (_url: string, init: any) => {
+      const q = JSON.parse(init.body).query as string
+      calls.push(q)
+      if (q.includes('my_dms')) return new Response(JSON.stringify({ data: { my_dms: [mine, theirs] } }), { status: 200 })
+      return new Response(JSON.stringify(fail ? { errors: [{ message: 'nope' }] } : { data: more }), { status: 200 })
+    }) as unknown as typeof fetch
+  const there = { e0: { message_id: '50' }, e1: { message_id: '5000' } }
+  const seen = await fetchDms(ME, 'tok', answer({ ...there, r0: [{ user_id: '200', last_read_id: '50' }, { user_id: ME, last_read_id: '50' }] }))
+  assert.deepEqual(seen.map(t => [t.id, t.seen]), [['1', true], ['2', null]])
+  // every chat's last message is checked; only the chat where you wrote last is asked for receipts
+  assert.equal((calls[1].match(/message\(/g) ?? []).length, 2)
+  assert.equal((calls[1].match(/read_receipts/g) ?? []).length, 1)
+  assert.match(calls[1], /read_receipts\(parent_type: "dm", parent_id: "1"\)/)
+  assert.equal((await fetchDms(ME, 'tok', answer({ ...there, r0: [{ user_id: '200', last_read_id: '49' }] })))[0].seen, false)
+  // the extra read failing leaves the rows as they were
+  const failed = await fetchDms(ME, 'tok', answer(null, true))
+  assert.deepEqual(failed.map(t => [t.seen, t.last?.text, t.fresh.length]), [[null, 'you up?', 0], [null, 'you up?', 1]])
+  // a deleted last message: said so, never "not seen", and nothing new to read
+  const gone = await fetchDms(ME, 'tok', answer({ e0: null, e1: null, r0: [{ user_id: '200', last_read_id: '49' }] }))
+  assert.deepEqual(gone.map(t => [t.seen, t.last?.text, t.fresh.length]), [[null, 'you up? (removed)', 0], [null, 'you up? (removed)', 0]])
 })

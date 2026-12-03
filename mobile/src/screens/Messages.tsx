@@ -114,6 +114,11 @@ function ThreadRow({ t: th, unread, hide, onPress }: { t: ChatThread; unread: nu
           <T size={13} c={unread ? 'ink' : 'mute'} lines={1} style={{ flex: 1 }}>
             {th.last ? `${who}${th.last.text}` : 'No messages yet'}
           </T>
+          {th.seen != null && !unread && (
+            <T v={th.seen ? 'small' : 'smallSemi'} size={12} c={th.seen ? 'mute' : 'ink2'}>
+              {th.seen ? 'Seen' : 'Not seen'}
+            </T>
+          )}
           {unread > 0 &&
             (th.type === 'league' ? (
               <View style={{ minWidth: 20, height: 20, paddingHorizontal: 6, borderRadius: 10, backgroundColor: t.acc, alignItems: 'center', justifyContent: 'center' }}>

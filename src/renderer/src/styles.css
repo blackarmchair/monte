@@ -746,17 +746,23 @@ button.gcard:hover:not(:disabled),
   border-radius: 10px;
   background: var(--surf2);
 }
-.chat-sys {
+/* One of Sleeper's own league posts: its cards in a column down the middle. */
+.chat-post {
   align-self: center;
+  width: min(560px, 100%);
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 1px;
-  max-width: 80%;
-  padding: 6px 0;
-  font-size: 12.5px;
-  color: var(--mute);
-  text-align: center;
+  gap: 8px;
+  margin: 10px 0 4px;
+}
+.chat-post-head {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink2);
+  padding: 0 4px;
+}
+.chat-post .chat-trade {
+  width: 100%;
 }
 .chat-trade {
   display: flex;
