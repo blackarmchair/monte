@@ -16,6 +16,7 @@ import { checkToken, proposeTrade, readToken, SleeperAuthError, type TradePropos
 import { setStarters, type LineupWrite } from '@monte/core/sleeperLineup'
 import { answerOffer, type OfferAnswer } from '@monte/core/sleeperOffers'
 import type { ClaimRef, IrMove, WaiverClaim } from '@monte/core/sleeperWaivers'
+import { GUEST_BLOCKED, GUEST_NOTES, guestNote } from '@monte/core/guest'
 import * as storage from './storage'
 
 /** A phone runs the sim on the UI's JS thread, so it defaults to fewer sims than desktop. */
@@ -91,8 +92,15 @@ export type SheetInfo = { name: string; pickedAt: string | null }
 const sheetInfo = (s: Settings): SheetInfo | null =>
   s.ranksFile ? { name: s.ranksName ?? fileName(s.ranksFile), pickedAt: s.ranksPickedAt ?? null } : null
 
+/** A friend's team is open (guest mode): the saved session is the user's, not theirs, so Sleeper
+ *  writes are refused and reads that would use the session go without it. Never saved. */
+let guestOpen = false
+/** The saved Sleeper session, unless a guest is open. */
+const readerToken = async () => (guestOpen ? null : storage.readToken())
+
 /** Run a Sleeper write with the stored token; a refused token disconnects, and `needsConnect` says so. */
 async function withSleeper<T>(run: (token: string) => Promise<T>): Promise<Result<T> & { needsConnect?: boolean }> {
+  if (guestOpen) return { ok: false, error: GUEST_BLOCKED }
   const token = await storage.readToken()
   if (!token) return { ok: false, error: 'Connect Sleeper first.', needsConnect: true }
   try {
@@ -132,6 +140,9 @@ async function pullLinkedSheet(link: string): Promise<SheetInfo | null> {
 export const monte = {
   getSettings: loadSettings,
   setSettings: saveSettings,
+  async setGuest(on: boolean) {
+    guestOpen = on
+  },
   findUser: (username: string) => toResult(() => service.findUser(username)),
   listLeagues: (userId: string) => toResult(() => service.listLeagues(userId)),
   leagueContext: (leagueId: string, userId: string) => toResult(() => service.leagueContext(leagueId, userId)),
@@ -144,14 +155,15 @@ export const monte = {
   draft: (leagueId: string, userId: string, draftId?: string) => toResult(() => service.draft(leagueId, userId, draftId)),
   leagueWeek: (leagueId: string) => toResult(() => service.leagueWeek(leagueId)),
   leagueSchedule: (leagueId: string) => toResult(() => service.leagueSchedule(leagueId)),
-  leagueTrades: (leagueId: string) => toResult(async () => service.leagueTrades(leagueId, await storage.readToken())),
+  leagueTrades: (leagueId: string) => toResult(async () => guestNote(await service.leagueTrades(leagueId, await readerToken()), guestOpen, GUEST_NOTES.offers)),
   draftPicks: (draftId: string) => toResult(() => service.draftPicks(draftId)),
   searchPlayers: (query: string) => toResult(() => service.searchPlayers(query)),
   playerInfo: (id: string) => toResult(() => service.playerInfo(id)),
   playerGames: (id: string, season: string) => toResult(() => service.playerGames(id, season)),
   bundledInjuries: () => toResult(() => service.bundledInjuries()),
   trackRecord: (userId: string) => toResult(() => service.trackRecord(userId)),
-  waiverDesk: (leagueId: string, userId: string) => toResult(async () => service.waiverDesk(leagueId, userId, await storage.readToken())),
+  scout: (userId: string, refresh?: boolean) => toResult(() => service.scout(userId, refresh)),
+  waiverDesk: (leagueId: string, userId: string) => toResult(async () => guestNote(await service.waiverDesk(leagueId, userId, await readerToken()), guestOpen, GUEST_NOTES.claims)),
 
   /** Keep the sheet current from a Google Sheets link; null stops. A link that fails changes nothing. */
   async setSheetLink(link: string | null): Promise<Result<SheetInfo | null>> {

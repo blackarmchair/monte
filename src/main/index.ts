@@ -18,6 +18,7 @@ import { createMonteService, DEFAULT_SETTINGS, toResult } from '@monte/core/serv
 import { checkToken, proposeTrade, readToken, SleeperAuthError, type TradeProposal } from '@monte/core/sleeperTrade'
 import { setStarters, type LineupWrite } from '@monte/core/sleeperLineup'
 import { answerOffer, type OfferAnswer } from '@monte/core/sleeperOffers'
+import { GUEST_BLOCKED, GUEST_NOTES, guestNote } from '@monte/core/guest'
 import type { ClaimRef, IrMove, WaiverClaim } from '@monte/core/sleeperWaivers'
 import { readRanksFile, watchRanksFile } from './ranksFile'
 import { createSettingsStore } from './settingsStore'
@@ -163,8 +164,15 @@ async function disconnectSleeper(): Promise<Settings> {
   return saveSettings({ sleeperLink: undefined })
 }
 
+/** A friend's team is open (guest mode): the saved session is the user's, not theirs, so Sleeper
+ *  writes are refused and reads that would use the session go without it. Never saved. */
+let guestOpen = false
+/** The saved Sleeper session, unless a guest is open. */
+const readerToken = async () => (guestOpen ? null : readSleeperToken())
+
 /** Run a write with the stored token; a refused token disconnects, and `needsConnect` says so. */
 async function withSleeper<T>(run: (token: string) => Promise<T>): Promise<Result<T> & { needsConnect?: boolean }> {
+  if (guestOpen) return { ok: false, error: GUEST_BLOCKED }
   const token = await readSleeperToken()
   if (!token) return { ok: false, error: 'Connect Sleeper first.', needsConnect: true }
   try {
@@ -453,6 +461,7 @@ app.whenReady().then(async () => {
   applyTheme((await loadSettings().catch(() => DEFAULT_SETTINGS)).theme)
   ipcMain.handle('settings:get', () => loadSettings())
   ipcMain.handle('settings:set', (_e, patch: Partial<Settings>) => saveSettings(patch))
+  ipcMain.handle('guest:set', (_e, on: boolean) => void (guestOpen = !!on))
   ipcMain.handle('sleeper:findUser', wrap(monte.findUser))
   ipcMain.handle('sleeper:leagues', wrap(monte.listLeagues))
   ipcMain.handle('league:context', wrap(monte.leagueContext))
@@ -465,7 +474,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('league:draft', wrap(monte.draft))
   ipcMain.handle('league:week', wrap(monte.leagueWeek))
   ipcMain.handle('league:schedule', wrap(monte.leagueSchedule))
-  ipcMain.handle('league:leagueTrades', wrap(async (leagueId: string) => monte.leagueTrades(leagueId, await readSleeperToken())))
+  ipcMain.handle('league:leagueTrades', wrap(async (leagueId: string) => guestNote(await monte.leagueTrades(leagueId, await readerToken()), guestOpen, GUEST_NOTES.offers)))
   ipcMain.handle('draft:picks', wrap(monte.draftPicks))
   ipcMain.handle('players:search', wrap(monte.searchPlayers))
   ipcMain.handle('players:info', wrap(monte.playerInfo))
@@ -474,7 +483,8 @@ app.whenReady().then(async () => {
   ipcMain.handle('ranks:choose', wrap(chooseRanksFile))
   ipcMain.handle('ranks:link', wrap(setSheetLink))
   ipcMain.handle('league:trackRecord', wrap(monte.trackRecord))
-  ipcMain.handle('league:waivers', wrap(async (leagueId: string, userId: string) => monte.waiverDesk(leagueId, userId, await readSleeperToken())))
+  ipcMain.handle('scout:dossier', wrap(monte.scout))
+  ipcMain.handle('league:waivers', wrap(async (leagueId: string, userId: string) => guestNote(await monte.waiverDesk(leagueId, userId, await readerToken()), guestOpen, GUEST_NOTES.claims)))
   ipcMain.handle('ranks:info', wrap(async () => loadRanksFile((await loadSettings()).ranksFile)))
   ipcMain.handle('sleeper:connect', wrap(connectSleeper))
   ipcMain.handle('sleeper:signIn', wrap(signInSleeper))

@@ -7,12 +7,13 @@ import { useMemo, useState } from 'react'
 import { lineupSections, ROSTER_SORT, ROSTER_VIEWS, type LineupRow, type RosterView } from '@shared/rosterSort'
 import { ovFigure, type OvPlayer } from '@shared/types'
 import { TeamSchedule } from './Schedule'
+import Scouting from './Scouting'
 import { useApp } from './store'
 import { Btn, ErrorBox, GradCard, Headshot, HeatChip, HeatTiles, Loading, nflColor, num, ORD, Pills, Seg, Stack2, Tag, TeamAvatar, grad, teamColor, useHeat } from './ui'
 import { breakdownOptions, fmtPct, fmtTimes, radarPoint, shareRadar, type Breakdown } from '@shared/shareRadar'
 import { headline, POS, record, statusTag, thinnest, useOverview, verdict, type Pos, type TeamRow } from './overviewLogic'
 
-type RosterTab = Pos | 'All' | 'Picks' | 'Schedule'
+type RosterTab = Pos | 'All' | 'Picks' | 'Schedule' | 'Scouting'
 
 export default function Team({ rid }: { rid: number }) {
   const { res, data, rows, n, load } = useOverview()
@@ -33,14 +34,14 @@ export default function Team({ rid }: { rid: number }) {
 }
 
 function TeamBody({ row, rows, n }: { row: TeamRow; rows: TeamRow[]; n: number }) {
-  const { context, findTargets, tradeWith, hide, openPlayer, settings, isWatched, toggleWatch } = useApp()
+  const { context, findTargets, tradeWith, hide, openPlayer, settings, isWatched, toggleWatch, guest } = useApp()
   const { rank } = useHeat()
   const team = row.team
   const mine = team.roster_id === context?.myRosterId
   const need = thinnest(row)
   const [tab, setTab] = useState<RosterTab>('All')
   const [view, setView] = useState<RosterView>('lineup')
-  const notRoster = tab === 'Picks' || tab === 'Schedule'
+  const notRoster = tab === 'Picks' || tab === 'Schedule' || tab === 'Scouting'
   const lineup = !notRoster && view === 'lineup'
   const sections = lineup ? lineupSections(team, tab === 'All' ? undefined : tab) : []
   const players = notRoster || lineup ? [] : team.players.filter(x => tab === 'All' || x.pos === tab).sort(ROSTER_SORT[view as Exclude<RosterView, 'lineup'>])
@@ -71,7 +72,7 @@ function TeamBody({ row, rows, n }: { row: TeamRow; rows: TeamRow[]; n: number }
           <ValueRadar row={row} rows={rows} n={n} />
           <div className="row" style={{ marginTop: 'auto', gap: 10, flexWrap: 'wrap' }}>
             <Btn kind="primary" size="lg" label={mine ? `Find ${need} targets` : 'Start a trade'} onClick={() => (mine ? findTargets(need) : tradeWith(team.roster_id))} />
-            {!mine && (
+            {!mine && !guest && (
               <Btn
                 size="lg"
                 label={isWatched(team.roster_id) ? 'Stop online alerts' : 'Alert me when online'}
@@ -131,6 +132,7 @@ function TeamBody({ row, rows, n }: { row: TeamRow; rows: TeamRow[]; n: number }
               ...POS.map(p => ({ value: p as RosterTab, label: `${p} #${row.pos[p].rank}` })),
               { value: 'Picks' as const, label: `Picks #${row.ranks.picks}` },
               { value: 'Schedule' as const, label: 'Schedule' },
+              { value: 'Scouting' as const, label: 'Scouting' },
             ]}
           />
           {!notRoster && (
@@ -178,7 +180,8 @@ function TeamBody({ row, rows, n }: { row: TeamRow; rows: TeamRow[]; n: number }
             ))}
         </div>
         {tab === 'Schedule' && <TeamSchedule rid={team.roster_id} />}
-        {tab !== 'Schedule' && (
+        {tab === 'Scouting' && <Scouting rid={team.roster_id} />}
+        {tab !== 'Schedule' && tab !== 'Scouting' && (
           <div className="small mute">
             {room
               ? `${tab} room: ${num(room.value)} total value, avg age ${room.age?.toFixed(1) ?? '—'}.`

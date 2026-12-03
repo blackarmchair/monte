@@ -19,7 +19,7 @@ export const goBack = () => (router.canGoBack() ? router.back() : router.navigat
 export default function AppHeader({ title }: { title?: string }) {
   const t = useTheme()
   const insets = useSafeAreaInsets()
-  const { leagues, selected } = useApp()
+  const { leagues, selected, guest, exitGuest, hide } = useApp()
   const { openSheet } = useOverlay()
   const bar = { paddingTop: insets.top, backgroundColor: t.bg }
 
@@ -61,6 +61,21 @@ export default function AppHeader({ title }: { title?: string }) {
           <Icon name="gear" color={t.ink2} stroke={1.7} />
         </Pressable>
       </View>
+      {guest && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 16, marginBottom: 6, paddingVertical: 6, paddingLeft: 12, paddingRight: 4, borderRadius: 12, backgroundColor: t.accTint }}>
+          <T size={13} style={{ flex: 1 }} lines={2}>
+            <T v="bold" size={13}>
+              Guest:{' '}
+            </T>
+            {hide ? 'a friend' : guest.name}. Read only, nothing sent to Sleeper.
+          </T>
+          <Pressable onPress={exitGuest} hitSlop={6} style={{ paddingHorizontal: 10, minHeight: 32, justifyContent: 'center' }} accessibilityLabel="Back to my leagues">
+            <T v="bold" size={13} c="acc">
+              Exit
+            </T>
+          </Pressable>
+        </View>
+      )}
     </View>
   )
 }

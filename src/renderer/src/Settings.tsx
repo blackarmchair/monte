@@ -16,7 +16,7 @@ const line: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 
 const block: React.CSSProperties = { padding: 18, borderRadius: 18, background: 'var(--surf)', display: 'flex', flexDirection: 'column', gap: 8 }
 
 export default function Settings() {
-  const { settings, setSettings, settingsSaved, sheet, sheetError, chooseSheet, setSheetLink, resync, hide, switchUser, context, openPlayer } = useApp()
+  const { settings, setSettings, settingsSaved, sheet, sheetError, chooseSheet, setSheetLink, resync, hide, switchUser, context, openPlayer, guest, exitGuest } = useApp()
   const [link, setLink] = useState(settings.sheetLink ?? '')
   const [linkBusy, setLinkBusy] = useState(false)
   const [linkError, setLinkError] = useState<string | null>(null)
@@ -244,10 +244,10 @@ export default function Settings() {
 
       <div style={{ ...line, padding: '14px 18px' }}>
         <span className="stack" style={{ flex: 1 }}>
-          <span className="small mute">Sleeper account</span>
-          <span style={{ fontWeight: 700 }}>{hide ? 'You' : settings.displayName}</span>
+          <span className="small mute">{guest ? 'Guest mode' : 'Sleeper account'}</span>
+          <span style={{ fontWeight: 700 }}>{guest ? `Looking at ${hide ? 'a friend' : guest.name}’s leagues` : hide ? 'You' : settings.displayName}</span>
         </span>
-        <Btn size="sm" label="Switch user" onClick={switchUser} />
+        {guest ? <Btn size="sm" label="Back to my leagues" onClick={exitGuest} /> : <Btn size="sm" label="Switch user" onClick={switchUser} />}
       </div>
       <UpdateRow />
     </div>

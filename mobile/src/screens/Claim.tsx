@@ -18,7 +18,7 @@ const SHORT_LIST = 5
 
 export default function Claim({ id, name }: { id: string; name: string }) {
   const t = useTheme()
-  const { context, settings, setSettings } = useApp()
+  const { context, settings, setSettings, guest } = useApp()
   const x = useTrade()
   const { showToast } = useOverlay()
   const [desk, setDesk] = useState<WaiverDesk | null>(null)
@@ -53,6 +53,7 @@ export default function Claim({ id, name }: { id: string; name: string }) {
     if (full && !drop && choices[0]) setDrop(choices[0].id)
   }, [full, drop, choices])
 
+  if (guest) return null
   if (!settings?.sleeperLink) return <Btn full size="lg" kind="primary" label="Connect Sleeper to add him" onPress={() => router.navigate('/settings')} />
   if (!desk || rosterId == null || !leagueId) return <Btn full size="lg" kind="primary" label="Add in Sleeper ↗" onPress={openSleeper} />
 

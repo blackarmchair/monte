@@ -1,0 +1,253 @@
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import { crawlManager, createLimiter, slimTx, type LeagueBlob, type ScoutHost, type SlimTx } from '../src/scout/crawl.ts'
+import { ageAt, buildEvents, type ScoutMeta } from '../src/scout/events.ts'
+import { buildDossier, busyHours, leagueLine, sampleOf, shapeRead, tableRead, theirFades, theirGuys, theirTypes } from '../src/scout/dossier.ts'
+
+const ME = 'u1'
+const HOUR = 3.6e6
+const meta: ScoutMeta = {
+  a: { full_name: 'Alpha Wideout', position: 'WR', team: 'GB', age: 23, birth_date: '2003-06-01', years_exp: 1 },
+  b: { full_name: 'Bravo Back', position: 'RB', team: 'DET', age: 27, birth_date: '1999-06-01', years_exp: 5 },
+  c: { full_name: 'Charlie Passer', position: 'QB', team: 'GB', age: 25, years_exp: 3 },
+  d: { full_name: 'Delta End', position: 'TE', team: 'KC', age: 30, years_exp: 8 },
+  k: { full_name: 'Kilo Kicker', position: 'K', team: 'GB', age: 31 },
+}
+
+let nextId = 0
+const trade = (o: Partial<SlimTx> & { adds?: Record<string, number>; drops?: Record<string, number> }): SlimTx => ({
+  id: `t${++nextId}`,
+  type: 'trade',
+  status: 'complete',
+  created: Date.UTC(2026, 9, 1, 20),
+  updated: Date.UTC(2026, 9, 1, 22),
+  creator: ME,
+  rosters: [1, 2],
+  adds: {},
+  drops: {},
+  picks: [],
+  bid: null,
+  counter: false,
+  ...o,
+})
+const blob = (id: string, o: { season?: string; dynasty?: boolean; mine?: string[]; others?: string[][]; tx?: SlimTx[]; wins?: number; losses?: number } = {}): LeagueBlob => ({
+  league: { id, name: `League ${id}`, season: o.season ?? '2026', status: 'in_season', teams: 10, dynasty: o.dynasty ?? true, superflex: true, tePremium: 0.5 },
+  rosters: [
+    { rid: 1, owner: ME, co: [], players: o.mine ?? [], wins: o.wins ?? 0, losses: o.losses ?? 0 },
+    ...(o.others ?? [[]]).map((players, i) => ({ rid: i + 2, owner: `u${i + 2}`, co: [], players, wins: 0, losses: 0 })),
+  ],
+  tx: o.tx ?? [],
+  throughWeek: 13,
+  final: false,
+  fetchedAt: '2026-12-01T00:00:00Z',
+})
+const events = (blobs: LeagueBlob[]) => buildEvents(ME, blobs, meta, '2026')
+
+describe('scout crawl', () => {
+  it('keeps trades that went through and claims won or lost, and drops the rest', () => {
+    assert.equal(slimTx({ type: 'trade', status: 'pending', transaction_id: 1 }), null)
+    assert.equal(slimTx({ type: 'commissioner', status: 'complete', transaction_id: 2 }), null)
+    const lost = slimTx({ type: 'waiver', status: 'failed', transaction_id: 3, settings: { waiver_bid: 26 }, adds: { a: 4 } })
+    assert.equal(lost?.bid, 26)
+    const t = slimTx({ type: 'trade', status: 'complete', transaction_id: 4, creator: 'u9', created: 1, status_updated: 5, settings: { is_counter: 1 }, draft_picks: [{ season: '2027', round: 1, roster_id: 3, owner_id: 1, previous_owner_id: 2 }] })
+    assert.deepEqual(t?.picks, [{ season: '2027', round: 1, orig: 3, to: 1, from: 2 }])
+    assert.equal(t?.counter, true)
+  })
+
+  it('reads a finished season once, re-reads only the latest weeks of this one, and survives a failing league', async () => {
+    const store = new Map<string, unknown>()
+    const calls: string[] = []
+    let now = Date.parse('2026-12-01T00:00:00Z')
+    const host: ScoutHost = {
+      async get(path) {
+        calls.push(path)
+        if (path.startsWith('/user/')) {
+          const season = path.split('/').pop()
+          return (season === '2026' ? [{ league_id: 'L26', season: '2026', status: 'in_season' }, { league_id: 'BAD', season: '2026' }] : season === '2025' ? [{ league_id: 'L25', season: '2025', status: 'complete' }] : []) as any
+        }
+        if (path.startsWith('/league/BAD/rosters')) throw new Error('boom')
+        if (path.endsWith('/rosters')) return [{ roster_id: 1, owner_id: ME, players: ['a'] }] as any
+        return [{ type: 'trade', status: 'complete', transaction_id: path, roster_ids: [1, 2] }] as any
+      },
+      read: async key => (store.get(key) as any) ?? null,
+      write: async (key, value) => void store.set(key, value),
+      now: () => now,
+    }
+    const opts = { season: '2026', week: 3, seasonsBack: 1, limit: createLimiter(1000, 6) }
+    const first = await crawlManager(host, ME, opts)
+    assert.equal(first.blobs.length, 2)
+    assert.equal(first.failed, 1)
+    assert.equal(first.blobs.find(b => b.league.id === 'L25')!.tx.length, 18)
+    assert.equal(first.blobs.find(b => b.league.id === 'L26')!.tx.length, 3)
+    // Within the fresh window nothing but the league lists is asked for again.
+    calls.length = 0
+    await crawlManager(host, ME, opts)
+    assert.deepEqual(calls.filter(c => c.includes('/league/') && !c.includes('BAD')), [])
+    // Later: last season stays put, this season re-reads its rosters and its newest week on.
+    calls.length = 0
+    now += 7 * 3600 * 1000
+    const later = await crawlManager(host, ME, { ...opts, week: 4 })
+    assert.deepEqual(calls.filter(c => c.includes('L25')), [])
+    assert.deepEqual(calls.filter(c => c.includes('L26')).sort(), ['/league/L26/rosters', '/league/L26/transactions/3', '/league/L26/transactions/4'])
+    assert.equal(later.blobs.find(b => b.league.id === 'L26')!.tx.length, 4)
+  })
+})
+
+describe('scout events', () => {
+  it('reads a trade from the manager’s side: what they got and gave, who sent it, how long it sat', () => {
+    const t = trade({ creator: 'u2', adds: { a: 1, b: 2 }, drops: { a: 2, b: 1 }, picks: [{ season: '2028', round: 1, orig: 2, to: 1, from: 2 }] })
+    const [e] = events([blob('L', { tx: [t] })]).trades
+    assert.deepEqual(e.got.map(a => (a.kind === 'player' ? a.name : `${a.season} R${a.round} +${a.yearsOut}`)), ['Alpha Wideout', '2028 R1 +2'])
+    assert.deepEqual(e.gave.map(a => a.kind === 'player' && a.name), ['Bravo Back'])
+    assert.equal(e.proposed, false)
+    assert.equal(e.lagHours, 2)
+    assert.equal(e.actedAt, e.at)
+    assert.deepEqual(e.partners, ['u2'])
+  })
+
+  it('ages a player as of the trade, not today', () => {
+    assert.equal(ageAt(meta.a, Date.UTC(2024, 5, 1)), 21)
+    assert.equal(ageAt(meta.c, Date.UTC(2024, 5, 1)), 25)
+  })
+
+  it('holds only this season’s teams, and other leagues’ trades are left out', () => {
+    const ev = events([blob('now', { mine: ['a'] }), blob('then', { season: '2025', mine: ['b'], tx: [trade({ rosters: [2, 3], adds: { a: 2 }, drops: { a: 3 } })] })])
+    assert.deepEqual(ev.holds.map(h => h.league.id), ['now'])
+    assert.equal(ev.trades.length, 0)
+    assert.equal(ev.leagueSeasons, 2)
+  })
+})
+
+describe('their guys and fades', () => {
+  it('needs three teams, or two and a trade to get him', () => {
+    const ev = events([
+      blob('1', { mine: ['a', 'b', 'k'], tx: [trade({ adds: { b: 1 }, drops: { b: 2 } })] }),
+      blob('2', { mine: ['a', 'b', 'k'] }),
+      blob('3', { mine: ['a', 'c', 'k'] }),
+      blob('4', { mine: ['c'] }),
+    ])
+    const guys = theirGuys(ev, meta)
+    // a: three of four. b: two, one of them traded for. c: two by chance. k: a kicker.
+    assert.deepEqual(guys.map(g => [g.name, g.held, g.of, g.tradedFor]), [['Alpha Wideout', 3, 4, 0], ['Bravo Back', 2, 4, 1]])
+  })
+
+  it('counts a player traded for in two leagues even if he has since gone', () => {
+    const ev = events([blob('1', { tx: [trade({ adds: { d: 1 }, drops: { d: 2 } })] }), blob('2', { tx: [trade({ adds: { d: 1 }, drops: { d: 2 } })] })])
+    assert.deepEqual(theirGuys(ev, meta).map(g => [g.name, g.held, g.tradedFor]), [['Delta End', 0, 2]])
+  })
+
+  it('a fade is sold in two leagues and barely held; redraft trades say nothing about players', () => {
+    const sell = () => trade({ adds: { b: 2 }, drops: { b: 1 } })
+    const ev = events([blob('1', { tx: [sell()] }), blob('2', { tx: [sell()] }), blob('3', { dynasty: false, tx: [trade({ adds: { c: 2 }, drops: { c: 1 } })] }), blob('4', { dynasty: false, tx: [trade({ adds: { c: 2 }, drops: { c: 1 } })] })])
+    assert.deepEqual(theirFades(ev, meta).map(f => [f.name, f.sold]), [['Bravo Back', 2]])
+  })
+})
+
+describe('their types', () => {
+  it('compares their rosters with the teams around them', () => {
+    const others = [['b', 'c', 'd'], ['b', 'c', 'd']]
+    const ev = events([blob('1', { mine: ['a', 'a', 'c'], others }), blob('2', { mine: ['a', 'c'], others })])
+    const notes = theirTypes(ev, meta)
+    assert.ok(notes.some(n => n.title === 'Heavy at WR'))
+    assert.ok(notes.some(n => n.title === 'Loads up on rookies and second-years'))
+    assert.equal(theirTypes(events([blob('1', { mine: ['a'] })]), meta).length, 0)
+  })
+
+  it('spots a favourite NFL team by roster spots', () => {
+    const mine = ['a', 'c', 'k'] // k isn't a skill player: two GB spots a team
+    const ev = events([1, 2, 3].map(i => blob(String(i), { mine, others: [['b', 'd'], ['b', 'd'], ['b', 'a']] })))
+    const note = theirTypes(ev, meta).find(n => n.key === 'team')
+    assert.match(note!.title, /Collects GB/)
+  })
+})
+
+describe('how they trade', () => {
+  it('splits sent from answered, and times only the offers they answered', () => {
+    const sent = trade({ creator: ME })
+    const answered = [2, 4, 9].map(h => trade({ creator: 'u2', created: HOUR, updated: (h + 1) * HOUR }))
+    const unknown = trade({ creator: null })
+    const ev = events([blob('1', { tx: [sent, ...answered, unknown].map(t => ({ ...t, adds: { a: 1 }, drops: { a: 2 } })) })])
+    const t = tableRead(ev.trades)
+    assert.equal(t.sample.n, 4)
+    assert.equal(t.proposedPct, 0.25)
+    assert.equal(t.answerHours, 4)
+  })
+
+  it('reads consolidation, picks and age from dynasty trades only', () => {
+    const two4one = () => trade({ adds: { a: 1, b: 2, c: 2 }, drops: { a: 2, b: 1, c: 1 } })
+    const forPick = () => trade({ adds: { d: 2 }, drops: { d: 1 }, picks: [{ season: '2027', round: 1, orig: 2, to: 1, from: 2 }] })
+    const ev = events([blob('1', { tx: [two4one(), two4one(), two4one(), forPick()] }), blob('2', { dynasty: false, tx: [forPick(), forPick()] })])
+    const s = shapeRead(ev.trades)
+    assert.equal(s.sample.n, 4)
+    assert.equal(s.consolidatePct, 0.75)
+    assert.equal(s.firstsNet, 1)
+    assert.equal(s.ids.pickBuys.length, 1)
+    // got a 23-year-old for a 27- and a 25-year-old, three times
+    assert.ok(s.ageDelta! < -2)
+    assert.equal(s.posNet.WR, 3)
+  })
+
+  it('finds the hours they act in only when there is a pattern', () => {
+    const at = (h: number) => ({ actedAt: Date.UTC(2026, 0, 1, h) }) as any
+    const hourOf = (ms: number) => new Date(ms).getUTCHours()
+    assert.deepEqual(busyHours([21, 22, 23, 22, 9, 14].map(at), hourOf), { from: 21, to: 0, share: 4 / 6 })
+    assert.equal(busyHours([0, 4, 8, 12, 16, 20].map(at), hourOf), null)
+    assert.equal(busyHours([21, 21, 21].map(at), hourOf), null)
+  })
+})
+
+describe('dossier', () => {
+  it('says so when there is little to read', () => {
+    const d = buildDossier({ userId: ME, events: events([blob('1', { mine: ['a'] })]), meta, seasons: ['2026'], failed: 0, asOf: 'now' })
+    assert.equal(d.archetype.label, 'Quiet')
+    assert.match(d.headline, /not much to read/)
+  })
+
+  it('names a consolidator and puts the evidence behind it', () => {
+    const two4one = () => trade({ creator: 'u2', adds: { a: 1, b: 2, c: 2 }, drops: { a: 2, b: 1, c: 1 } })
+    const d = buildDossier({ userId: ME, events: events([blob('1', { wins: 9, losses: 3, tx: Array.from({ length: 6 }, two4one) })]), meta, seasons: ['2026'], failed: 0, asOf: 'now' })
+    assert.equal(d.archetype.label, 'Consolidator')
+    assert.equal(d.shape.ids.consolidated.length, 6)
+    assert.match(d.headline, /Mostly answers offers/)
+    assert.equal(d.posture.contend, 1)
+    assert.ok(d.trades.every(t => d.shape.ids.consolidated.includes(t.id)))
+  })
+
+  it('samples and league lines', () => {
+    assert.equal(sampleOf(2, [3, 6, 12]).label, 'Too few')
+    assert.equal(sampleOf(6, [3, 6, 12]).label, 'Fair')
+    const l = { id: 'x', name: 'Secret', season: '2025', teams: 12, dynasty: false, superflex: false, tePremium: 0 }
+    assert.equal(leagueLine(l, true), '2025 · 12-team · 1QB · redraft')
+    assert.match(leagueLine(l, false), /^Secret/)
+  })
+})
+
+describe('a heavy trader', () => {
+  it('is not read as liking or fading a player they both buy and sell', () => {
+    const buy = () => trade({ adds: { a: 1 }, drops: { a: 2 } })
+    const sell = () => trade({ adds: { a: 2 }, drops: { a: 1 } })
+    const ev = events([blob('1', { tx: [buy(), sell()] }), blob('2', { tx: [buy(), sell()] })])
+    assert.equal(theirGuys(ev, meta).length, 0)
+    assert.equal(theirFades(ev, meta).length, 0)
+  })
+})
+
+describe('scouting view', () => {
+  it('words the tiles, hides what has too little behind it, and speaks to you on your own team', async () => {
+    const { mirror, scoutView } = await import('../src/scout/view.ts')
+    const two4one = () => trade({ creator: 'u2', adds: { a: 1, b: 2, c: 2 }, drops: { a: 2, b: 1, c: 1 } })
+    const d = buildDossier({ userId: ME, events: events([blob('1', { tx: Array.from({ length: 6 }, two4one) })]), meta, seasons: ['2026', '2025'], failed: 1, asOf: 'now' })
+    const v = scoutView(d, { now: Date.UTC(2026, 9, 3) })
+    assert.deepEqual(v.table.map(t => t.k), ['Sends the offer', 'Accepts in', 'Trades', 'Last move'])
+    assert.equal(v.table[0].v, '0%')
+    assert.equal(v.table[1].v, '2 h')
+    assert.equal(v.shape[0].k, 'Consolidates')
+    assert.equal(v.shape[0].ids!.length, 6)
+    assert.match(v.caveats.join(' '), /1 league couldn’t be read/)
+    assert.equal(mirror('other themes, then'), 'other themes, then')
+    assert.equal(mirror('Their rosters, their trades: they took them.'), 'Your rosters, your trades: you took you.')
+    const quiet = scoutView(buildDossier({ userId: ME, events: events([blob('1')]), meta, seasons: ['2026'], failed: 0, asOf: 'now' }))
+    assert.deepEqual(quiet.table.map(t => t.k), ['Trades', 'Last move'])
+    assert.equal(quiet.shape.length, 0)
+  })
+})

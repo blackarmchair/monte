@@ -74,7 +74,7 @@ const shortDate = (ms: number) => new Date(ms).toLocaleDateString([], { month: '
 /** What needs you this week in this league: the top thing first, then the rest, then waivers. */
 export function ThisWeek({ onTrades }: { onTrades: () => void }) {
   const t = useTheme()
-  const { context, sheet, settings, setSettings, openPlayer } = useApp()
+  const { context, sheet, settings, setSettings, openPlayer, guest } = useApp()
   const { showToast } = useOverlay()
   const x = useTrade()
   const update = useAppUpdate()
@@ -99,7 +99,7 @@ export function ThisWeek({ onTrades }: { onTrades: () => void }) {
     ...offers,
     ...fixes,
     ...ir.filter(i => !i.id.startsWith('ir-off')),
-    ...connectionItems(settings?.sleeperLink, lt?.pendingNote ?? null),
+    ...(guest ? [] : connectionItems(settings?.sleeperLink, lt?.pendingNote ?? null)),
     ...(update ? [{ id: 'app-update', tone: 'note' as const, title: `Monte ${update.version} is ready`, detail: 'Download it from Settings', action: { kind: 'settings' as const } }] : []),
   ])
   const acts = items.filter(i => i.tone === 'act')

@@ -4,6 +4,7 @@ import type { MonteApi } from '@monte/core/types'
 const api: MonteApi = {
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setSettings: patch => ipcRenderer.invoke('settings:set', patch),
+  setGuest: on => ipcRenderer.invoke('guest:set', on),
   findUser: username => ipcRenderer.invoke('sleeper:findUser', username),
   listLeagues: userId => ipcRenderer.invoke('sleeper:leagues', userId),
   leagueContext: (leagueId, userId) => ipcRenderer.invoke('league:context', leagueId, userId),
@@ -45,6 +46,7 @@ const api: MonteApi = {
   },
   setSheetLink: link => ipcRenderer.invoke('ranks:link', link),
   trackRecord: userId => ipcRenderer.invoke('league:trackRecord', userId),
+  scout: (userId, refresh) => ipcRenderer.invoke('scout:dossier', userId, refresh),
   waiverDesk: (leagueId, userId) => ipcRenderer.invoke('league:waivers', leagueId, userId),
   onOpenLeague: cb => {
     const h = (_e: unknown, leagueId: string) => cb(leagueId)

@@ -11,7 +11,7 @@ import { Btn, ErrorBox, Link, Notice } from './ui'
 type Step = 'edit' | 'confirm' | 'sending' | 'sent'
 
 export default function Claim({ id, name }: { id: string; name: string }) {
-  const { context, settings, settingsSaved, showToast, openSettings } = useApp()
+  const { context, settings, settingsSaved, showToast, openSettings, guest } = useApp()
   const x = useTrade()
   const [desk, setDesk] = useState<WaiverDesk | null>(null)
   const [step, setStep] = useState<Step>('edit')
@@ -45,6 +45,7 @@ export default function Claim({ id, name }: { id: string; name: string }) {
     if (full && !drop && choices[0]) setDrop(choices[0].id)
   }, [full, drop, choices])
 
+  if (guest) return null
   if (!settings.sleeperLink) return <Btn kind="primary" label="Connect Sleeper to add him" onClick={openSettings} />
   if (!desk || rosterId == null || !leagueId) return <Btn kind="primary" label="Add in Sleeper ↗" onClick={openSleeper} />
 

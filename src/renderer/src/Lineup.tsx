@@ -33,7 +33,7 @@ function simWins(diff: number, n: number): number {
 type Sent = { lineup: Array<string | null>; starters: string[] }
 
 export default function Lineup() {
-  const { context, settings, setSettings, settingsSaved, dataVersion, sheet, hide, showToast } = useApp()
+  const { context, settings, setSettings, settingsSaved, dataVersion, sheet, hide, showToast, guest } = useApp()
   const leagueId = context?.league.league_id
   const [res, setRes] = useState<Result<StartSitData> | null>(null)
   const [busy, setBusy] = useState(false)
@@ -316,13 +316,15 @@ export default function Lineup() {
                 {best
                   ? `Start ${name(best.inId)} over ${name(best.outId)} for +${best.gain.toFixed(1)} pts.`
                   : differs
-                  ? "Your changes aren't in Sleeper yet."
+                  ? guest
+                    ? 'This lineup isn’t the one in Sleeper. Pass it on: Monte only sets your own.'
+                    : "Your changes aren't in Sleeper yet."
                   : `${waved.length ? 'No other suggestions this week.' : 'Your lineup is optimal for this week.'}${opp && total < opp.total ? " You're the underdog on paper." : ''}`}
               </span>
               <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
                 {best && <Btn kind="primary" label="Apply swap" onClick={() => applySwap(best)} style={{ minHeight: 42 }} />}
                 {best && <Link label="Dismiss" onClick={() => dismissSwap(best)} />}
-                {differs && <Btn kind={best ? 'secondary' : 'primary'} label={setLabel} disabled={push.busy} onClick={sendLineup} style={{ minHeight: 42 }} />}
+                {differs && !guest && <Btn kind={best ? 'secondary' : 'primary'} label={setLabel} disabled={push.busy} onClick={sendLineup} style={{ minHeight: 42 }} />}
                 {changed && (
                   <Link
                     label="Reset"

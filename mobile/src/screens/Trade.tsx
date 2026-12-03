@@ -274,7 +274,7 @@ type Step = 'review' | 'connect' | 'confirm' | 'sending' | 'sent'
  *  position after, Market influence; then send it in Sleeper (connect if needed, confirm, sent). */
 function TradeSheet() {
   const t = useTheme()
-  const { context, settings } = useApp()
+  const { context, settings, guest, hide } = useApp()
   const { closeSheet, showToast } = useOverlay()
   const x = useTrade()
   const [step, setStep] = useState<Step>('review')
@@ -428,8 +428,13 @@ function TradeSheet() {
         Their side is the market ({x.d?.market.source ?? 'KeepTradeCut'}), blended toward the sheet as you lower this: how much your league trades like the market.
       </T>
       {x.counter && <Notice tone="acc" message={`Countering ${partnerName}'s offer. Change anything, then send: it replaces theirs.`} />}
+      {guest && (
+        <T v="small" c="mute">
+          A guest’s trade stays here: pass it on to {hide ? 'them' : guest.name}. Monte only sends your own.
+        </T>
+      )}
       <Row gap={8}>
-        <Btn
+        {!guest && <Btn
           size="lg"
           kind="primary"
           label={x.counter ? 'Send counter in Sleeper' : 'Send in Sleeper'}
@@ -439,7 +444,7 @@ function TradeSheet() {
             setError(null)
             setStep(settings?.sleeperLink ? 'confirm' : 'connect')
           }}
-        />
+        />}
         <Btn
           size="lg"
           label="Clear"

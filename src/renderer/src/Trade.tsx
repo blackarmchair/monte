@@ -35,7 +35,7 @@ function AssetFace({ a, size = 38 }: { a: Asset; size?: number }) {
 }
 
 export default function Trade() {
-  const { sheet, trade, setTrade, settings, settingsSaved, hide, context, openPlayer } = useApp()
+  const { sheet, trade, setTrade, settings, settingsSaved, hide, context, openPlayer, guest } = useApp()
   const { heat } = useHeat()
   const x = useTrade()
   const { d, res, partner, give, get, count, verdict: v } = x
@@ -217,8 +217,9 @@ export default function Trade() {
                   </span>
                 </div>
                 {x.counter && <Notice tone="acc" message={`Countering ${partnerName}'s offer. Change anything, then send: it replaces theirs.`} />}
+                {guest && <span className="small mute">A guest's trade stays here: pass it on to {hide ? 'them' : guest.name}. Monte only sends your own.</span>}
                 <div className="row" style={{ gap: 8 }}>
-                  <Btn
+                  {!guest && <Btn
                     kind="primary"
                     size="lg"
                     label={x.counter ? 'Send counter in Sleeper' : 'Send in Sleeper'}
@@ -232,7 +233,7 @@ export default function Trade() {
                     }
                     onClick={() => setSending(true)}
                     style={{ flex: 1 }}
-                  />
+                  />}
                   <Btn size="lg" label="Clear" onClick={x.clear} />
                 </div>
               </div>
@@ -262,7 +263,7 @@ export default function Trade() {
         </>
       )}
 
-      {sending && v && x.me != null && partner != null && context && (
+      {sending && !guest && v && x.me != null && partner != null && context && (
         <SleeperSend
           settings={settings}
           hideNames={hide}

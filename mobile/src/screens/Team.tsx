@@ -14,6 +14,7 @@ import { ovFigure, type OvPlayer } from '@monte/core/types'
 import { alpha, font, grad, nflColor, R, rankHeat, teamColor, useTheme } from '@/ui/theme'
 import { breakdownOptions, fmtPct, fmtTimes, radarPoint, shareRadar, type Breakdown } from '@monte/core/shareRadar'
 import { TeamSchedule } from './Schedule'
+import Scouting from './Scouting'
 import { enableOfferAlerts } from '@/lib/offerWatch'
 import { headline, POS, record, statusTag, thinnest, useOverview, usePullRefresh, verdict, type Pos, type TeamRow } from './overviewLogic'
 
@@ -40,15 +41,15 @@ export default function Team() {
 function TeamBody({ row, rows, n, load }: { row: TeamRow; rows: TeamRow[]; n: number; load: () => void }) {
   const t = useTheme()
   const pull = usePullRefresh(load)
-  const { context, findTargets, tradeWith, hide, openPlayer, settings, isWatched, toggleWatch } = useApp()
+  const { context, findTargets, tradeWith, hide, openPlayer, settings, isWatched, toggleWatch, guest } = useApp()
   const [watchMsg, setWatchMsg] = useState<string | null>(null)
   const team = row.team
   const watched = isWatched(team.roster_id)
   const mine = team.roster_id === context?.myRosterId
   const need = thinnest(row)
-  const [tab, setTab] = useState<Pos | 'All' | 'Picks' | 'Schedule'>('All')
+  const [tab, setTab] = useState<Pos | 'All' | 'Picks' | 'Schedule' | 'Scouting'>('All')
   const [view, setView] = useState<RosterView>('lineup')
-  const notRoster = tab === 'Picks' || tab === 'Schedule'
+  const notRoster = tab === 'Picks' || tab === 'Schedule' || tab === 'Scouting'
   const lineup = !notRoster && view === 'lineup'
   const sections = lineup ? lineupSections(team, tab === 'All' ? undefined : tab) : []
   const players = notRoster || lineup ? [] : team.players.filter(x => tab === 'All' || x.pos === tab).sort(ROSTER_SORT[view as Exclude<RosterView, 'lineup'>])
@@ -79,7 +80,7 @@ function TeamBody({ row, rows, n, load }: { row: TeamRow; rows: TeamRow[]; n: nu
           label={mine ? `Find ${need} targets` : 'Start a trade'}
           onPress={() => (mine ? findTargets(need) : tradeWith(team.roster_id))}
         />
-        {!mine && (
+        {!mine && !guest && (
           <Btn
             label={watched ? 'Stop online alerts' : 'Alert me when online'}
             onPress={async () => {
@@ -117,9 +118,10 @@ function TeamBody({ row, rows, n, load }: { row: TeamRow; rows: TeamRow[]; n: nu
         onChange={setTab}
         options={[
           { value: 'All' as const, label: `All ${team.players.length}` },
-          ...POS.map(p => ({ value: p as Pos | 'All' | 'Picks' | 'Schedule', label: `${p} #${row.pos[p].rank}` })),
+          ...POS.map(p => ({ value: p as Pos | 'All' | 'Picks' | 'Schedule' | 'Scouting', label: `${p} #${row.pos[p].rank}` })),
           { value: 'Picks' as const, label: `Picks #${row.ranks.picks}` },
           { value: 'Schedule' as const, label: 'Schedule' },
+          { value: 'Scouting' as const, label: 'Scouting' },
         ]}
       />
       {!notRoster && <Seg fill value={view} onChange={setView} options={ROSTER_VIEWS} style={{ marginHorizontal: 16 }} />}
@@ -159,7 +161,8 @@ function TeamBody({ row, rows, n, load }: { row: TeamRow; rows: TeamRow[]; n: nu
           </T>
         )}
         {tab === 'Schedule' && <TeamSchedule rid={team.roster_id} />}
-        {tab !== 'Schedule' && (
+        {tab === 'Scouting' && <Scouting rid={team.roster_id} />}
+        {tab !== 'Schedule' && tab !== 'Scouting' && (
           <T v="small" c="mute" style={{ paddingTop: 4 }}>
             {room
               ? `${tab} room: ${num(room.value)} total value, avg age ${room.age?.toFixed(1) ?? '—'}.`

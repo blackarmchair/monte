@@ -128,6 +128,8 @@ export type Settings = {
   watchOnline?: import('./presence').WatchedUser[]
   /** their last-read markers and when each was last announced */
   presence?: import('./presence').PresenceState
+  /** friends looked at in guest mode, newest first (see guest.ts) */
+  recentGuests?: import('./guest').Guest[]
   /** leagues hidden from Monte: not listed, no alerts, left out of the track record */
   hiddenLeagues?: string[]
   /** players marked taken by hand on a draft's Board, by draft id (the few most recent drafts) */
@@ -571,6 +573,8 @@ export type UpdateState = {
 export type MonteApi = {
   getSettings(): Promise<Settings>
   setSettings(patch: Partial<Settings>): Promise<Settings>
+  /** guest mode on or off: while on, Sleeper writes are refused and reads go without the session */
+  setGuest(on: boolean): Promise<void>
   findUser(username: string): Promise<Result<{ user_id: string; display_name: string }>>
   listLeagues(userId: string): Promise<Result<LeagueSummary[]>>
   leagueContext(leagueId: string, userId: string): Promise<Result<LeagueContext>>
@@ -624,6 +628,8 @@ export type MonteApi = {
   waiverDesk(leagueId: string, userId: string): Promise<Result<import('./waivers').WaiverDesk>>
   /** how Monte's matchup win chances have held up this season */
   trackRecord(userId: string): Promise<Result<import('./trackRecord').TrackRecord>>
+  /** a manager's scouting dossier, from every league they play in; `refresh` reads again now */
+  scout(userId: string, refresh?: boolean): Promise<Result<import('./scout/dossier').Dossier>>
   /** fires when a new-offer notification is clicked, with its league */
   onOpenLeague(cb: (leagueId: string) => void): () => void
   /** fires when the watched rankings file changes on disk */

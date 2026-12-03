@@ -34,7 +34,7 @@ function simWins(diff: number, n: number): number {
 
 export default function Lineup() {
   const t = useTheme()
-  const { context, settings, setSettings, dataVersion, sheet, hide } = useApp()
+  const { context, settings, setSettings, dataVersion, sheet, hide, guest } = useApp()
   const leagueId = context?.league.league_id
   const [res, setRes] = useState<Result<StartSitData> | null>(null)
   const [busy, setBusy] = useState(false)
@@ -326,12 +326,14 @@ export default function Lineup() {
 
           {best ? (
             <Strip text={`Start ${name(best.inId)} over ${name(best.outId)} for +${best.gain.toFixed(1)}`} action="Apply" onPress={() => applySwap(best)} onDismiss={() => dismissSwap(best)} />
+          ) : differs && guest ? (
+            <Notice tone="acc" message="This lineup isn’t the one in Sleeper. Pass it on: Monte only sets your own." />
           ) : differs ? (
             <Strip text="Your changes aren't in Sleeper yet." action={setLabel} disabled={push.busy} onPress={sendLineup} />
           ) : (
             <Notice tone="pos" message={`${waved.length ? 'No other suggestions this week.' : 'Lineup is optimal for this week.'}${opp && total < opp.total ? " You're the underdog on paper." : ''}`} />
           )}
-          {best && differs && (
+          {best && differs && !guest && (
             <Row style={{ paddingHorizontal: 4 }}>
               <T v="small" c="mute" style={{ flex: 1 }}>
                 Your changes aren't in Sleeper yet.

@@ -20,7 +20,7 @@ const ago = (iso: string) => {
 
 export default function Settings() {
   const t = useTheme()
-  const { settings, setSettings, sheet, sheetError, sheetBusy, pickSheet, setSheetLink, hide, switchUser, disconnectSleeper, context, openPlayer } = useApp()
+  const { settings, setSettings, sheet, sheetError, sheetBusy, pickSheet, setSheetLink, hide, switchUser, disconnectSleeper, context, openPlayer, guest, exitGuest } = useApp()
   const update = useAppUpdate()
   const [link, setLink] = useState(settings?.sheetLink ?? '')
   const [linkBusy, setLinkBusy] = useState(false)
@@ -307,11 +307,11 @@ export default function Settings() {
       <View style={[line, { paddingVertical: 14, borderRadius: R.card + 2 }]}>
         <View style={{ flex: 1 }}>
           <T v="small" c="mute">
-            Sleeper account
+            {guest ? 'Guest mode' : 'Sleeper account'}
           </T>
-          <T v="bold">{hide ? 'You' : settings.displayName}</T>
+          <T v="bold">{guest ? `Looking at ${hide ? 'a friend' : guest.name}’s leagues` : hide ? 'You' : settings.displayName}</T>
         </View>
-        <Btn size="sm" label="Switch user" onPress={switchUser} />
+        {guest ? <Btn size="sm" label="My leagues" onPress={exitGuest} /> : <Btn size="sm" label="Switch user" onPress={switchUser} />}
       </View>
     </ScrollView>
   )

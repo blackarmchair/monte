@@ -25,6 +25,9 @@ import { teamWeeks, type NflGame } from './nflSchedule'
 import { buildLeagueWeek, fetchPending, normaliseTrade, type LeagueTrades, type LeagueWeek } from './leagueWeek'
 import { SleeperAuthError, type TradeProposal } from './sleeperTrade'
 import { FC_SCORING } from './tradeMath'
+import { crawlManager, createLimiter, type ScoutHost } from './scout/crawl'
+import { buildEvents } from './scout/events'
+import { buildDossier, type Dossier } from './scout/dossier'
 import type {
   BBResult,
   DraftData,
@@ -271,10 +274,63 @@ export function createMonteService(host: Host) {
       if (!res.ok) throw new Error(`KeepTradeCut returned ${res.status}`)
       const fresh = { asOf: new Date().toISOString(), rows: parseKtc(await res.text()) }
       await host.cacheWrite(key, JSON.stringify(fresh))
+      void archiveMarket(fresh.asOf, fresh.rows)
       return { ...fresh, stale: false }
     } catch {
       return cached ? { ...cached, stale: true } : null
     }
+  }
+
+  /**
+   * One slim copy of the market a day, by month. Neither market site publishes past values, so
+   * this is the only way Monte can ever price a trade as of the day it was made (scouting's
+   * price-based reads). The top of the board only: [name, pos, 1QB by TE tier…, Superflex by TE tier…].
+   */
+  async function archiveMarket(asOf: string, rows: KtcRow[]) {
+    try {
+      const day = asOf.slice(0, 10)
+      const key = `market_archive_${day.slice(0, 7)}.json`
+      const month = (await cachedJson<Record<string, unknown[]>>(key)) ?? {}
+      if (month[day]) return
+      month[day] = [...rows].sort((a, b) => b.sf[0] - a.sf[0]).slice(0, 450).map(r => [r.name, r.pos, ...r.one, ...r.sf])
+      await host.cacheWrite(key, JSON.stringify(month))
+    } catch {
+      /* a missed day only thins the archive */
+    }
+  }
+
+  // ---- scouting ----
+  const scoutHost: ScoutHost = { get: path => sleeper(path), read: cachedJson, write: (key, value) => host.cacheWrite(key, JSON.stringify(value)), now: () => Date.now() }
+  const scoutLimit = createLimiter()
+  // The league data behind a dossier is cached on disk (scout/crawl.ts); the dossier itself is
+  // rebuilt from it, so a change to the reads shows at once. Kept in memory for a few minutes.
+  const SCOUT_FRESH_MS = 10 * 60 * 1000
+  const SCOUT_SEASONS_BACK = 2
+  const scoutMem = new Map<string, Dossier>()
+  const scoutFlight = new Map<string, Promise<Dossier>>()
+  const scoutFresh = (d: Dossier | null | undefined): d is Dossier => !!d && Date.now() - Date.parse(d.asOf) < SCOUT_FRESH_MS
+  async function readDossier(userId: string, force: boolean): Promise<Dossier> {
+    const [state, meta, fc] = await Promise.all([
+      sleeper<any>('/state/nfl'),
+      playersMeta(),
+      // Today's values weigh today's rosters; without them every player counts the same.
+      fantasyCalc({ teams: 12, qbs: 2, ppr: 1 }).catch(() => null),
+    ])
+    const season = String(state.league_season || state.season)
+    const week = Math.max(1, Math.min(18, Number(state.display_week || state.week) || 1))
+    const crawl = await crawlManager(scoutHost, userId, { season, week, seasonsBack: SCOUT_SEASONS_BACK, force, limit: scoutLimit })
+    const values = fc ? new Map(fc.rows.flatMap(r => (r.player?.sleeperId && r.value ? [[String(r.player.sleeperId), Number(r.value)] as const] : []))) : null
+    const d = buildDossier({
+      userId,
+      events: buildEvents(userId, crawl.blobs, meta, season),
+      meta,
+      seasons: crawl.seasons,
+      failed: crawl.failed,
+      asOf: new Date().toISOString(),
+      weigh: values ? id => values.get(id) ?? 0 : undefined,
+    })
+    scoutMem.set(userId, d)
+    return d
   }
 
   /** The league's market: KeepTradeCut in this format, else FantasyCalc (the phone's web build,
@@ -354,6 +410,22 @@ export function createMonteService(host: Host) {
 
   return {
     playersMeta,
+
+    /**
+     * One manager's dossier: what their trades, rosters and moves in every league they play in say
+     * about how they trade (scout/dossier.ts). Public data only. League data is kept for a few hours; `refresh`
+     * reads this season's again now. The first read of a manager takes a while: it is a few hundred requests.
+     */
+    async scout(userId: string, refresh = false): Promise<Dossier> {
+      if (!userId) throw new Error('This team has no manager to scout.')
+      const held = scoutMem.get(userId)
+      if (!refresh && scoutFresh(held)) return held
+      const flying = scoutFlight.get(userId)
+      if (flying) return flying
+      const run = readDossier(userId, refresh).finally(() => scoutFlight.delete(userId))
+      scoutFlight.set(userId, run)
+      return run
+    },
 
     async findUser(username: string) {
       const u = await sleeper<any>(`/user/${encodeURIComponent(username.trim())}`)

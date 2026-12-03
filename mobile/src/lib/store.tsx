@@ -7,6 +7,7 @@ import { router } from 'expo-router'
 import type { BBResult, LeagueContext, LeagueSummary, PickOddsOpts, PWOPRResult, Run, Settings } from '@monte/core/types'
 import { anonBB, anonContext, leagueLabel } from '@monte/core/names'
 import { rosterSig } from '@monte/core/simCache'
+import { guestView, rememberGuest, splitGuestPatch, type Guest, type GuestLocal } from '@monte/core/guest'
 import { monte, type SheetInfo } from './monte'
 
 export type TradeState = {
@@ -27,6 +28,7 @@ export type Forced = Record<number, number[]>
 type Runs<T> = Record<string, Run<T>>
 
 type App = {
+  /** your settings, or while a guest is open the guest's view of them (their userId, none of your per-league choices) */
   settings: Settings | null
   setSettings: (patch: Partial<Settings>) => Promise<void>
   /** the leagues shown in Monte (hidden ones left out) */
@@ -92,6 +94,12 @@ type App = {
   /** connect Sleeper for sending trade offers; resolves to an error message, or null */
   connectSleeper: (token: string) => Promise<string | null>
   disconnectSleeper: () => Promise<void>
+  /** the friend whose leagues are open in guest mode, or null for your own */
+  guest: Guest | null
+  /** look at a friend's leagues as theirs: reads only, nothing sent to Sleeper or saved as yours */
+  openGuest: (g: Guest) => void
+  /** back to your own leagues */
+  exitGuest: () => void
 }
 
 const Ctx = createContext<App | null>(null)
@@ -103,7 +111,14 @@ export function useApp(): App {
 }
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [settings, setSettingsState] = useState<Settings | null>(null)
+  const [saved, setSettingsState] = useState<Settings | null>(null)
+  const [guest, setGuest] = useState<Guest | null>(null)
+  const [guestLocal, setGuestLocal] = useState<GuestLocal>({})
+  const settings = useMemo(() => guestView(saved, guest, guestLocal), [saved, guest, guestLocal])
+  // The bridge refuses Sleeper writes while a guest is open.
+  useEffect(() => void monte.setGuest(!!guest), [guest])
+  const guestRef = useRef(guest)
+  guestRef.current = guest
   const [leagues, setLeagues] = useState<LeagueSummary[]>([])
   const [leagueError, setLeagueError] = useState<string | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
@@ -131,8 +146,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => sub.remove()
   }, [])
 
+  // While a guest is open, their per-league choices stay in memory and only the rest is saved.
   const setSettings = useCallback(async (patch: Partial<Settings>) => {
-    setSettingsState(await monte.setSettings(patch))
+    if (!guestRef.current) return setSettingsState(await monte.setSettings(patch))
+    const { local, saved } = splitGuestPatch(patch)
+    if (Object.keys(local).length) setGuestLocal(l => ({ ...l, ...local }))
+    if (Object.keys(saved).length) setSettingsState(await monte.setSettings(saved))
   }, [])
 
   const loadLeagues = useCallback(() => {
@@ -144,7 +163,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const hidden = new Set(settings?.hiddenLeagues ?? [])
       const shown = r.value.filter(l => !hidden.has(l.league_id))
       const keep = shown.find(l => l.league_id === settings?.lastLeagueId)
-      setSelected(s => s ?? (keep ?? shown[0] ?? r.value[0])?.league_id ?? null)
+      // A guest opened from a league link starts there, even one from an earlier season.
+      const linked = guestRef.current?.leagueId
+      setSelected(s => s ?? (linked && !keep ? linked : (keep ?? shown[0] ?? r.value[0])?.league_id) ?? null)
     })
   }, [settings?.userId]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(loadLeagues, [loadLeagues])
@@ -159,7 +180,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     void monte.leagueContext(selected, settings.userId).then(r => (r.ok ? setContext(r.value) : setContextError(r.error)))
   }, [selected, settings?.userId])
   useEffect(() => {
-    if (selected) void monte.setSettings({ lastLeagueId: selected })
+    if (selected) void setSettings({ lastLeagueId: selected })
     loadContext()
   }, [loadContext, selected])
 
@@ -330,6 +351,33 @@ export function AppProvider({ children }: { children: ReactNode }) {
     },
     async disconnectSleeper() {
       setSettingsState(await monte.disconnectSleeper())
+    },
+    guest,
+    openGuest(g) {
+      // Looking yourself up is just your own leagues.
+      if (g.userId === saved?.userId) return value.exitGuest()
+      void monte.setSettings({ recentGuests: rememberGuest(saved?.recentGuests, g) }).then(setSettingsState)
+      router.navigate('/')
+      // The same manager again only moves league; anyone else reloads the leagues as theirs.
+      if (guest?.userId === g.userId) {
+        setGuest(g)
+        if (g.leagueId) setSelected(g.leagueId)
+        return
+      }
+      setLeagues([])
+      setSelected(null)
+      setContext(null)
+      setGuestLocal({})
+      setGuest(g)
+    },
+    exitGuest() {
+      if (!guest) return
+      router.navigate('/')
+      setLeagues([])
+      setSelected(null)
+      setContext(null)
+      setGuestLocal({})
+      setGuest(null)
     },
     async switchUser() {
       await monte.disconnectSleeper()

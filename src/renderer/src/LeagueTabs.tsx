@@ -67,7 +67,7 @@ const shortTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'n
 
 /** What needs you this week in this league: the top thing first, then the rest, then waivers. */
 export function ThisWeek({ onTrades }: { onTrades: () => void }) {
-  const { context, sheet, settings, setSettings, settingsSaved, showToast, go, openPlayer, openSettings } = useApp()
+  const { context, sheet, settings, setSettings, settingsSaved, showToast, go, openPlayer, openSettings, guest } = useApp()
   const { rank } = useHeat()
   const [irBusy, setIrBusy] = useState<string | null>(null)
   const x = useTrade()
@@ -85,7 +85,7 @@ export function ThisWeek({ onTrades }: { onTrades: () => void }) {
   const ssWeek = lineup.res?.ok ? lineup.res.value.week : undefined
   const waved = lineupDismissed(settings, leagueId, ssWeek)
   const fixes = lineup.res?.ok ? lineupItems(lineup.res.value, undefined, new Set(waved.map(d => d.key))) : []
-  const items = orderInbox([...irItems(desk?.ir ?? null).filter(i => i.id.startsWith('ir-off')), ...offers, ...fixes, ...irItems(desk?.ir ?? null).filter(i => !i.id.startsWith('ir-off')), ...connectionItems(settings.sleeperLink, lt?.pendingNote ?? null)])
+  const items = orderInbox([...irItems(desk?.ir ?? null).filter(i => i.id.startsWith('ir-off')), ...offers, ...fixes, ...irItems(desk?.ir ?? null).filter(i => !i.id.startsWith('ir-off')), ...(guest ? [] : connectionItems(settings.sleeperLink, lt?.pendingNote ?? null))])
   const acts = items.filter(i => i.tone === 'act')
   const notes = items.filter(i => i.tone === 'note')
   const worth = x.d ? waiverItems(x.d.freeAgents, x.mine, x.d.ranks, desk?.likelyOnWaivers) : []

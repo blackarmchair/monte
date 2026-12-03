@@ -3,11 +3,12 @@
 // live; the page; a centred league modal and the toast. Player, Team and Settings push over a section.
 import { useEffect, useState } from 'react'
 import CrashGuard from './CrashGuard'
-import type { LeagueSummary, Settings } from '@shared/types'
+import type { LeagueSummary, RosterInfo, Settings } from '@shared/types'
+import { parseGuestInput, type Guest } from '@monte/core/guest'
 import Onboarding from './Onboarding'
 import { AppProvider, useApp, type Section } from './store'
 import { TradeProvider, useTrade } from './tradeModel'
-import { Check, ErrorBox, GradCard, Icon, LeagueAvatar, Link, Loading, Stack2, useDark, type IconName } from './ui'
+import { Btn, Check, ErrorBox, GradCard, Icon, LeagueAvatar, Link, Loading, Stack2, TeamAvatar, useDark, type IconName } from './ui'
 import logoDark from './assets/logo-dark.png'
 import logoLight from './assets/logo-light.png'
 import League from './League'
@@ -111,6 +112,11 @@ function Shell() {
             <span style={{ fontSize: 12, color: 'var(--ink2)', lineHeight: 1.35, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
               {kicker}
             </span>
+            {app.guest && (
+              <span className="trunc" style={{ fontSize: 12, fontWeight: 700, color: 'var(--acc)' }}>
+                Guest: {app.hide ? 'a friend' : app.guest.name}
+              </span>
+            )}
           </span>
           <Icon name="chevronDown" size={14} stroke={2.4} style={{ color: 'var(--mute)' }} />
         </button>
@@ -150,6 +156,15 @@ function Shell() {
             />
           </label>
         </header>
+        {app.guest && (
+          <div className="row" style={{ gap: 12, padding: '10px 18px', margin: '0 24px 8px', borderRadius: 14, background: 'var(--acc-tint)', alignItems: 'center' }}>
+            <Icon name="players" size={18} style={{ color: 'var(--acc)' }} />
+            <span style={{ flex: 1, fontSize: 14 }}>
+              <b>Guest mode.</b> Monte is reading {app.hide ? 'a friend' : app.guest.name}’s leagues as theirs. Nothing is sent to Sleeper and none of it is saved to your leagues.
+            </span>
+            <Btn size="sm" label="Back to my leagues" onClick={app.exitGuest} />
+          </div>
+        )}
         <div className="scroll" ref={app.scrollRef}>
           {/* Keyed so moving to another screen recovers from a crash on this one. */}
           <CrashGuard key={`${selected}|${section}|${page ? JSON.stringify(page) : ''}`}>{body}</CrashGuard>
@@ -179,7 +194,7 @@ function Shell() {
 }
 
 function LeaguesModal({ onClose }: { onClose: () => void }) {
-  const { leagues, allLeagues, toggleLeagueHidden, selected, selectLeague, leagueError, loadLeagues } = useApp()
+  const { leagues, allLeagues, toggleLeagueHidden, selected, selectLeague, leagueError, loadLeagues, guest, exitGuest, hide } = useApp()
   const [editing, setEditing] = useState(false)
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
@@ -190,7 +205,7 @@ function LeaguesModal({ onClose }: { onClose: () => void }) {
     <div className="scrim" onMouseDown={e => e.target === e.currentTarget && onClose()}>
       <div className="modal" role="dialog" aria-label="Leagues">
         <div className="modal-title row" style={{ paddingBottom: 4, justifyContent: 'space-between', alignItems: 'center' }}>
-          Leagues
+          {guest ? `${hide ? 'A friend' : guest.name}’s leagues` : 'Leagues'}
           {allLeagues.length > 1 && <Link label={editing ? 'Done' : 'Edit'} onClick={() => setEditing(e => !e)} />}
         </div>
         {leagueError && <ErrorBox message={leagueError} onRetry={loadLeagues} />}
@@ -222,7 +237,82 @@ function LeaguesModal({ onClose }: { onClose: () => void }) {
             <Check on={l.league_id === selected} off="transparent" size={28} />
           </GradCard>
         ))}
+        {!editing && guest && (
+          <Btn
+            label="Back to my leagues"
+            onClick={() => {
+              exitGuest()
+              onClose()
+            }}
+          />
+        )}
+        {!editing && <GuestPicker onDone={onClose} />}
       </div>
+    </div>
+  )
+}
+
+/** Guest mode's way in: a friend's Sleeper username, or a league (id or link) and then their team. */
+function GuestPicker({ onDone }: { onDone: () => void }) {
+  const { settings, openGuest, hide } = useApp()
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [teams, setTeams] = useState<{ leagueId: string; name: string; rosters: RosterInfo[] } | null>(null)
+  const recent = settings.recentGuests ?? []
+  const open = (g: Guest) => {
+    openGuest(g)
+    onDone()
+  }
+  const look = async () => {
+    const input = parseGuestInput(text)
+    if (!input || busy) return
+    setBusy(true)
+    setError(null)
+    setTeams(null)
+    if (input.kind === 'user') {
+      const r = await window.monte.findUser(input.name)
+      const ls = r.ok ? await window.monte.listLeagues(r.value.user_id) : null
+      setBusy(false)
+      if (!r.ok) return setError(r.error)
+      if (ls && !ls.ok) return setError(ls.error)
+      if (ls && !ls.value.length) return setError(`${r.value.display_name} has no Sleeper leagues this season. A league link works for an older one.`)
+      return open({ userId: r.value.user_id, name: r.value.display_name })
+    }
+    const r = await window.monte.leagueContext(input.id, '')
+    setBusy(false)
+    if (!r.ok) return setError(`No Sleeper league with that id: ${r.error}`)
+    setTeams({ leagueId: input.id, name: r.value.league.name, rosters: r.value.rosters.filter(x => x.owner_id) })
+  }
+  return (
+    <div className="stack" style={{ gap: 8, paddingTop: 12, borderTop: '1px solid var(--surf2)', marginTop: 4 }}>
+      <span style={{ fontWeight: 700 }}>Look at a friend’s team</span>
+      <span className="small mute">Their Sleeper username, or a league link. Monte reads their leagues as theirs for a one-off look; nothing is added to yours or sent to Sleeper.</span>
+      <div className="row" style={{ gap: 8 }}>
+        <label className="field" style={{ flex: 1 }}>
+          <input placeholder="Username or league link" value={text} onChange={e => setText(e.target.value)} onKeyDown={e => e.key === 'Enter' && void look()} />
+        </label>
+        <Btn label={busy ? 'Looking…' : 'Look'} disabled={busy || !text.trim()} onClick={() => void look()} />
+      </div>
+      {error && <ErrorBox message={error} />}
+      {teams && (
+        <>
+          <span className="small mute">Whose team in {hide ? 'that league' : teams.name}?</span>
+          {teams.rosters.map(r => (
+            <GradCard key={r.roster_id} color={null} minHeight={52} onClick={() => open({ userId: r.owner_id!, name: r.display_name, leagueId: teams.leagueId })}>
+              <TeamAvatar rid={r.roster_id} name={r.display_name} src={r.avatar} size={34} />
+              <Stack2 title={hide ? teamLabel(r.roster_id) : r.display_name} sub={`${r.wins}-${r.losses}`} />
+            </GradCard>
+          ))}
+        </>
+      )}
+      {!teams && recent.length > 0 && (
+        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+          {recent.map(g => (
+            <Btn key={g.userId} size="sm" label={hide ? 'A friend' : g.name} onClick={() => open(g)} />
+          ))}
+        </div>
+      )}
     </div>
   )
 }
