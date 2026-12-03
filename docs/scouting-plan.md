@@ -36,6 +36,28 @@ per-partner Market influence (distance from the market is shown and pitched, but
 same thing as agreeing with your sheet, so the slider is left alone), and triggers (trades after a
 loss, an injury, near the deadline).
 
+**Phase 6 (2026-12-03):** built. `scout/backtest.ts` hides each manager's last 90 days of dynasty
+trades, rebuilds the trade-based reads from what came before, and scores each on the hidden trades
+against a baseline that knows nothing about that manager. It runs in the app over every manager
+read this session (Settings, Track record, "Scouting, tested") and from
+`scripts/scout-backtest.mts`. Standings shows each manager's label and a one-line read of the room.
+
+First result, one 12-team league (227 hidden trades):
+
+| Read | Result | What Monte does with it |
+|---|---|---|
+| Their guys (traded for in 2+ leagues) | holds: 10% against 4% with another manager's list (2.5×) | prices and pitches on it |
+| Their fades | holds: 8% against 4% (1.8×) | prices and pitches on it |
+| Pick buyers | holds: gained picks in 64% of hidden trades against 45% | prices and pitches on it |
+| They pay up for their guys | too few priced trades (13) to say; the direction so far is against it | the lean for their guys was cut to +4/6% and worded as "a likely buyer", not "expect to overpay"; a per-manager measured premium still replaces it |
+| Consolidators | fails: 26% against 27% | shown as history; removed from the pitch, the headline and the labels |
+| Who sends the offer | fails to weak: 67% against 63% | shown as history; the advice ("don't wait for one") removed |
+
+Not testable this way: anything read from what they hold today (held on several teams, the
+positions, ages and NFL team they collect), since rosters can't be wound back. Those leans stay
+small (3–4%) and should be treated as unproven. One league is a small base: the in-app version
+re-scores on whichever managers have been read.
+
 ## The idea
 
 Every manager in your league is also a manager in other leagues, and Sleeper publishes what they do

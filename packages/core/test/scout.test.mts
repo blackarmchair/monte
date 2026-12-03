@@ -203,10 +203,11 @@ describe('dossier', () => {
     assert.match(d.headline, /not much to read/)
   })
 
-  it('names a consolidator and puts the evidence behind it', () => {
+  it('keeps the evidence behind a read, without calling consolidating a trait (the backtest found it is not one)', () => {
     const two4one = () => trade({ creator: 'u2', adds: { a: 1, b: 2, c: 2 }, drops: { a: 2, b: 1, c: 1 } })
     const d = buildDossier({ userId: ME, events: events([blob('1', { wins: 9, losses: 3, tx: Array.from({ length: 6 }, two4one) })]), meta, seasons: ['2026'], failed: 0, asOf: 'now' })
-    assert.equal(d.archetype.label, 'Consolidator')
+    assert.equal(d.archetype.label, 'Dealer')
+    assert.doesNotMatch(d.headline, /fewer/)
     assert.equal(d.shape.ids.consolidated.length, 6)
     assert.match(d.headline, /Mostly answers offers/)
     assert.equal(d.posture.contend, 1)
@@ -286,7 +287,7 @@ describe('scouting at the trade table', async () => {
     const a = asset('a', { owner: 2 })
     // The same team situation for both, so the only difference is what scouting adds.
     assert.ok(Math.abs(demand(a, 1).mult / demand(a, 3).mult - LEAN.guy) < 1e-9)
-    assert.ok(demand(a, 1).why.some(w => w.startsWith('T1 holds him on 3 of 3 teams (+6%)')))
+    assert.ok(demand(a, 1).why.some(w => w.startsWith('T1 holds him on 3 of 3 teams (+4%)')))
     assert.equal(buyersFor(a, [1, 2, 3], demand)[0].rid, 1)
     const capped = demandModel({ assets: [], teams, phase: 'inSeason', starterLine: {}, teamCount: 3, scout: () => [{ x: 1.5, text: 'x' }] })
     assert.equal(capped(a, 1).mult, 1.2)
@@ -437,5 +438,46 @@ describe('prices', async () => {
 
   it('has no price read without prices', () => {
     assert.equal(buildDossier({ userId: ME, events: events([blob('1')]), meta, seasons: ['2026'], failed: 0, asOf: 'now' }).prices, null)
+  })
+})
+
+describe('backtest', async () => {
+  const { backtest } = await import('../src/scout/backtest.ts')
+  const NOW = Date.UTC(2026, 9, 30)
+  const DAY = 24 * HOUR
+  const when = (daysAgo: number) => ({ created: NOW - daysAgo * DAY - HOUR, updated: NOW - daysAgo * DAY })
+  const buy = (id: string, daysAgo: number, o: Partial<SlimTx> = {}) => trade({ ...when(daysAgo), adds: { [id]: 1 }, drops: {}, picks: [{ season: '2027', round: 3, orig: 1, to: 2, from: 1 }], ...o })
+  const dossierOf = (blobs: LeagueBlob[]) => buildDossier({ userId: ME, events: events(blobs), meta, seasons: ['2026'], failed: 0, asOf: 'now', now: NOW })
+  // Sam chased a in two leagues long ago; Pat chased b. Then, inside the hidden window, each bought their own again, many times.
+  const chaser = (id: string) => dossierOf([blob('1', { tx: [buy(id, 300), ...Array.from({ length: 12 }, (_, i) => buy(id, 10 + i))] }), blob('2', { tx: [buy(id, 200)] })])
+
+  it('scores a read on trades it never saw, against another manager’s list', () => {
+    const b = backtest([chaser('a'), chaser('b')], { now: NOW })
+    assert.equal(b.trades, 24)
+    assert.equal(b.managers, 2)
+    const guys = b.checks.find(c => c.key === 'guys')!
+    assert.equal(guys.n, 24)
+    assert.equal(guys.rate, 1)
+    assert.equal(guys.baseline, 0)
+    assert.equal(guys.verdict, 'holds')
+  })
+
+  it('does not let the hidden trades into the read', () => {
+    // Bought only inside the hidden window: nothing to go on beforehand, so no list and nothing scored.
+    const fresh = (id: string) => dossierOf([blob('1', { tx: Array.from({ length: 12 }, (_, i) => buy(id, 10 + i)) }), blob('2', { tx: [buy(id, 20)] })])
+    const guys = backtest([fresh('a'), fresh('b')], { now: NOW }).checks.find(c => c.key === 'guys')!
+    assert.equal(guys.n, 0)
+    assert.equal(guys.verdict, 'too few')
+  })
+
+  it('says a habit fails when the flagged managers do it no more than the rest', () => {
+    // Both give picks in every hidden trade; only one gained picks beforehand.
+    const gainer = (daysAgo: number) => trade({ ...when(daysAgo), adds: { a: 2 }, drops: { a: 1 }, picks: [{ season: '2027', round: 1, orig: 2, to: 1, from: 2 }] })
+    const flagged = dossierOf([blob('1', { tx: [...Array.from({ length: 6 }, (_, i) => gainer(200 + i)), ...Array.from({ length: 25 }, (_, i) => buy('b', 5 + i))] })])
+    const rest = dossierOf([blob('1', { tx: [...Array.from({ length: 6 }, (_, i) => buy('c', 200 + i)), ...Array.from({ length: 25 }, (_, i) => buy('b', 5 + i))] })])
+    const picks = backtest([flagged, rest], { now: NOW }).checks.find(c => c.key === 'picks')!
+    assert.equal(picks.n, 25)
+    assert.equal(picks.verdict, 'fails')
+    assert.equal(backtest([], { now: NOW }).checks.every(c => c.verdict === 'too few'), true)
   })
 })

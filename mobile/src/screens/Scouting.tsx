@@ -76,7 +76,7 @@ export default function Scouting({ rid }: { rid: number }) {
         <View style={{ gap: 8 }}>
           <Section title={mine ? 'Your guys' : 'Their guys'} />
           <T v="small" c="mute">
-            {mine ? 'Held across your teams or traded for more than once.' : 'Held across their teams or traded for more than once: expect to pay over the market, and to get over it when you sell them one.'}
+            {mine ? 'Held across your teams or traded for more than once.' : 'Held across their teams or traded for more than once. They keep trading for these players: a likely buyer when you hold one.'}
           </T>
           {d.guys.map(g => {
             const yours = !mine && myPlayers.has(g.id)

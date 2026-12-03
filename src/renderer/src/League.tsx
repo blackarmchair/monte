@@ -8,6 +8,7 @@ import { Schedule } from './Schedule'
 import { useApp } from './store'
 import { Btn, ErrorBox, GradCard, HeatChip, kfmt, Loading, NeedsSheet, RING_SOFT, Seg, Stack2, TeamAvatar, teamColor, useHeat } from './ui'
 import { record, thinnest, useOverview } from './overviewLogic'
+import { roomLine, scoutTag } from '@shared/scout/view'
 
 type Sort = 'overall' | 'starter' | 'record'
 const SORTS: Array<{ value: Sort; label: string }> = [
@@ -44,7 +45,13 @@ export default function League() {
 }
 
 function Standings() {
-  const { context, sheet, findTargets, openTeam, hide } = useApp()
+  const { context, sheet, findTargets, openTeam, hide, scouts } = useApp()
+  // How each manager trades, once scouting has read them (never your own).
+  const scoutOf = (rid: number) => {
+    const owner = rid === context?.myRosterId ? null : context?.rosters.find(x => x.roster_id === rid)?.owner_id
+    return owner ? scouts[owner] : undefined
+  }
+  const room = roomLine((context?.rosters ?? []).flatMap(x => scoutOf(x.roster_id) ?? []))
   const { res, data, rows, n, load, simBusy, simError, runBB } = useOverview()
   const { rank } = useHeat()
   const [sort, setSort] = useState<Sort>('overall')
@@ -84,6 +91,7 @@ function Standings() {
             <span className="title-l">Standings</span>
             <Seg value={sort} onChange={setSort} options={SORTS} />
           </div>
+          {room && <span className="small mute">{room}</span>}
           {ordered.map((r, i) => {
             const rid = r.team.roster_id
             const rk = r.ranks[sort]
@@ -94,6 +102,7 @@ function Standings() {
                 : sort === 'starter'
                 ? `${record(r.team)} · Value #${r.ranks.overall}`
                 : `${r.tier?.name ?? 'Tier pending'} · Value #${r.ranks.overall}`
+            const tag = scoutTag(scoutOf(rid))
             return (
               <GradCard
                 key={rid}
@@ -107,7 +116,7 @@ function Standings() {
                   {i + 1}
                 </span>
                 <TeamAvatar rid={rid} name={r.team.team_name} />
-                <Stack2 title={r.team.team_name} sub={sub} size={16} />
+                <Stack2 title={r.team.team_name} sub={tag ? `${sub} · ${tag}` : sub} size={16} />
                 <HeatChip label={metric} colors={rank(rk, n)} />
               </GradCard>
             )

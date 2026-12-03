@@ -67,7 +67,7 @@ export default function Scouting({ rid }: { rid: number }) {
           {d.guys.length > 0 && (
             <div className="stack" style={{ gap: 8 }}>
               <span className="title-l">{mine ? 'Your guys' : 'Their guys'}</span>
-              <span className="small mute">{mine ? 'Held across your teams or traded for more than once.' : 'Held across their teams or traded for more than once: expect to pay over the market, and to get over it when you sell them one.'}</span>
+              <span className="small mute">{mine ? 'Held across your teams or traded for more than once.' : 'Held across their teams or traded for more than once. They keep trading for these players: a likely buyer when you hold one.'}</span>
               <div style={GRID}>
                 {d.guys.map(g => (
                   <GuyCard key={g.id} g={g} yours={!mine && myPlayers.has(g.id)} onOpen={() => openPlayer(g.id, g.name)} onTrades={() => open(`Trades for ${g.name}`, g.tradeIds)} />

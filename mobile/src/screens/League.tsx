@@ -10,6 +10,7 @@ import { font, R, rankHeat, ring, teamColor, useTheme } from '@/ui/theme'
 import { Matchups, ThisWeek, Trades } from './LeagueTabs'
 import { Schedule } from './Schedule'
 import { record, thinnest, useOverview, usePullRefresh, type TeamRow } from './overviewLogic'
+import { roomLine, scoutTag } from '@monte/core/scout/view'
 
 type Sort = 'overall' | 'starter' | 'record' | 'map'
 const SORTS: Array<{ value: Sort; label: string }> = [
@@ -21,7 +22,13 @@ const SORTS: Array<{ value: Sort; label: string }> = [
 
 export default function League() {
   const t = useTheme()
-  const { context, sheet, findTargets, openTeam, hide } = useApp()
+  const { context, sheet, findTargets, openTeam, hide, scouts } = useApp()
+  // How each manager trades, once scouting has read them (never your own).
+  const scoutOf = (rid: number) => {
+    const owner = rid === context?.myRosterId ? null : context?.rosters.find(x => x.roster_id === rid)?.owner_id
+    return owner ? scouts[owner] : undefined
+  }
+  const room = roomLine((context?.rosters ?? []).flatMap(x => scoutOf(x.roster_id) ?? []))
   const { res, data, rows, n, load, simBusy, simError, runBB } = useOverview()
   const pull = usePullRefresh(load)
   const [sort, setSort] = useState<Sort>('overall')
@@ -93,9 +100,14 @@ export default function League() {
         <View style={{ gap: 10 }}>
           <Section title="Standings" />
           <Seg fill value={sort} onChange={setSort} options={SORTS} />
+          {!!room && (
+            <T v="small" c="mute">
+              {room}
+            </T>
+          )}
           {sort !== 'map' &&
             ordered.map((r, i) => (
-              <TeamCard key={r.team.roster_id} i={i + 1} r={r} n={n} sort={sort} mine={r.team.roster_id === me} onPress={() => openTeam(r.team.roster_id)} />
+              <TeamCard key={r.team.roster_id} i={i + 1} r={r} n={n} sort={sort} mine={r.team.roster_id === me} tag={scoutTag(scoutOf(r.team.roster_id))} onPress={() => openTeam(r.team.roster_id)} />
             ))}
           {sort === 'map' &&
             (rows.some(r => r.ranks.starter == null) ? (
@@ -113,7 +125,7 @@ export default function League() {
   )
 }
 
-function TeamCard({ i, r, n, sort, mine, onPress }: { i: number; r: TeamRow; n: number; sort: Exclude<Sort, 'map'>; mine: boolean; onPress: () => void }) {
+function TeamCard({ i, r, n, sort, mine, tag, onPress }: { i: number; r: TeamRow; n: number; sort: Exclude<Sort, 'map'>; mine: boolean; tag: string | null; onPress: () => void }) {
   const t = useTheme()
   const rank = r.ranks[sort]
   const metric = sort === 'overall' ? kfmt(r.value) : sort === 'starter' ? (r.starterPPG != null ? `${r.starterPPG.toFixed(0)}/wk` : '…') : record(r.team)
@@ -129,7 +141,7 @@ function TeamCard({ i, r, n, sort, mine, onPress }: { i: number; r: TeamRow; n: 
         {i}
       </T>
       <TeamAvatar rid={r.team.roster_id} name={r.team.team_name} />
-      <Stack2 title={r.team.team_name} sub={sub} />
+      <Stack2 title={r.team.team_name} sub={tag ? `${sub} · ${tag}` : sub} />
       <HeatChip label={metric} colors={rankHeat(t, rank, n)} />
     </GradCard>
   )

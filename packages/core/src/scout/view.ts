@@ -102,3 +102,22 @@ export const mirror = (text: string) =>
     .replace(/\btheir\b/g, 'your')
     .replace(/\bthey\b/g, 'you')
     .replace(/\bthem\b/g, 'you')
+
+/** A manager who comes out ahead in most of this year's priced trades. */
+export const isSharp = (d: Dossier) => !!d.prices && d.prices.sample.level >= 2 && d.prices.winPct >= 0.6
+
+/** The label beside a team on Standings: how its manager trades, in a word or two. */
+export const scoutTag = (d: Dossier | undefined): string | null => (d ? [d.archetype.label, isSharp(d) ? 'sharp' : null].filter(Boolean).join(', ') : null)
+
+const MANY: Record<string, string> = { Dealer: 'dealers', Collector: 'collectors', 'Pick buyer': 'pick buyers', 'Pick seller': 'pick sellers', Quiet: 'who rarely trade', Balanced: 'with no strong lean' }
+const ONE: Record<string, string> = { Dealer: 'dealer', Collector: 'collector', 'Pick buyer': 'pick buyer', 'Pick seller': 'pick seller', Quiet: 'who rarely trades', Balanced: 'with no strong lean' }
+
+/** The league's managers in one line: who is worth your time. Null until a few have been read. */
+export function roomLine(ds: Dossier[]): string | null {
+  if (ds.length < 3) return null
+  const counts = new Map<string, number>()
+  for (const d of ds) counts.set(d.archetype.label, (counts.get(d.archetype.label) ?? 0) + 1)
+  const parts = [...counts].sort((a, b) => b[1] - a[1]).map(([label, n]) => `${n} ${(n === 1 ? ONE : MANY)[label] ?? label.toLowerCase()}`)
+  const sharp = ds.filter(isSharp).length
+  return `The room, from ${ds.length} managers read: ${parts.join(', ')}${sharp ? `; ${sharp} come${sharp === 1 ? 's' : ''} out ahead in most of their trades` : ''}.`
+}

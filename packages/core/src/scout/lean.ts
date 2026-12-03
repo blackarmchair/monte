@@ -7,10 +7,12 @@ import { busyHours, type Dossier } from './dossier'
 
 /** Multipliers on what this manager pays, by what scouting found. Modest: one manager's lean. */
 export const LEAN = {
-  /** held on several of their teams, or traded for more than once */
-  guy: 1.06,
+  /** held on several of their teams, or traded for more than once. The backtest shows they keep
+   *  trading for these players (2.5× another manager's list), not yet that they pay more: so this
+   *  is a nudge toward a likely buyer, and a measured premium (below) replaces it when there is one. */
+  guy: 1.04,
   /** and they have gone out and traded for him in more than one league */
-  chased: 1.08,
+  chased: 1.06,
   /** traded away in more than one league */
   fade: 0.94,
   /** a position they are heavy or light at across their teams */
@@ -95,23 +97,14 @@ export function pitch(d: Dossier, o: { give: Asset[]; get: Asset[]; hourOf?: (ms
   const giveGuys = in_(o.give, guys)
   const wantFades = in_(o.get, fades)
   const giveFades = in_(o.give, fades)
-  if (wantGuys.length) out.push({ tone: 'warn', text: `${names(wantGuys)} ${wantGuys.length === 1 ? 'is one of their guys' : 'are their guys'}: expect to pay over the market.` })
-  if (giveGuys.length) out.push({ tone: 'good', text: `${names(giveGuys)} ${giveGuys.length === 1 ? 'is one of their guys' : 'are their guys'}: you can ask for more.` })
+  if (wantGuys.length) out.push({ tone: 'warn', text: `${names(wantGuys)} ${wantGuys.length === 1 ? 'is one of their guys' : 'are their guys'}: they keep trading for ${wantGuys.length === 1 ? 'him' : 'them'}, so they may be slow to let ${wantGuys.length === 1 ? 'him' : 'them'} go.` })
+  if (giveGuys.length) out.push({ tone: 'good', text: `${names(giveGuys)} ${giveGuys.length === 1 ? 'is one of their guys' : 'are their guys'}: they keep trading for ${giveGuys.length === 1 ? 'him' : 'them'}, so they are a likely buyer.` })
   if (wantFades.length) out.push({ tone: 'good', text: `They have traded ${names(wantFades)} away elsewhere: likely available.` })
   if (giveFades.length) out.push({ tone: 'warn', text: `They have traded ${names(giveFades)} away elsewhere: they may not want ${giveFades.length === 1 ? 'him' : 'them'}.` })
 
   const s = d.shape
   if (s.sample.level >= 2 && o.give.length && o.get.length) {
-    // From their side: they take `give` and send `get`.
-    const fewerBack = o.give.length < o.get.length
-    const moreBack = o.give.length > o.get.length
-    if (s.consolidatePct >= 0.5) {
-      if (fewerBack) out.push({ tone: 'good', text: `They come away with fewer pieces in ${pct(s.consolidatePct)} of their trades, as they would here.` })
-      if (moreBack) out.push({ tone: 'warn', text: `They come away with fewer pieces in ${pct(s.consolidatePct)} of their trades; this hands them more. Lead with one asset.` })
-    } else if (s.spreadPct >= 0.5) {
-      if (moreBack) out.push({ tone: 'good', text: `They take more pieces back in ${pct(s.spreadPct)} of their trades, as they would here.` })
-      if (fewerBack) out.push({ tone: 'warn', text: `They take more pieces back in ${pct(s.spreadPct)} of their trades; this asks them to consolidate.` })
-    }
+    // Only the pick habit: the backtest found it carries forward. Consolidating does not, so it is not pitched on.
     const picksTo = o.give.filter(a => a.kind === 'pick').length - o.get.filter(a => a.kind === 'pick').length
     if (s.picksNet >= 0.4 && picksTo > 0) out.push({ tone: 'good', text: 'They gain picks in most of their trades, and this sends them picks.' })
     if (s.picksNet >= 0.4 && picksTo < 0) out.push({ tone: 'warn', text: 'They gain picks in most of their trades; this asks them for picks.' })
@@ -122,7 +115,7 @@ export function pitch(d: Dossier, o: { give: Asset[]; get: Asset[]; hourOf?: (ms
   if (d.counts.trades < 3) out.push({ tone: 'note', text: `Only ${d.counts.trades} trade${d.counts.trades === 1 ? '' : 's'} in ${d.counts.leagueSeasons} league-seasons: an offer may sit.` })
   else if (t.sample.level >= 1 && t.proposedPct != null) {
     const speed = t.answerHours != null ? ` and has accepted in ${hours(t.answerHours)}` : ''
-    if (t.proposedPct <= 0.35) out.push({ tone: 'note', text: `Rarely sends offers (${pct(t.proposedPct)} of their trades)${speed}: don't wait for one.` })
+    if (t.proposedPct <= 0.35) out.push({ tone: 'note', text: `Sent ${pct(t.proposedPct)} of the offers in their trades${speed}.` })
     else if (t.proposedPct >= 0.65) out.push({ tone: 'note', text: `Sends most of the offers in their trades (${pct(t.proposedPct)})${speed}.` })
     else if (speed) out.push({ tone: 'note', text: `Sends and answers about evenly${speed}.` })
     if (t.counterPct != null && t.counterPct >= 0.4) out.push({ tone: 'note', text: `${pct(t.counterPct)} of their trades came from a counter: leave room to be countered.` })

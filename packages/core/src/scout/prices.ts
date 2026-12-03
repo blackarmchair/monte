@@ -65,6 +65,8 @@ export type PriceRead = {
   /** what they gave up, over the market, in trades that brought in one of their guys */
   guyPremium: { n: number; median: number } | null
   ids: { won: string[]; lost: string[]; guyBuys: string[] }
+  /** each priced trade's edge, by trade id (the backtest reads these) */
+  edges: Record<string, number>
 }
 
 const median = (xs: number[]) => {
@@ -89,6 +91,7 @@ export function priceRead(priced: PricedTrade[], trades: ScoutTrade[], guys: Guy
     medianGap: median(priced.map(p => Math.abs(p.edge))),
     guyPremium: guyBuys.length >= 2 ? { n: guyBuys.length, median: median(guyBuys.map(p => -p.edge)) } : null,
     ids: { won: won.map(p => p.id), lost: lost.map(p => p.id), guyBuys: guyBuys.map(p => p.id) },
+    edges: Object.fromEntries(priced.map(p => [p.id, Math.round(p.edge * 1000) / 1000])),
   }
 }
 

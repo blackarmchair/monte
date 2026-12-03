@@ -307,7 +307,6 @@ function archetype(d: Pick<Dossier, 'guys' | 'shape' | 'activity' | 'counts'>): 
   if (counts.trades === 0 || rate < 0.75) return { label: 'Quiet', why: `${counts.trades} trade${counts.trades === 1 ? '' : 's'} across ${counts.leagueSeasons} league-season${counts.leagueSeasons === 1 ? '' : 's'}.` }
   const core = d.guys.filter(g => g.held >= 3 && g.held / g.of >= 0.5)
   if (core.length >= 3) return { label: 'Collector', why: `Holds ${core.length} players on half or more of their dynasty teams.` }
-  if (shape.sample.level >= 2 && shape.consolidatePct >= 0.5) return { label: 'Consolidator', why: `Came away with fewer pieces in ${pct(shape.consolidatePct)} of ${shape.sample.n} dynasty trades.` }
   if (shape.sample.level >= 2 && shape.picksNet >= 0.4) return { label: 'Pick buyer', why: `Gains ${shape.picksNet.toFixed(1)} picks a trade on average.` }
   if (shape.sample.level >= 2 && shape.picksNet <= -0.4) return { label: 'Pick seller', why: `Gives ${Math.abs(shape.picksNet).toFixed(1)} picks a trade on average.` }
   if (rate >= 5) return { label: 'Dealer', why: `About ${Math.round(rate)} trades per league each season.` }
@@ -327,7 +326,6 @@ function headline(d: Pick<Dossier, 'guys' | 'table' | 'shape' | 'counts' | 'fade
   const s = d.shape
   if (s.sample.level >= 1) {
     const bits = [
-      s.consolidatePct >= 0.5 ? 'usually comes away with fewer, better pieces' : s.spreadPct >= 0.5 ? 'usually takes more pieces back than they give' : null,
       s.picksNet >= 0.4 ? 'buys picks' : s.picksNet <= -0.4 ? 'sells picks' : null,
       s.ageDelta != null && s.ageDelta <= -1 ? 'gets younger' : s.ageDelta != null && s.ageDelta >= 1 ? 'gets older' : null,
     ].filter(Boolean)
