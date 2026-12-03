@@ -46,7 +46,8 @@ sections: League, Lineup, Trade, Players and Picks, plus a page for every player
   quiet: Monte sends no read receipt, so nobody sees that you've looked, and what's new is tracked
   in Monte. Send messages and reactions from here (sending marks the chat read in Sleeper, as does
   "Mark read in Sleeper"). Trade offers in a chat show Monte's values and its read when their
-  league is the open one. New messages notify you on desktop (checked every minute while Monte
+  league is the open one, and yours say whether they've been seen. A league chat's waivers, trades
+  and roster moves are cards, one per event. New messages notify you on desktop (checked every minute while Monte
   runs; clicking one opens the chat) and, if you turn it on, on the phone.
 - **Scouting.** Every team has a Scouting tab: how its manager trades in every league they play
   in, read from Sleeper's public data. Their guys and fades, how they bid on waivers, what they take
