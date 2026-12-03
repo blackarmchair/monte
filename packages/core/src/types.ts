@@ -128,6 +128,10 @@ export type Settings = {
   watchOnline?: import('./presence').WatchedUser[]
   /** their last-read markers and when each was last announced */
   presence?: import('./presence').PresenceState
+  /** scout every manager in the open league in the background, so trades are priced for the person.
+   *  Desktop: on unless turned off. Phone: off until turned on (a league is a few thousand requests);
+   *  the manager you are trading with is always read. */
+  scoutLeague?: boolean
   /** friends looked at in guest mode, newest first (see guest.ts) */
   recentGuests?: import('./guest').Guest[]
   /** leagues hidden from Monte: not listed, no alerts, left out of the track record */

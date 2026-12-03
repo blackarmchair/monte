@@ -190,6 +190,20 @@ export default function Trade() {
                     ))}
                   </div>
                 )}
+                {x.partner != null && (
+                  <div className="stack" style={{ gap: 2 }}>
+                    <span className="small" style={{ fontWeight: 700 }}>
+                      How to pitch it
+                    </span>
+                    {x.pitch == null && <span className="small mute">Reading how they trade in their other leagues…</span>}
+                    {x.pitch?.length === 0 && <span className="small mute">Nothing in how they trade elsewhere bears on this offer.</span>}
+                    {x.pitch?.slice(0, 6).map(p => (
+                      <span key={p.text} className="small" style={{ color: p.tone === 'good' ? 'var(--pos)' : p.tone === 'warn' ? 'var(--warn)' : 'var(--mute)' }}>
+                        {p.text}
+                      </span>
+                    ))}
+                  </div>
+                )}
                 <div className="stack" style={{ gap: 8 }}>
                   <span style={{ fontWeight: 700 }}>Your roster after</span>
                   <HeatTiles

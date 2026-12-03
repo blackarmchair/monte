@@ -301,7 +301,7 @@ function StatsTab({ p, usage }: { p: PlayerInfo; usage: Usage | undefined }) {
 }
 
 function TradeTab({ id, name, owner }: { id: string; name: string; owner: number | null }) {
-  const { context, go } = useApp()
+  const { context, go, setTrade, scoutLeft } = useApp()
   const x = useTrade()
   const add = useAddToTrade()
   const a = x.byId.get(id)
@@ -315,6 +315,8 @@ function TradeTab({ id, name, owner }: { id: string; name: string; owner: number
     return x.findDeals([], 2, 40).find(dl => dl.get.some(g => g.id === id)) ?? null
   }, [a?.id, yours, x.assets]) // eslint-disable-line react-hooks/exhaustive-deps
   const v = deal && verdictText(deal.verdict)
+  // Yours: the league-mates who pay over the market for him (their team, and how they trade elsewhere).
+  const buyers = yours && a ? x.buyers(a).slice(0, 3) : []
   const line =
     owner == null
       ? `${name} is not on a team here.`
@@ -332,6 +334,35 @@ function TradeTab({ id, name, owner }: { id: string; name: string; owner: number
           <Claim id={id} name={name} />
         ) : null}
       </div>
+      {yours && a && (buyers.length > 0 || scoutLeft > 0) && (
+        <div className="stack" style={{ gap: 6 }}>
+          <span className="small" style={{ fontWeight: 700 }}>
+            Who pays most for him here
+          </span>
+          {buyers.map(b => (
+            <button
+              key={b.rid}
+              className="gcard"
+              title={`Start a trade with ${b.name}`}
+              onClick={() => {
+                setTrade(() => ({ partner: b.rid, give: [a.id], get: [] }))
+                go('trade')
+              }}
+              style={{ padding: '10px 14px', borderRadius: 14, flexDirection: 'column', alignItems: 'flex-start', gap: 2 }}
+            >
+              <span style={{ fontWeight: 700 }}>
+                {b.name} <span style={{ color: 'var(--pos)' }}>+{Math.round((b.mult - 1) * 100)}%</span>
+              </span>
+              {b.why.map(w => (
+                <span key={w} className="small mute" style={{ textAlign: 'left' }}>
+                  {w}
+                </span>
+              ))}
+            </button>
+          ))}
+          {scoutLeft > 0 && <span className="small mute">Still reading how {scoutLeft} league-mate{scoutLeft === 1 ? ' trades' : 's trade'} elsewhere…</span>}
+        </div>
+      )}
       {deal && v && (
         <button
           onClick={() => {

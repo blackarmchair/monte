@@ -86,7 +86,11 @@ export type StrategyCtx = {
   spotCost: number
   /** in-season positional PPG rank a player must beat to be a weekly starter in this league */
   starterLine: Record<string, number>
+  /** what scouting says this manager pays over or under the market for an asset (scout/lean.ts) */
+  scout?: ScoutDemand
 }
+/** A manager's own lean on an asset, from how they trade in every league they play in. */
+export type ScoutDemand = (a: Asset, rid: number, name: string) => Array<{ text: string; x: number }>
 export type IdeaDeal = Package & { partner: number; give: Asset[] }
 export type Idea = {
   kind: 'sell' | 'buy'
@@ -287,7 +291,7 @@ export type Demand = { mult: number; why: string[]; parts: Array<{ text: string;
  * at a position is the market value of a team's would-be starters there (as many as the league
  * starts per team), against the league median.
  */
-export function demandModel(c: { assets: Asset[]; teams: StrategyTeam[]; phase: Phase; starterLine: Record<string, number>; teamCount: number }) {
+export function demandModel(c: { assets: Asset[]; teams: StrategyTeam[]; phase: Phase; starterLine: Record<string, number>; teamCount: number; scout?: ScoutDemand }) {
   const POS = ['QB', 'RB', 'WR', 'TE']
   const modes = new Map(c.teams.map(t => [t.roster_id, teamMode(t, c.phase)]))
   const strength = new Map<string, number>()
@@ -337,6 +341,8 @@ export function demandModel(c: { assets: Asset[]; teams: StrategyTeam[]; phase: 
       const hole = mode !== 'rebuild' && t?.holes.find(h => h.pos === a.pos && h.name !== a.name)
       if (hole) add(DEMAND.hole, `${nm} is without ${hole.name} (${hole.status}) this week`)
     }
+    // The person, after the situation: who they hold and chase everywhere, inside the same cap.
+    for (const q of c.scout?.(a, rid, nm) ?? []) add(q.x, q.text)
     const out = { mult: Math.min(1 + DEMAND_CAP, Math.max(1 - DEMAND_CAP, m)), why: parts.map(q => q.text), parts }
     cache.set(key, out)
     return out
@@ -527,4 +533,16 @@ function bestSale(a: Asset, pool: Asset[], p: EvalParams): Package | null {
   if (bi < 0) return null
   const get = bj < 0 ? [pool[bi]] : [pool[bi], pool[bj]]
   return { get, verdict: evaluate([a], get, p) }
+}
+
+/** The teams that pay over the market for an asset, the keenest first, with why. */
+export function buyersFor(a: Asset, rids: number[], demand: (a: Asset, rid: number) => Demand): Array<{ rid: number; mult: number; why: string[] }> {
+  return rids
+    .filter(rid => rid !== a.owner)
+    .map(rid => {
+      const d = demand(a, rid)
+      return { rid, mult: d.mult, why: d.parts.filter(q => q.x > 1).map(q => q.text) }
+    })
+    .filter(b => b.mult > 1.005 && b.why.length > 0)
+    .sort((x, y) => y.mult - x.mult)
 }

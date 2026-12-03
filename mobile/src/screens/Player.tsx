@@ -414,7 +414,7 @@ function StatsTab({ p, usage, proj }: { p: PlayerInfo; usage: number | null; pro
 
 function TradeTab({ id, name, owner }: { id: string; name: string; owner: number | null }) {
   const t = useTheme()
-  const { context, openTrade } = useApp()
+  const { context, openTrade, setTrade, scoutLeft } = useApp()
   const x = useTrade()
   const add = useAddToTrade()
   const a = x.byId.get(id)
@@ -428,6 +428,8 @@ function TradeTab({ id, name, owner }: { id: string; name: string; owner: number
     return x.findDeals([], 2, 40).find(dl => dl.get.some(g => g.id === id)) ?? null
   }, [a?.id, yours, x.assets]) // eslint-disable-line react-hooks/exhaustive-deps
   const v = deal && verdictText(deal.verdict)
+  // Yours: the league-mates who pay over the market for him (their team, and how they trade elsewhere).
+  const buyers = yours && a ? x.buyers(a).slice(0, 3) : []
   const line =
     owner == null
       ? `${name} is not on a team here.`
@@ -444,6 +446,40 @@ function TradeTab({ id, name, owner }: { id: string; name: string; owner: number
       ) : owner == null && context ? (
         <Claim id={id} name={name} />
       ) : null}
+      {yours && a && (buyers.length > 0 || scoutLeft > 0) && (
+        <View style={{ gap: 6 }}>
+          <T v="bold" size={13}>
+            Who pays most for him here
+          </T>
+          {buyers.map(b => (
+            <Card
+              key={b.rid}
+              gap={2}
+              onPress={() => {
+                setTrade(() => ({ partner: b.rid, give: [a.id], get: [] }))
+                openTrade()
+              }}
+            >
+              <T v="bold">
+                {b.name}{' '}
+                <T v="bold" c="pos">
+                  +{Math.round((b.mult - 1) * 100)}%
+                </T>
+              </T>
+              {b.why.map(w => (
+                <T key={w} v="small" c="mute">
+                  {w}
+                </T>
+              ))}
+            </Card>
+          ))}
+          {scoutLeft > 0 && (
+            <T v="small" c="mute">
+              Still reading how {scoutLeft} league-mate{scoutLeft === 1 ? ' trades' : 's trade'} elsewhere…
+            </T>
+          )}
+        </View>
+      )}
       {deal && v && (
         <Card
           gap={4}

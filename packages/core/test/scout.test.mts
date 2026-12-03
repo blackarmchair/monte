@@ -251,3 +251,55 @@ describe('scouting view', () => {
     assert.equal(quiet.shape.length, 0)
   })
 })
+
+describe('scouting at the trade table', async () => {
+  const { scoutLean, pitch, LEAN } = await import('../src/scout/lean.ts')
+  const { demandModel, buyersFor } = await import('../src/strategy.ts')
+  const asset = (id: string, o: Record<string, unknown> = {}) => ({ id, kind: 'player', name: meta[id]?.full_name ?? id, pos: meta[id]?.position ?? '', team: meta[id]?.team ?? '', age: meta[id]?.age ?? null, owner: 2, sheet: 5000, val: 5000, market: 5000, ...o }) as any
+  const pickAsset = { id: 'pick:2027:1:2', kind: 'pick', name: '2027 1st', pos: 'Picks', team: '', age: null, owner: 2, sheet: 4000, val: 4000, market: 4000 } as any
+  // Holds a on three of three, traded for b in two leagues, sold d in two, and buys picks.
+  const buyB = () => trade({ creator: 'u2', created: HOUR, updated: 3 * HOUR, adds: { b: 1 }, drops: { b: 2 }, picks: [{ season: '2027', round: 1, orig: 2, to: 1, from: 2 }] })
+  const sellD = () => trade({ adds: { d: 2 }, drops: { d: 1 }, picks: [{ season: '2027', round: 2, orig: 2, to: 1, from: 2 }] })
+  const d = buildDossier({
+    userId: ME,
+    events: events([blob('1', { mine: ['a'], tx: [buyB(), sellD(), sellD()] }), blob('2', { mine: ['a'], tx: [buyB(), sellD(), sellD()] }), blob('3', { mine: ['a'] })]),
+    meta,
+    seasons: ['2026'],
+    failed: 0,
+    asOf: 'now',
+  })
+
+  it('prices their guys up, their fades down, and picks by their habit', () => {
+    const lean = scoutLean(d)
+    assert.deepEqual(lean(asset('a'), 'Sam').map(p => p.x), [LEAN.guy])
+    assert.match(lean(asset('a'), 'Sam')[0].text, /Sam holds him on 3 of 3 teams/)
+    assert.deepEqual(lean(asset('b'), 'Sam').map(p => p.x), [LEAN.chased])
+    assert.ok(lean(asset('d'), 'Sam')[0].x < 1)
+    assert.deepEqual(lean(pickAsset, 'Sam').map(p => p.x), [LEAN.picks])
+    assert.deepEqual(lean(asset('c'), 'Sam'), [])
+  })
+
+  it('feeds the demand model inside its cap, and ranks who pays most', () => {
+    const teams = [1, 2, 3].map(rid => ({ roster_id: rid, name: `T${rid}`, wins: 5, losses: 5, full: false, playoffPct: 0.5, holes: [] }))
+    const lean = scoutLean(d)
+    const demand = demandModel({ assets: [], teams, phase: 'inSeason', starterLine: {}, teamCount: 3, scout: (a, rid, nm) => (rid === 1 ? lean(a, nm) : []) })
+    const a = asset('a', { owner: 2 })
+    // The same team situation for both, so the only difference is what scouting adds.
+    assert.ok(Math.abs(demand(a, 1).mult / demand(a, 3).mult - LEAN.guy) < 1e-9)
+    assert.ok(demand(a, 1).why.some(w => w.startsWith('T1 holds him on 3 of 3 teams (+6%)')))
+    assert.equal(buyersFor(a, [1, 2, 3], demand)[0].rid, 1)
+    const capped = demandModel({ assets: [], teams, phase: 'inSeason', starterLine: {}, teamCount: 3, scout: () => [{ x: 1.5, text: 'x' }] })
+    assert.equal(capped(a, 1).mult, 1.2)
+  })
+
+  it('pitches the offer on the table', () => {
+    const texts = (give: any[], get: any[]) => pitch(d, { give, get }).map(p => `${p.tone}: ${p.text}`)
+    const want = texts([pickAsset], [asset('a')])
+    assert.ok(want.some(t => /^warn: Alpha Wideout is one of their guys/.test(t)))
+    assert.ok(want.some(t => /^good: They gain picks/.test(t)))
+    assert.ok(texts([asset('d')], [asset('c')]).some(t => /^warn: They have traded Delta End away/.test(t)))
+    assert.ok(texts([asset('b')], [asset('c')]).some(t => /^good: Bravo Back is one of their guys/.test(t)))
+    // With nothing on the table it is how they trade in general.
+    assert.ok(texts([], []).some(t => /^note: /.test(t)))
+  })
+})

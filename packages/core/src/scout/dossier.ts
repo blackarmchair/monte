@@ -33,7 +33,8 @@ export type GuyRow = {
   tradeIds: string[]
 }
 export type FadeRow = { id: string; name: string; pos: string; team: string; /** dynasty leagues where they traded him away */ sold: number; held: number; tradeIds: string[] }
-export type TypeNote = { key: string; title: string; detail: string }
+/** `lean`: more (+1) or less (−1) of it than the teams around them; `subject`: the position or NFL team. */
+export type TypeNote = { key: string; kind: 'pos' | 'age' | 'youth' | 'team'; lean: 1 | -1; subject?: string; title: string; detail: string }
 export type Mode = 'contend' | 'middle' | 'rebuild'
 
 export type Dossier = {
@@ -190,18 +191,18 @@ export function theirTypes(ev: ScoutEvents, meta: ScoutMeta, weigh: (id: string)
     const a = (mine.pos[p] ?? 0) / mine.w
     const b = (base.pos[p] ?? 0) / base.w
     if (Math.abs(a - b) >= POS_GAP)
-      out.push({ key: `pos-${p}`, title: a > b ? `Heavy at ${p}` : `Light at ${p}`, detail: `${pct(a)} of their roster value is ${p}, against ${pct(b)} for the teams around them.`, size: Math.abs(a - b) / POS_GAP })
+      out.push({ key: `pos-${p}`, kind: 'pos', lean: a > b ? 1 : -1, subject: p, title: a > b ? `Heavy at ${p}` : `Light at ${p}`, detail: `${pct(a)} of their roster value is ${p}, against ${pct(b)} for the teams around them.`, size: Math.abs(a - b) / POS_GAP })
   }
   if (mine.age != null && base.age != null && Math.abs(mine.age - base.age) >= AGE_GAP)
-    out.push({ key: 'age', title: mine.age < base.age ? 'Runs young' : 'Runs old', detail: `Their rosters average ${mine.age.toFixed(1)} years old by value, against ${base.age.toFixed(1)}.`, size: Math.abs(mine.age - base.age) / AGE_GAP })
+    out.push({ key: 'age', kind: 'age', lean: mine.age > base.age ? 1 : -1, title: mine.age < base.age ? 'Runs young' : 'Runs old', detail: `Their rosters average ${mine.age.toFixed(1)} years old by value, against ${base.age.toFixed(1)}.`, size: Math.abs(mine.age - base.age) / AGE_GAP })
   if (Math.abs(mine.youth - base.youth) >= YOUTH_GAP)
-    out.push({ key: 'youth', title: mine.youth > base.youth ? 'Loads up on rookies and second-years' : 'Avoids rookies and second-years', detail: `${pct(mine.youth)} of their roster value is in a first or second season, against ${pct(base.youth)}.`, size: Math.abs(mine.youth - base.youth) / YOUTH_GAP })
+    out.push({ key: 'youth', kind: 'youth', lean: mine.youth > base.youth ? 1 : -1, title: mine.youth > base.youth ? 'Loads up on rookies and second-years' : 'Avoids rookies and second-years', detail: `${pct(mine.youth)} of their roster value is in a first or second season, against ${pct(base.youth)}.`, size: Math.abs(mine.youth - base.youth) / YOUTH_GAP })
   // One NFL team all over their rosters: counted in roster spots, since a homer keeps the backups too.
   const top = [...mine.teams.entries()].sort((a, b) => b[1] - a[1])[0]
   if (top && top[1] >= TEAM_MIN && mine.n && base.n) {
     const lift = top[1] / mine.n / Math.max(1e-9, (base.teams.get(top[0]) ?? 0) / base.n)
     // Always kept when found: it is a different kind of read from the roster-shape ones.
-    if (lift >= TEAM_LIFT) out.push({ key: 'team', title: `Collects ${top[0]} players`, detail: `${top[1]} ${top[0]} players across ${holds.length} teams, ${lift >= 10 ? 'far more than' : `${lift.toFixed(1)}× what`} the teams around them hold.`, size: Infinity })
+    if (lift >= TEAM_LIFT) out.push({ key: 'team', kind: 'team', lean: 1, subject: top[0], title: `Collects ${top[0]} players`, detail: `${top[1]} ${top[0]} players across ${holds.length} teams, ${lift >= 10 ? 'far more than' : `${lift.toFixed(1)}× what`} the teams around them hold.`, size: Infinity })
   }
   return out
     .sort((a, b) => b.size - a.size)

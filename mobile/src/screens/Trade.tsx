@@ -399,6 +399,28 @@ function TradeSheet() {
           ))}
         </View>
       )}
+      {x.partner != null && (
+        <View style={{ gap: 2 }}>
+          <T v="bold" size={13}>
+            How to pitch it
+          </T>
+          {x.pitch == null && (
+            <T v="small" c="mute">
+              Reading how they trade in their other leagues…
+            </T>
+          )}
+          {x.pitch?.length === 0 && (
+            <T v="small" c="mute">
+              Nothing in how they trade elsewhere bears on this offer.
+            </T>
+          )}
+          {x.pitch?.slice(0, 6).map(p => (
+            <T key={p.text} v="small" c={p.tone === 'good' ? 'pos' : p.tone === 'warn' ? 'warn' : 'mute'}>
+              {p.text}
+            </T>
+          ))}
+        </View>
+      )}
 
       <T v="bold" size={16}>
         Your roster after

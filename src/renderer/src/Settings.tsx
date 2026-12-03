@@ -94,6 +94,15 @@ export default function Settings() {
         </span>
         <Toggle on={hide} />
       </button>
+      <button style={{ ...line, padding: '14px 18px', width: '100%' }} onClick={() => void setSettings({ scoutLeague: settings.scoutLeague === false })} role="switch" aria-checked={settings.scoutLeague !== false}>
+        <span className="stack" style={{ flex: 1 }}>
+          <span style={{ fontWeight: 600 }}>Scout the league</span>
+          <span className="small mute">
+            Reads how every manager in the open league trades in their other leagues, in the background, so trades and ideas are priced for the person. Off, only the manager you’re trading with is read.
+          </span>
+        </span>
+        <Toggle on={settings.scoutLeague !== false} />
+      </button>
       <div style={line}>
         <span className="stack" style={{ flex: 1 }}>
           <span style={{ fontWeight: 600 }}>Simulations</span>

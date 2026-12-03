@@ -8,6 +8,13 @@ tab on Team (your own team included). Not yet built from those phases: the whole
 crawl (a manager is read when their tab is opened), a Scouting section in Settings, and the lineup
 neglect part of the activity read. `scripts/scout-probe.mts` prints a manager's dossier from live data.
 
+**Phase 2 (2026-12-03):** built on both apps. Scouting feeds `demandModel` (`scout/lean.ts`), so
+Build's verdict, "How they see it" and every idea price the person; Build has "How to pitch it";
+a player of yours lists who pays most for him; the open league is scanned in the background
+(Settings, Scout the league: on by default on desktop, off on the phone, where only your trade
+partner is read). Not built: per-partner Market influence (that is Phase 5's fitted lean) and the
+acceptance read as three levels.
+
 ## The idea
 
 Every manager in your league is also a manager in other leagues, and Sleeper publishes what they do

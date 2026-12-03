@@ -117,6 +117,20 @@ export default function Settings() {
         </View>
         <Toggle on={hide} />
       </Pressable>
+      <Pressable
+        onPress={() => setSettings({ scoutLeague: !settings.scoutLeague })}
+        style={({ pressed }) => [line, { paddingVertical: 14, opacity: pressed ? 0.85 : 1 }]}
+        accessibilityRole="switch"
+        accessibilityState={{ checked: !!settings.scoutLeague }}
+      >
+        <View style={{ flex: 1 }}>
+          <T v="semi">Scout the league</T>
+          <T v="small" c="mute">
+            Reads how every manager in the open league trades in their other leagues, in the background, so trades and ideas are priced for the person. A few thousand requests the first time. Off, only the manager you’re trading with is read.
+          </T>
+        </View>
+        <Toggle on={!!settings.scoutLeague} />
+      </Pressable>
       <View style={line}>
         <View style={{ flex: 1 }}>
           <T v="semi">Simulations</T>

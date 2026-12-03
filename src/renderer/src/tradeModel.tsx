@@ -9,7 +9,8 @@ import { evaluate, findPackages, pickValues, positionRatios, vacuum, type Asset,
 import { projectedSlots } from '@shared/slots'
 import type { TradeTx } from '@shared/leagueWeek'
 import { offerSides, offerVerdictText, type OfferSides } from '@shared/offers'
-import { avoid, buildIdeas, demandModel, findGives, giveWarnings, heldPick, shortlist, teamMode, type Ideas, type Mode } from '@shared/strategy'
+import { buyersFor, avoid, buildIdeas, demandModel, findGives, giveWarnings, heldPick, shortlist, teamMode, type Ideas, type ScoutDemand, type Mode } from '@shared/strategy'
+import { pitch as scoutPitch, scoutLean, type Pitch } from '@shared/scout/lean'
 import { anonTrades } from './names'
 import { EMPTY_TRADE, useApp } from './store'
 import { kfmt, ORD } from './ui'
@@ -52,6 +53,10 @@ type Trade = {
   fitWarnings: string[]
   /** why the partner values this trade differently from the market (their team, their needs) */
   theirView: string[]
+  /** how to put this offer to the partner, from scouting; null while their dossier isn't read yet */
+  pitch: Pitch[] | null
+  /** league-mates who pay over the market for this asset, the keenest first */
+  buyers: (a: Asset) => Array<{ rid: number; name: string; mult: number; why: string[] }>
   groups: Array<{ g: string; before: number; after: number }>
   toggle: (id: string) => void
   remove: (id: string) => void
@@ -91,7 +96,7 @@ export function useTrade(): Trade {
 }
 
 export function TradeProvider({ children }: { children: ReactNode }) {
-  const { context, settings, setSettings, bbBase: bb, runBB, trade, setTrade, dataVersion, sheet, hide, tradeWith } = useApp()
+  const { context, settings, setSettings, bbBase: bb, runBB, trade, setTrade, dataVersion, sheet, hide, tradeWith, scouts, wantScout } = useApp()
   const leagueId = context?.league.league_id ?? ''
   const saveTimer = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearTimeout(saveTimer.current), [])
@@ -173,9 +178,15 @@ export function TradeProvider({ children }: { children: ReactNode }) {
     const odds = new Map(bb.result?.teams.map(t => [t.roster_id, t.playoffPct / 100]))
     return (d?.teams ?? []).map(t => ({ ...t, playoffPct: odds.get(t.roster_id) ?? null }))
   }, [d, bb.result])
+  // What scouting adds for each manager whose dossier is in: who they hold, chase and fade everywhere.
+  const ownerOf = useMemo(() => new Map((context?.rosters ?? []).map(r => [r.roster_id, r.owner_id ?? undefined])), [context])
+  const scout = useMemo<ScoutDemand>(() => {
+    const leans = new Map([...ownerOf].flatMap(([rid, owner]) => (owner && scouts[owner] ? [[rid, scoutLean(scouts[owner])] as const] : [])))
+    return (a, rid, nm) => leans.get(rid)?.(a, nm) ?? []
+  }, [ownerOf, scouts])
   const demand = useMemo(
-    () => (d ? demandModel({ assets, teams: sTeams, phase: d.phase, starterLine: d.starterLine, teamCount: d.teams.length }) : null),
-    [assets, sTeams, d],
+    () => (d ? demandModel({ assets, teams: sTeams, phase: d.phase, starterLine: d.starterLine, teamCount: d.teams.length, scout }) : null),
+    [assets, sTeams, d, scout],
   )
   const demandOf = (rid: number) => (demand ? (a: Asset) => demand(a, rid).mult : undefined)
   const meFull = !!d?.teams.find(x => x.roster_id === me)?.full
@@ -183,6 +194,11 @@ export function TradeProvider({ children }: { children: ReactNode }) {
   const verdict = params && give.length && get.length ? evaluate(give, get, params) : null
   const { label, tone } = verdictText(verdict)
   const theirView = demand && partner != null ? [...new Set([...give, ...get].flatMap(a => demand(a, partner).why))] : []
+  // The partner's dossier is read ahead of everyone else's.
+  const partnerOwner = partner != null ? ownerOf.get(partner) : undefined
+  useEffect(() => wantScout(partnerOwner, true), [partnerOwner, wantScout])
+  const partnerDossier = partnerOwner ? scouts[partnerOwner] : undefined
+  const pitch = partner == null ? null : partnerDossier ? scoutPitch(partnerDossier, { give, get }) : null
 
   // Roster value by position, before and after, in your valuation.
   const groups = POS_GROUPS.map(g => {
@@ -233,6 +249,7 @@ export function TradeProvider({ children }: { children: ReactNode }) {
           gamma: d.gamma,
           spotCost: d.spotCost,
           starterLine: d.starterLine,
+          scout,
         })
 
   const remove = (id: string) => setTrade(x => ({ ...x, give: x.give.filter(y => y !== id), get: x.get.filter(y => y !== id) }))
@@ -307,6 +324,8 @@ export function TradeProvider({ children }: { children: ReactNode }) {
     extra,
     fitWarnings,
     theirView,
+    pitch,
+    buyers: a => (demand && d ? buyersFor(a, d.teams.map(t => t.roster_id).filter(rid => rid !== me), demand).map(b => ({ ...b, name: teamName(b.rid) })) : []),
     groups,
     toggle,
     remove,

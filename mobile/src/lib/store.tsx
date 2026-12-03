@@ -8,6 +8,7 @@ import type { BBResult, LeagueContext, LeagueSummary, PickOddsOpts, PWOPRResult,
 import { anonBB, anonContext, leagueLabel } from '@monte/core/names'
 import { rosterSig } from '@monte/core/simCache'
 import { guestView, rememberGuest, splitGuestPatch, type Guest, type GuestLocal } from '@monte/core/guest'
+import type { Dossier } from '@monte/core/scout/dossier'
 import { monte, type SheetInfo } from './monte'
 
 export type TradeState = {
@@ -94,6 +95,12 @@ type App = {
   /** connect Sleeper for sending trade offers; resolves to an error message, or null */
   connectSleeper: (token: string) => Promise<string | null>
   disconnectSleeper: () => Promise<void>
+  /** scouting dossiers read so far this session, by Sleeper user id */
+  scouts: Record<string, Dossier>
+  /** managers still waiting to be read */
+  scoutLeft: number
+  /** read this manager's dossier if it isn't here yet; `first` jumps the queue */
+  wantScout: (userId: string | null | undefined, first?: boolean) => void
   /** the friend whose leagues are open in guest mode, or null for your own */
   guest: Guest | null
   /** look at a friend's leagues as theirs: reads only, nothing sent to Sleeper or saved as yours */
@@ -217,6 +224,49 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const r = await monte.runPwopr(leagueId)
     setPW(m => ({ ...m, [leagueId]: r.ok ? { result: r.value } : { ...m[leagueId], busy: false, error: r.error } }))
   }, [])
+
+  // Scouting: dossiers are read one manager at a time (the service paces the requests), the one
+  // asked for `first` ahead of the rest. A failed read can be asked for again.
+  const [scouts, setScouts] = useState<Record<string, Dossier>>({})
+  const [scoutLeft, setScoutLeft] = useState(0)
+  const scoutQ = useRef<string[]>([])
+  const scoutAsked = useRef(new Set<string>())
+  const scoutBusy = useRef(false)
+  const pumpScouts = useCallback(async () => {
+    if (scoutBusy.current) return
+    scoutBusy.current = true
+    while (scoutQ.current.length) {
+      const id = scoutQ.current.shift()!
+      const r = await monte.scout(id)
+      if (r.ok) setScouts(m => ({ ...m, [id]: r.value }))
+      else scoutAsked.current.delete(id)
+      setScoutLeft(scoutQ.current.length)
+    }
+    scoutBusy.current = false
+  }, [])
+  const wantScout = useCallback(
+    (userId: string | null | undefined, first = false) => {
+      if (!userId) return
+      const q = scoutQ.current
+      if (scoutAsked.current.has(userId)) {
+        if (first && q.includes(userId)) scoutQ.current = [userId, ...q.filter(x => x !== userId)]
+        return
+      }
+      scoutAsked.current.add(userId)
+      if (first) q.unshift(userId)
+      else q.push(userId)
+      setScoutLeft(scoutQ.current.length)
+      void pumpScouts()
+    },
+    [pumpScouts],
+  )
+  // The whole league in the background, once its rosters are in (see Settings.scoutLeague).
+  const scoutLeague = settings?.scoutLeague === true
+  const scoutLeagueId = rawContext?.league.league_id
+  useEffect(() => {
+    if (!scoutLeague || !rawContext) return
+    for (const r of rawContext.rosters) if (r.roster_id !== rawContext.myRosterId) wantScout(r.owner_id)
+  }, [scoutLeague, scoutLeagueId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const hide = !!settings?.hideNames
   const id = rawContext?.league.league_id ?? null
@@ -352,6 +402,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     async disconnectSleeper() {
       setSettingsState(await monte.disconnectSleeper())
     },
+    scouts,
+    scoutLeft,
+    wantScout,
     guest,
     openGuest(g) {
       // Looking yourself up is just your own leagues.
