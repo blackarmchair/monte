@@ -13,7 +13,7 @@ import { buildRanks, boardIndex } from './ranks'
 import { rosterSig, simCacheKey, simResultFresh } from './simCache'
 import { findDms, readMarkers, type Chat, type Read, type WatchedUser } from './presence'
 import { buildTradeDm, postTradeDm } from './sleeperTradeDm'
-import { fetchDms, fetchLeagueThreads, fetchThread, markRead, sendMessage, setReaction, sortThreads, type ChatInbox, type ChatMessage, type ChatPage, type ChatRef, type ChatThread } from './chat'
+import { fetchDms, fetchLeagueThreads, fetchThread, markRead, sendMessage, setReaction, sortThreads, withOfferStates, type ChatInbox, type ChatMessage, type ChatPage, type ChatRef, type ChatThread, type LeagueOffers } from './chat'
 import { addFreeAgent, bidProblem, cancelClaim, claimProblem, irProblem, isOnWaivers, liveRosters, moveIr, submitClaim, updateClaimBid, type AddResult, type ClaimRef, type IrMove, type WaiverClaim } from './sleeperWaivers'
 import { buildWaiverDesk, fetchLegTransactions, fetchPendingClaims, pendingClaimsIn, type WaiverDesk } from './waivers'
 import { claimAlerts, deadlineAlerts, faabLeft, lineupAlerts, tokenAlerts, waiverResultAlerts, type Alert, type WeekPlayer } from './alerts'
@@ -472,6 +472,35 @@ export function createMonteService(host: Host) {
   }
 
   /** Your leagues this season, less any hidden in Settings: those send no alerts and stay out of the track record. */
+  // A league's open offers (yours, by session) and completed trades, by transaction id, for the
+  // offer cards in a DM. An open chat asks every few seconds, so one read serves two minutes.
+  const OFFERS_MS = 2 * 60 * 1000
+  const offersCache = new Map<string, { at: number; value: Promise<LeagueOffers | null> }>()
+  function leagueOffers(leagueId: string, token: string): Promise<LeagueOffers | null> {
+    const hit = offersCache.get(leagueId)
+    if (hit && Date.now() - hit.at < OFFERS_MS) return hit.value
+    const at = Date.now()
+    const value = (async (): Promise<LeagueOffers | null> => {
+      try {
+        const state = await sleeper<any>('/state/nfl')
+        const week = Math.max(1, Math.min(18, Number(state.display_week || state.week) || 1))
+        // Completed trades from every week (a card can be from an earlier season's league, long finished); open ones only where they can be.
+        const [byLeg, pending] = await Promise.all([
+          Promise.all(Array.from({ length: 18 }, (_, i) => sleeper<any[]>(`/league/${leagueId}/transactions/${i + 1}`).catch(() => [] as any[]))),
+          fetchPending(leagueId, Array.from({ length: week }, (_, i) => i + 1), token),
+        ])
+        const done = byLeg.flat().filter(t => t?.type === 'trade' && t.status === 'complete').map(t => String(t.transaction_id))
+        return { open: pending.map(t => String(t.transaction_id)), done, at }
+      } catch (e) {
+        offersCache.delete(leagueId)
+        if (e instanceof SleeperAuthError) throw e
+        return null
+      }
+    })()
+    offersCache.set(leagueId, { at, value })
+    return value
+  }
+
   async function shownLeagues(userId: string, season: string | number): Promise<any[]> {
     const [leagues, settings] = await Promise.all([sleeper<any[]>(`/user/${userId}/leagues/nfl/${season}`), host.settings()])
     const hidden = new Set(settings.hiddenLeagues ?? [])
@@ -1042,9 +1071,18 @@ export function createMonteService(host: Host) {
       return { threads: sortThreads([...dms, ...chats]), note }
     },
 
-    /** One page of a chat, oldest first; `before` asks for the page older than that message. Sends no read receipt. */
-    chatThread(userId: string, token: string, ref: ChatRef, before?: string): Promise<ChatPage> {
-      return fetchThread(ref, userId, token, before)
+    /**
+     * One page of a chat, oldest first; `before` asks for the page older than that message. Sends no
+     * read receipt. A DM's offer cards are marked with where each offer stands now, league by league;
+     * a league whose trades can't be read just leaves its cards unmarked.
+     */
+    async chatThread(userId: string, token: string, ref: ChatRef, before?: string): Promise<ChatPage> {
+      const page = await fetchThread(ref, userId, token, before)
+      if (ref.type !== 'dm') return page
+      const leagueIds = [...new Set(page.messages.map(m => (m.attachment?.kind === 'trade' ? m.attachment.leagueId : '')).filter(Boolean))]
+      if (!leagueIds.length) return page
+      const found = await Promise.all(leagueIds.map(id => leagueOffers(id, token)))
+      return { ...page, messages: withOfferStates(page.messages, Object.fromEntries(leagueIds.map((id, i) => [id, found[i]]))) }
     },
 
     /**

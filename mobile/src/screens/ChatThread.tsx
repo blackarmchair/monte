@@ -6,7 +6,7 @@ import { AppState, FlatList, Linking, Pressable, TextInput, View } from 'react-n
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Image } from 'expo-image'
 import { useFocusEffect } from 'expo-router'
-import { chatDay, chatTime, mergeLatest, mergeMessages, messageWords, moveLabel, REACTION_CHOICES, reactionLabel, seenState, unreadInSleeper, withReaction, type ChatMessage, type ChatMove, type ChatPage, type ChatThread as Thread, type ChatTrade } from '@monte/core/chat'
+import { chatDay, chatTime, mergeLatest, mergeMessages, messageWords, moveLabel, offerStateLabel, REACTION_CHOICES, reactionLabel, seenState, unreadInSleeper, withReaction, type ChatMessage, type ChatMove, type ChatPage, type ChatThread as Thread, type ChatTrade } from '@monte/core/chat'
 import type { TradeAssetMove } from '@monte/core/leagueWeek'
 import { pickAssetId } from '@monte/core/offers'
 import { snowflakeAfter } from '@monte/core/presence'
@@ -487,7 +487,8 @@ function TradeCard({ a, seen, time }: { a: ChatTrade; seen?: string | null; time
   const posted = time != null
   const done = a.tx.status === 'complete'
   // The read is for an offer made to you; your own offers and finished trades just show their values.
-  const read = here && !done && me != null && a.tx.creator !== me && a.tx.sides.some(s => s.rosterId === me) && x.byId.size ? x.readOffer(a.tx) : null
+  const live = a.state == null || a.state === 'open'
+  const read = here && !done && live && me != null && a.tx.creator !== me && a.tx.sides.some(s => s.rosterId === me) && x.byId.size ? x.readOffer(a.tx) : null
   const verb = done ? 'got' : 'gets'
   return (
     <CardBox
@@ -501,8 +502,13 @@ function TradeCard({ a, seen, time }: { a: ChatTrade; seen?: string | null; time
               {read.label}
             </T>
           )}
+          {!!a.state && (
+            <T v="bold" size={13} color={a.state === 'open' ? t.acc : a.state === 'done' ? t.pos : t.mute}>
+              {offerStateLabel(a.state)}
+            </T>
+          )}
           {!!seen && (
-            <T v="bold" size={13} color={seen.startsWith('Not') ? t.ink2 : t.pos}>
+            <T v="semi" size={13} color={seen.startsWith('Not') ? t.ink2 : t.mute}>
               {seen}
             </T>
           )}

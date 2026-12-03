@@ -3,7 +3,7 @@
 // Monte. Sending a message does mark the chat read there, and "Mark read in Sleeper" does it on its
 // own. A trade card shows Monte's values when its league is the open one.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { chatDay, chatTime, mergeLatest, mergeMessages, messageWords, moveLabel, REACTION_CHOICES, reactionLabel, seenState, unreadCount, unreadInSleeper, withReaction, type ChatMessage, type ChatMove, type ChatPage, type ChatThread, type ChatTrade as TradeCard } from '@monte/core/chat'
+import { chatDay, chatTime, mergeLatest, mergeMessages, messageWords, moveLabel, offerStateLabel, REACTION_CHOICES, reactionLabel, seenState, unreadCount, unreadInSleeper, withReaction, type ChatMessage, type ChatMove, type ChatPage, type ChatThread, type ChatTrade as TradeCard } from '@monte/core/chat'
 import type { TradeAssetMove } from '@shared/leagueWeek'
 import { snowflakeAfter } from '@monte/core/presence'
 import { pickAssetId } from '@shared/offers'
@@ -492,22 +492,28 @@ function ChatTrade({ a, seen, time }: { a: TradeCard; seen?: string | null; time
   const posted = time != null
   const done = a.tx.status === 'complete'
   // The read is for an offer made to you; your own offers and finished trades just show their values.
-  const read = here && !done && me != null && a.tx.creator !== me && a.tx.sides.some(s => s.rosterId === me) && x.byId.size ? x.readOffer(a.tx) : null
+  const live = a.state == null || a.state === 'open'
+  const read = here && !done && live && me != null && a.tx.creator !== me && a.tx.sides.some(s => s.rosterId === me) && x.byId.size ? x.readOffer(a.tx) : null
   const verb = done ? 'got' : 'gets'
   return (
-    <div className="chat-trade">
+    <div className="chat-trade" style={a.state === 'closed' ? { opacity: 0.7 } : undefined}>
       <CardHead
         label={posted ? (done ? 'Trade completed' : 'Trade pending') : `Trade offer${league && !hide ? ` · ${league.name}` : ''}`}
         time={time}
         right={
           <>
             {read?.label && (
-              <span className="small" style={{ fontWeight: 700, color: TONE[read.tone] }} title="Monte's read at today's values. The offer may no longer be open.">
+              <span className="small" style={{ fontWeight: 700, color: TONE[read.tone] }} title="Monte's read at today's values.">
                 {read.label}
               </span>
             )}
+            {a.state && (
+              <span className="small" style={{ fontWeight: 700, color: a.state === 'open' ? 'var(--acc)' : a.state === 'done' ? 'var(--pos)' : 'var(--mute)' }} title="Where this offer stands in Sleeper now. The card itself is a record of the offer as it was sent.">
+                {offerStateLabel(a.state)}
+              </span>
+            )}
             {seen && (
-              <span className="small" style={{ fontWeight: 700, color: seen.startsWith('Not') ? 'var(--ink2)' : 'var(--pos)' }} title={SEEN_HINT}>
+              <span className="small" style={{ fontWeight: 600, color: seen.startsWith('Not') ? 'var(--ink2)' : 'var(--mute)' }} title={SEEN_HINT}>
                 {seen}
               </span>
             )}

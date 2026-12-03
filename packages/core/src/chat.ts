@@ -51,8 +51,23 @@ export type ChatThread = ChatRef & {
 
 export type ChatInbox = { threads: ChatThread[]; /** why some chats are missing */ note: string | null }
 
+/** Where an offer stands now: still open, gone through, or neither (withdrawn, refused or lapsed). */
+export type OfferState = 'open' | 'done' | 'closed'
+/** A league's trades as far as offers go: the ids still open (yours) and the ids completed, and when that was read. */
+export type LeagueOffers = { open: string[]; done: string[]; at: number }
+
 /** A trade as a chat shows it: an offer in a DM, or one the league chat reports pending or done (tx.status). */
-export type ChatTrade = { kind: 'trade'; leagueId: string; tx: TradeTx; /** roster id -> manager's name, as the card had it */ names: Record<number, string>; /** your side of it, when you're in it */ myRosterId: number | null }
+export type ChatTrade = {
+  kind: 'trade'
+  leagueId: string
+  tx: TradeTx
+  /** roster id -> manager's name, as the card had it */
+  names: Record<number, string>
+  /** your side of it, when you're in it */
+  myRosterId: number | null
+  /** a DM's offer card is a record of the offer as sent; this is where the offer stands now, when that could be checked */
+  state?: OfferState
+}
 /** One team's roster move, as the league chat reports it. */
 export type ChatMove = {
   kind: 'move'
@@ -391,7 +406,8 @@ const DMS = `query dms { my_dms(limit: 60) { dm_id dm_type title hidden_at delet
  * Your DMs. Two things my_dms doesn't say are asked for in one more request, and not knowing either
  * is not an error:
  *  - whether the "last message" still exists. Sleeper keeps naming it after it's deleted (it removes
- *    a trade's card when the offer is withdrawn), so a row could announce an offer that's gone.
+ *    a trade's card when the offer is withdrawn), so a row would describe a message that isn't in
+ *    the chat. Those rows are redone from the chat itself: its newest message that is still there.
  *  - where your message is the last one, the others' read markers: has it been seen.
  */
 export async function fetchDms(me: string, token: string, fetchFn: typeof fetch = fetch): Promise<ChatThread[]> {
@@ -399,26 +415,51 @@ export async function fetchDms(me: string, token: string, fetchFn: typeof fetch 
   const threads = (data.my_dms ?? []).map(d => parseDm(d, me)).filter((t): t is ChatThread => !!t)
   const withLast = threads.filter(t => t.last)
   if (!withLast.length) return threads
-  const fields = withLast
-    .map((t, i) => {
-      const id = num(t.id)
-      const exists = `e${i}: message(message_id: "${num(t.last!.id)}", parent_id: "${id}") { message_id }`
-      return t.last!.mine ? `${exists}\nr${i}: read_receipts(parent_type: "dm", parent_id: "${id}") { user_id last_read_id }` : exists
-    })
-    .join('\n')
-  const more = await gql<Record<string, any>>(`query dmState {\n${fields}\n}`, {}, token, fetchFn).catch(e => {
+  const quiet = (e: unknown) => {
     if (e instanceof SleeperAuthError) throw e
     return null
+  }
+  const reads = (t: ChatThread, i: number) => `r${i}: read_receipts(parent_type: "dm", parent_id: "${num(t.id)}") { user_id last_read_id }`
+  const fields = withLast.map((t, i) => {
+    const exists = `e${i}: message(message_id: "${num(t.last!.id)}", parent_id: "${num(t.id)}") { message_id }`
+    return t.last!.mine ? `${exists}\n${reads(t, i)}` : exists
   })
+  const more = await gql<Record<string, any>>(`query dmState {\n${fields.join('\n')}\n}`, {}, token, fetchFn).catch(quiet)
   if (!more) return threads
+  // null: asked for and not there. (Left out of the reply altogether: not known, so nothing changes.)
+  const gone = withLast.filter((_, i) => more[`e${i}`] === null)
   withLast.forEach((t, i) => {
-    // null: asked for and not there. (Left out of the reply altogether: not known, so nothing changes.)
-    if (more[`e${i}`] === null) {
+    if (more[`e${i}`] !== null && t.last!.mine && more[`r${i}`]) t.seen = seenBy(t.last!.id, readsOf(more[`r${i}`]), me)
+  })
+  if (!gone.length) return threads
+  const chats = gone.map((t, i) => `m${i}: messages(parent_id: "${num(t.id)}") { message_id author_id author_display_name author_is_bot created text attachment }\n${reads(t, i)}`)
+  const live = await gql<Record<string, any>>(`query dmLive {\n${chats.join('\n')}\n}`, {}, token, fetchFn).catch(quiet)
+  gone.forEach((t, i) => {
+    const top = (live?.[`m${i}`] ?? []).find((m: any) => m?.message_id != null)
+    t.fresh = []
+    t.seen = null
+    if (!live) {
+      // what's left of the chat couldn't be read: at least don't present the deleted message as there
       t.last = { ...t.last!, text: `${t.last!.text} (removed)`.trim() }
-      t.fresh = []
       return
     }
-    if (t.last!.mine && more[`r${i}`]) t.seen = seenBy(t.last!.id, readsOf(more[`r${i}`]), me)
+    if (!top) {
+      t.last = null
+      return
+    }
+    const id = String(top.message_id)
+    const authorId = String(top.author_id ?? '')
+    const mine = authorId === me
+    t.last = {
+      id,
+      text: (top.attachment?.type === 'trade_dm' ? '' : cleanText(top.text)) || attachmentWord(top.attachment),
+      authorId,
+      author: String(top.author_display_name ?? ''),
+      time: Number(top.created) || 0,
+      mine,
+    }
+    if (!mine && !top.author_is_bot && (!t.lastReadId || snowflakeAfter(id, t.lastReadId))) t.fresh = [id]
+    if (mine && live[`r${i}`]) t.seen = seenBy(id, readsOf(live[`r${i}`]), me)
   })
   return threads
 }
@@ -507,6 +548,24 @@ export function seenUpTo(messages: ChatMessage[], reads: ChatPage['reads'], me: 
   }
   return null
 }
+
+/**
+ * Mark each DM offer card with where its offer stands, from its league's trades. A card posted after
+ * those were read is left alone: its offer wouldn't be in them yet, and would read as closed.
+ */
+export function withOfferStates(messages: ChatMessage[], byLeague: Record<string, LeagueOffers | null | undefined>): ChatMessage[] {
+  return messages.map(m => {
+    const a = m.attachment
+    if (a?.kind !== 'trade' || !a.tx.id) return m
+    const league = byLeague[a.leagueId]
+    if (!league || m.time >= league.at) return m
+    const state: OfferState = league.open.includes(a.tx.id) ? 'open' : league.done.includes(a.tx.id) ? 'done' : 'closed'
+    return { ...m, attachment: { ...a, state } }
+  })
+}
+
+/** The words for an offer's state on its card. */
+export const offerStateLabel = (s: OfferState) => (s === 'open' ? 'Open' : s === 'done' ? 'Completed' : 'No longer open')
 
 /**
  * Whether to say one of your DM messages has been seen, and which way. Every trade offer of yours

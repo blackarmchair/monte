@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { chatNewsMessage, cleanText, diffChat, fetchThread, mergeLatest, markRead, sendMessage, setReaction, unreadInSleeper, withReaction, leagueThread, mergeMessages, messageWords, eventsFrom, moveLabel, seenBy, seenState, fetchDms, parseDm, parseMessage, seenUpTo, sortThreads, tradeFromCard, unreadCount, type ChatMessage } from '../src/chat.ts'
+import { chatNewsMessage, withOfferStates, offerStateLabel, cleanText, diffChat, fetchThread, mergeLatest, markRead, sendMessage, setReaction, unreadInSleeper, withReaction, leagueThread, mergeMessages, messageWords, eventsFrom, moveLabel, seenBy, seenState, fetchDms, parseDm, parseMessage, seenUpTo, sortThreads, tradeFromCard, unreadCount, type ChatMessage } from '../src/chat.ts'
 
 const ME = '100'
 
@@ -372,7 +372,8 @@ test('the inbox says whether your last DM message was seen, and drops a last mes
       const q = JSON.parse(init.body).query as string
       calls.push(q)
       if (q.includes('my_dms')) return new Response(JSON.stringify({ data: { my_dms: [mine, theirs] } }), { status: 200 })
-      return new Response(JSON.stringify(fail ? { errors: [{ message: 'nope' }] } : { data: more }), { status: 200 })
+      // the follow-up read of what's left in a chat always fails here; the next test covers it working
+      return new Response(JSON.stringify(fail || q.includes('dmLive') ? { errors: [{ message: 'nope' }] } : { data: more }), { status: 200 })
     }) as unknown as typeof fetch
   const there = { e0: { message_id: '50' }, e1: { message_id: '5000' } }
   const seen = await fetchDms(ME, 'tok', answer({ ...there, r0: [{ user_id: '200', last_read_id: '50' }, { user_id: ME, last_read_id: '50' }] }))
@@ -385,7 +386,48 @@ test('the inbox says whether your last DM message was seen, and drops a last mes
   // the extra read failing leaves the rows as they were
   const failed = await fetchDms(ME, 'tok', answer(null, true))
   assert.deepEqual(failed.map(t => [t.seen, t.last?.text, t.fresh.length]), [[null, 'you up?', 0], [null, 'you up?', 1]])
-  // a deleted last message: said so, never "not seen", and nothing new to read
+  // deleted last messages, and the chats couldn't be read either: said so, never "not seen", nothing new
   const gone = await fetchDms(ME, 'tok', answer({ e0: null, e1: null, r0: [{ user_id: '200', last_read_id: '49' }] }))
   assert.deepEqual(gone.map(t => [t.seen, t.last?.text, t.fresh.length]), [[null, 'you up? (removed)', 0], [null, 'you up? (removed)', 0]])
+})
+
+test('a DM whose last message was deleted is shown by its newest message that is still there', async () => {
+  const mine = dm({ dm_id: '1', last_author_id: ME, last_message_id: '50', last_message_time: 500 })
+  const theirs = dm({ dm_id: '2', last_message_id: '5000' })
+  const empty = dm({ dm_id: '3' })
+  const fetchFn = (async (_url: string, init: any) => {
+    const q = JSON.parse(init.body).query as string
+    const data = q.includes('my_dms')
+      ? { my_dms: [mine, theirs, empty] }
+      : q.includes('dmState')
+      ? { e0: null, e1: null, e2: null, r0: [{ user_id: '200', last_read_id: '45' }] }
+      : {
+          m0: [{ message_id: '40', author_id: ME, text: '&lt;@me&gt; has proposed a trade', created: 400, attachment: { type: 'trade_dm', data: {} } }],
+          r0: [{ user_id: '200', last_read_id: '45' }, { user_id: ME, last_read_id: '50' }],
+          m1: [{ message_id: '4500', author_id: '200', author_display_name: 'sam', text: 'still there', created: 450 }],
+          r1: [],
+          m2: [],
+          r2: [],
+        }
+    return new Response(JSON.stringify({ data }), { status: 200 })
+  }) as unknown as typeof fetch
+  const [a, b, c] = await fetchDms(ME, 'tok', fetchFn)
+  // your surviving offer: named for what it is, dated when it was sent, and they have seen it
+  assert.deepEqual([a.last?.id, a.last?.text, a.last?.time, a.last?.mine, a.seen], ['40', 'Trade offer', 400, true, true])
+  // their surviving message, past your marker (4000): new to you
+  assert.deepEqual([b.last?.text, b.fresh, b.seen], ['still there', ['4500'], null])
+  // nothing left in the chat
+  assert.equal(c.last, null)
+  assert.deepEqual(c.fresh, [])
+})
+
+test('an offer card says where the offer stands, unless it was posted after the league was read', () => {
+  const offer = (id: string, txId: string, time: number): ChatMessage => ({ ...msg(id, true), time, attachment: { ...tradeFromCard({ ...card, transaction_id: txId }, ME, time, ME)! } })
+  const ms = [offer('1', 'a', 10), offer('2', 'b', 20), offer('3', 'c', 30), offer('4', 'd', 999), msg('5')]
+  const out = withOfferStates(ms, { '77': { open: ['a'], done: ['b'], at: 100 } })
+  assert.deepEqual(out.map(m => (m.attachment?.kind === 'trade' ? m.attachment.state : 'n/a')), ['open', 'done', 'closed', undefined, 'n/a'])
+  // a league that couldn't be read leaves its cards unmarked
+  assert.equal((withOfferStates(ms, { '77': null })[0].attachment as any).state, undefined)
+  assert.equal((withOfferStates(ms, {})[0].attachment as any).state, undefined)
+  assert.deepEqual(['open', 'done', 'closed'].map(s => offerStateLabel(s as any)), ['Open', 'Completed', 'No longer open'])
 })
