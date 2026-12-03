@@ -13,7 +13,8 @@ import { Btn, ErrorBox, GradCard, Headshot, HeatChip, HeatTiles, Loading, nflCol
 import { breakdownOptions, fmtPct, fmtTimes, radarPoint, shareRadar, type Breakdown } from '@shared/shareRadar'
 import { headline, POS, record, statusTag, thinnest, useOverview, verdict, type Pos, type TeamRow } from './overviewLogic'
 
-type RosterTab = Pos | 'All' | 'Picks' | 'Schedule' | 'Scouting'
+type RosterTab = Pos | 'All' | 'Picks'
+type TeamTab = 'roster' | 'schedule' | 'scouting'
 
 export default function Team({ rid }: { rid: number }) {
   const { res, data, rows, n, load } = useOverview()
@@ -39,14 +40,17 @@ function TeamBody({ row, rows, n }: { row: TeamRow; rows: TeamRow[]; n: number }
   const team = row.team
   const mine = team.roster_id === context?.myRosterId
   const need = thinnest(row)
+  // The page's own tabs. Roster has the position pills and the view under it; the other two stand alone.
+  const [top, setTop] = useState<TeamTab>('roster')
+  const onRoster = top === 'roster'
   const [tab, setTab] = useState<RosterTab>('All')
   const [view, setView] = useState<RosterView>('lineup')
-  const notRoster = tab === 'Picks' || tab === 'Schedule' || tab === 'Scouting'
-  const lineup = !notRoster && view === 'lineup'
+  const notRoster = tab === 'Picks'
+  const lineup = onRoster && !notRoster && view === 'lineup'
   const sections = lineup ? lineupSections(team, tab === 'All' ? undefined : tab) : []
-  const players = notRoster || lineup ? [] : team.players.filter(x => tab === 'All' || x.pos === tab).sort(ROSTER_SORT[view as Exclude<RosterView, 'lineup'>])
+  const players = !onRoster || notRoster || lineup ? [] : team.players.filter(x => tab === 'All' || x.pos === tab).sort(ROSTER_SORT[view as Exclude<RosterView, 'lineup'>])
   // The Position view of the whole roster: one group per position, a divider between each.
-  const groups = view === 'pos' && tab === 'All' ? byPosGroup(players) : null
+  const groups = onRoster && view === 'pos' && tab === 'All' ? byPosGroup(players) : null
   const room = notRoster || tab === 'All' ? null : row.pos[tab]
   const starters = (p: Pos) => team.players.filter(x => x.pos === p && x.starter).length
 
@@ -109,8 +113,11 @@ function TeamBody({ row, rows, n }: { row: TeamRow; rows: TeamRow[]; n: number }
                 <button
                   key={p}
                   className="row"
-                  onClick={() => setTab(p)}
-                  style={{ gap: 12, padding: '8px 10px', borderRadius: 12, textAlign: 'left', background: tab === p ? 'var(--surf2)' : 'transparent' }}
+                  onClick={() => {
+                    setTop('roster')
+                    setTab(p)
+                  }}
+                  style={{ gap: 12, padding: '8px 10px', borderRadius: 12, textAlign: 'left', background: onRoster && tab === p ? 'var(--surf2)' : 'transparent' }}
                 >
                   <span style={{ width: 44, fontWeight: 700 }}>{p}</span>
                   <Stack2 title={num(isPicks ? row.pickValue : row.pos[p].value)} sub={sub} size={14} />
@@ -123,6 +130,17 @@ function TeamBody({ row, rows, n }: { row: TeamRow; rows: TeamRow[]; n: number }
       </div>
 
       <div className="stack" style={{ gap: 14 }}>
+        <Seg
+          lg
+          value={top}
+          onChange={setTop}
+          options={[
+            { value: 'roster' as const, label: 'Roster' },
+            { value: 'schedule' as const, label: 'Schedule' },
+            { value: 'scouting' as const, label: 'Scouting' },
+          ]}
+        />
+        {onRoster && (
         <div className="row" style={{ gap: 16, flexWrap: 'wrap', justifyContent: 'space-between' }}>
           <Pills
             value={tab}
@@ -131,8 +149,6 @@ function TeamBody({ row, rows, n }: { row: TeamRow; rows: TeamRow[]; n: number }
               { value: 'All' as const, label: `All ${team.players.length}` },
               ...POS.map(p => ({ value: p as RosterTab, label: `${p} #${row.pos[p].rank}` })),
               { value: 'Picks' as const, label: `Picks #${row.ranks.picks}` },
-              { value: 'Schedule' as const, label: 'Schedule' },
-              { value: 'Scouting' as const, label: 'Scouting' },
             ]}
           />
           {!notRoster && (
@@ -142,6 +158,7 @@ function TeamBody({ row, rows, n }: { row: TeamRow; rows: TeamRow[]; n: number }
             </div>
           )}
         </div>
+        )}
         {sections.map(s => (
           <div key={s.title} className="stack" style={{ gap: 8 }}>
             <span className="title-l">
@@ -169,7 +186,7 @@ function TeamBody({ row, rows, n }: { row: TeamRow; rows: TeamRow[]; n: number }
         ))}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 8 }}>
           {!groups && players.map(x => <PlayerCard key={x.id} x={x} showPos={tab === 'All'} onOpen={openPlayer} />)}
-          {tab === 'Picks' &&
+          {onRoster && tab === 'Picks' &&
             row.picks.map((p, i) => (
               <GradCard key={i} color={teamColor(p.orig)} minHeight={60}>
                 <Stack2 title={`${p.season} ${ORD[p.round] ?? `R${p.round}`}`} sub={[p.slot ? `projected ${p.slot}` : null, p.via ? `via ${p.via}` : 'own'].filter(Boolean).join(' · ')} />
@@ -179,9 +196,9 @@ function TeamBody({ row, rows, n }: { row: TeamRow; rows: TeamRow[]; n: number }
               </GradCard>
             ))}
         </div>
-        {tab === 'Schedule' && <TeamSchedule rid={team.roster_id} />}
-        {tab === 'Scouting' && <Scouting rid={team.roster_id} />}
-        {tab !== 'Schedule' && tab !== 'Scouting' && (
+        {top === 'schedule' && <TeamSchedule rid={team.roster_id} />}
+        {top === 'scouting' && <Scouting rid={team.roster_id} />}
+        {onRoster && (
           <div className="small mute">
             {room
               ? `${tab} room: ${num(room.value)} total value, avg age ${room.age?.toFixed(1) ?? '—'}.`

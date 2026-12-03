@@ -47,14 +47,17 @@ function TeamBody({ row, rows, n, load }: { row: TeamRow; rows: TeamRow[]; n: nu
   const watched = isWatched(team.roster_id)
   const mine = team.roster_id === context?.myRosterId
   const need = thinnest(row)
-  const [tab, setTab] = useState<Pos | 'All' | 'Picks' | 'Schedule' | 'Scouting'>('All')
+  // The page's own tabs. Roster has the position pills and the view under it; the other two stand alone.
+  const [top, setTop] = useState<'roster' | 'schedule' | 'scouting'>('roster')
+  const onRoster = top === 'roster'
+  const [tab, setTab] = useState<Pos | 'All' | 'Picks'>('All')
   const [view, setView] = useState<RosterView>('lineup')
-  const notRoster = tab === 'Picks' || tab === 'Schedule' || tab === 'Scouting'
-  const lineup = !notRoster && view === 'lineup'
+  const notRoster = tab === 'Picks'
+  const lineup = onRoster && !notRoster && view === 'lineup'
   const sections = lineup ? lineupSections(team, tab === 'All' ? undefined : tab) : []
-  const players = notRoster || lineup ? [] : team.players.filter(x => tab === 'All' || x.pos === tab).sort(ROSTER_SORT[view as Exclude<RosterView, 'lineup'>])
+  const players = !onRoster || notRoster || lineup ? [] : team.players.filter(x => tab === 'All' || x.pos === tab).sort(ROSTER_SORT[view as Exclude<RosterView, 'lineup'>])
   // The Position view of the whole roster: one group per position, a divider between each.
-  const groups = view === 'pos' && tab === 'All' ? byPosGroup(players) : null
+  const groups = onRoster && view === 'pos' && tab === 'All' ? byPosGroup(players) : null
   const room = notRoster || tab === 'All' ? null : row.pos[tab]
 
   return (
@@ -112,19 +115,31 @@ function TeamBody({ row, rows, n, load }: { row: TeamRow; rows: TeamRow[]; n: nu
         />
       </View>
 
-      <Pills
-        padX={16}
-        value={tab}
-        onChange={setTab}
+      <Seg
+        fill
+        fit
+        value={top}
+        onChange={setTop}
+        style={{ marginHorizontal: 16 }}
         options={[
-          { value: 'All' as const, label: `All ${team.players.length}` },
-          ...POS.map(p => ({ value: p as Pos | 'All' | 'Picks' | 'Schedule' | 'Scouting', label: `${p} #${row.pos[p].rank}` })),
-          { value: 'Picks' as const, label: `Picks #${row.ranks.picks}` },
-          { value: 'Schedule' as const, label: 'Schedule' },
-          { value: 'Scouting' as const, label: 'Scouting' },
+          { value: 'roster' as const, label: 'Roster' },
+          { value: 'schedule' as const, label: 'Schedule' },
+          { value: 'scouting' as const, label: 'Scouting' },
         ]}
       />
-      {!notRoster && <Seg fill value={view} onChange={setView} options={ROSTER_VIEWS} style={{ marginHorizontal: 16 }} />}
+      {onRoster && (
+        <Pills
+          padX={16}
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'All' as const, label: `All ${team.players.length}` },
+            ...POS.map(p => ({ value: p as Pos | 'All' | 'Picks', label: `${p} #${row.pos[p].rank}` })),
+            { value: 'Picks' as const, label: `Picks #${row.ranks.picks}` },
+          ]}
+        />
+      )}
+      {onRoster && !notRoster && <Seg fill value={view} onChange={setView} options={ROSTER_VIEWS} style={{ marginHorizontal: 16 }} />}
 
       <View style={{ paddingHorizontal: 16, gap: 8 }}>
         {sections.map(s => [
@@ -146,7 +161,7 @@ function TeamBody({ row, rows, n, load }: { row: TeamRow; rows: TeamRow[]; n: nu
               ...ps.map(x => <PlayerCard key={x.id} x={x} showPos={false} onOpen={openPlayer} />),
             ])
           : players.map(x => <PlayerCard key={x.id} x={x} showPos={tab === 'All'} onOpen={openPlayer} />)}
-        {tab === 'Picks' &&
+        {onRoster && tab === 'Picks' &&
           row.picks.map((p, i) => (
             <GradCard key={i} color={teamColor(p.orig)} minHeight={60}>
               <Stack2 title={`${p.season} ${ORD[p.round] ?? `R${p.round}`}`} sub={[p.slot ? `projected ${p.slot}` : null, p.via ? `via ${p.via}` : 'own'].filter(Boolean).join(' · ')} />
@@ -155,14 +170,14 @@ function TeamBody({ row, rows, n, load }: { row: TeamRow; rows: TeamRow[]; n: nu
               </T>
             </GradCard>
           ))}
-        {tab === 'Picks' && row.picks.length === 0 && (
+        {onRoster && tab === 'Picks' && row.picks.length === 0 && (
           <T c="mute" size={14}>
             No picks owned.
           </T>
         )}
-        {tab === 'Schedule' && <TeamSchedule rid={team.roster_id} />}
-        {tab === 'Scouting' && <Scouting rid={team.roster_id} />}
-        {tab !== 'Schedule' && tab !== 'Scouting' && (
+        {top === 'schedule' && <TeamSchedule rid={team.roster_id} />}
+        {top === 'scouting' && <Scouting rid={team.roster_id} />}
+        {onRoster && (
           <T v="small" c="mute" style={{ paddingTop: 4 }}>
             {room
               ? `${tab} room: ${num(room.value)} total value, avg age ${room.age?.toFixed(1) ?? '—'}.`
