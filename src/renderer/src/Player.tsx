@@ -1,21 +1,30 @@
-// Player (pushed from anywhere a player shows): the profile card (NFL-colour hero with his headshot,
-// name, chips and a 3×2 bio) beside Value (sheet against market), with Injury (the override every
-// model uses) and Trade (who has him, the one action and a deal Monte found) as two cards under it.
-// His NFL team's season runs the full width below (opponent, bye, points or date each week), then
-// Stats: a season's games (this one, or any earlier one from the season
-// pills), points and finish heat-coloured within each column.
+// Player (pushed from anywhere a player shows): a profile band (NFL-colour headshot, name, chips,
+// a six-cell bio) over three tabs. Overview: Value (sheet against market, usage against projection),
+// his latest headline, then Trade (who has him, the one action, who pays, a deal Monte found) beside
+// Injury (the override every model uses). Stats: his NFL team's season (opponent, bye, points or
+// date each week) and a season's games, points and finish heat-coloured within each column. News:
+// what the outlets Sleeper follows have written about him lately.
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import Claim from './Claim'
 import { gameTable } from '@shared/gameLog'
 import type { MarketTrade } from '@shared/marketTrades'
 import { shortDate } from '@shared/nflSchedule'
+import { newsAge, type NewsItem } from '@shared/playerNews'
 import { injuryLabel, isAvailableOverride, isCurrentInjury } from '@shared/injuries'
 import { tepBoardFor, boardRankFor, boardRankLabel, type GameLog, type ManualInjury, type PlayerInfo, type Result } from '@shared/types'
 import { useApp } from './store'
 import { marketTag, mineOf, useAddToTrade, useTrade, verdictText } from './tradeModel'
-import { Btn, ErrorBox, headshotUrl, heroGrad, Link, Loading, nflColor, num, Pills, RING_SOFT, Stepper, StatTile, useHeat } from './ui'
+import { Btn, ErrorBox, headshotUrl, heroGrad, Link, Loading, nflColor, num, Pills, RING_SOFT, Stepper, StatTile, Tag, useHeat } from './ui'
 
 type Usage = { usagePPG: number | null; sleeperPPG: number | null; delta: number | null }
+type Tab = 'overview' | 'stats' | 'news'
+const TABS: Array<{ value: Tab; label: string }> = [
+  { value: 'overview', label: 'Overview' },
+  { value: 'stats', label: 'Stats' },
+  { value: 'news', label: 'News' },
+]
+/** A headline this recent is worth a line on Overview. */
+const FRESH_NEWS_MS = 7 * 24 * 3600 * 1000
 const n1 = (x: number | null | undefined) => (x == null ? '—' : x.toFixed(1))
 const sgn1 = (x: number) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(1)}`
 const initialsOf = (name: string) =>
@@ -29,16 +38,23 @@ const initialsOf = (name: string) =>
 
 export default function Player({ id, fallbackName }: { id: string; fallbackName: string }) {
   const { context, pw, settings } = useApp()
-  const { byId, me, teamName, d, num: playerNum } = useTrade()
+  const { byId, me, teamName, d } = useTrade()
   const [info, setInfo] = useState<Result<PlayerInfo> | null>(null)
+  const [news, setNews] = useState<Result<NewsItem[]> | null>(null)
+  const [tab, setTab] = useState<Tab>('overview')
   const [shot, setShot] = useState(true)
   useEffect(() => {
     let live = true
     void window.monte.playerInfo(id).then(r => live && setInfo(r))
+    void window.monte.playerNews(id).then(r => live && setNews(r))
     return () => {
       live = false
     }
   }, [id])
+  const refreshNews = () => {
+    setNews(null)
+    void window.monte.playerNews(id, true).then(setNews)
+  }
 
   const p = info?.ok ? info.value : null
   const asset = byId.get(id)
@@ -46,76 +62,126 @@ export default function Player({ id, fallbackName }: { id: string; fallbackName:
   const name = p?.name ?? asset?.name ?? fallbackName
   const pos = p?.pos ?? asset?.pos ?? ''
   const nfl = p?.team ?? asset?.team ?? ''
-  const exp = p?.yearsExp == null ? '' : p.yearsExp === 0 ? 'Rookie' : `${p.yearsExp} yr${p.yearsExp === 1 ? '' : 's'} exp`
   const bio: Array<[string, string]> = [
     ['Age', String(p?.age ?? asset?.age ?? '–')],
+    ['Experience', p?.yearsExp == null ? '–' : p.yearsExp === 0 ? 'Rookie' : `${p.yearsExp} yr${p.yearsExp === 1 ? '' : 's'}`],
     ['Height', p?.height ? `${Math.floor(p.height / 12)}'${p.height % 12}"` : '–'],
-    ['Weight', p?.weight ? `${p.weight}` : '–'],
+    ['Weight', p?.weight ? `${p.weight} lb` : '–'],
     ['College', p?.college ?? '–'],
-    ['Owner', owner == null ? 'FA' : owner === me ? 'You' : teamName(owner)],
-    [settings.valueDisplay === 'sheet' ? 'Sheet' : 'Value', asset ? playerNum(asset) : '–'],
+    ['Owner', owner == null ? 'Free agent' : owner === me ? 'You' : teamName(owner)],
   ]
   const usage = pw.result?.rows.find(r => r.player_id === id)
   // The sheet's rank, on the board that matches the league (or the one Settings picks).
   const board = boardRankFor(p?.board, tepBoardFor(settings?.rankBoard, context?.league.tePremium ?? 0))
   const boardText = p?.board ? boardRankLabel(board, pos) ?? 'Not on the board' : null
+  // What keeps him out, for the chip: your override first, else Sleeper's tag.
+  const override = (settings.injuries ?? []).find(i => i.id === id && isCurrentInjury(i, context?.league.season))
+  const hurt = override ? (isAvailableOverride(override) ? '' : injuryLabel(override)) : p?.injury ?? ''
+  const latest = news?.ok ? news.value[0] : undefined
 
   return (
-    <div className="page stack" style={{ gap: 28 }}>
-      <div style={{ display: 'grid', gridTemplateColumns: '360px minmax(0,1fr)', gap: 28, alignItems: 'start' }}>
-        <div style={{ borderRadius: 22, overflow: 'hidden', background: 'var(--card)' }}>
-          <div style={{ position: 'relative', height: 250, background: heroGrad(nflColor(nfl)), display: 'flex', alignItems: 'flex-end', justifyContent: 'center', overflow: 'hidden' }}>
-            <span style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', fontSize: 72, fontWeight: 700, opacity: 0.18 }}>{initialsOf(name)}</span>
-            {shot && /^\d+$/.test(id) && (
-              <img
-                src={headshotUrl(id, true)}
-                alt=""
-                onError={() => setShot(false)}
-                style={{ position: 'relative', height: 230, width: 'auto', objectFit: 'contain', filter: 'drop-shadow(0 10px 20px rgba(0,0,0,.35))' }}
-              />
-            )}
-          </div>
-          <div style={{ padding: '20px 22px 22px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div style={{ fontSize: 32, fontWeight: 700, lineHeight: 1.05, letterSpacing: '-.02em', textWrap: 'balance' }}>{name}</div>
-            <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-              {!!nfl && <span style={{ padding: '3px 10px', borderRadius: 12, background: nflColor(nfl), color: '#fff', fontWeight: 700, fontSize: 13 }}>{nfl}</span>}
-              <span style={{ fontWeight: 700 }}>{pos}</span>
-              {exp && <span className="sub">{exp}</span>}
-            </div>
+    <div className="page stack" style={{ gap: 20 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: '230px minmax(0,1fr)', borderRadius: 22, overflow: 'hidden', background: 'var(--card)' }}>
+        <div style={{ position: 'relative', minHeight: 200, background: heroGrad(nflColor(nfl)), display: 'flex', alignItems: 'flex-end', justifyContent: 'center', overflow: 'hidden' }}>
+          <span style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', fontSize: 64, fontWeight: 700, opacity: 0.18 }}>{initialsOf(name)}</span>
+          {shot && /^\d+$/.test(id) && (
+            <img
+              src={headshotUrl(id, true)}
+              alt=""
+              onError={() => setShot(false)}
+              style={{ position: 'relative', height: 190, width: 'auto', objectFit: 'contain', filter: 'drop-shadow(0 10px 20px rgba(0,0,0,.35))' }}
+            />
+          )}
+        </div>
+        <div style={{ padding: '22px 26px', display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 14, minWidth: 0 }}>
+          <div style={{ fontSize: 32, fontWeight: 700, lineHeight: 1.05, letterSpacing: '-.02em', textWrap: 'balance' }}>{name}</div>
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            {!!nfl && <span style={{ padding: '3px 10px', borderRadius: 12, background: nflColor(nfl), color: '#fff', fontWeight: 700, fontSize: 13 }}>{nfl}</span>}
+            <span style={{ fontWeight: 700 }}>{pos}</span>
             {boardText && (
-              <span
-                className="num"
-                style={{ alignSelf: 'flex-start', padding: '5px 12px', borderRadius: 12, fontWeight: 700, fontSize: 15, background: board ? 'var(--acc)' : 'var(--surf2)', color: board ? 'var(--acc-ink)' : 'var(--mute)' }}
-              >
+              <span className="num" style={{ padding: '3px 10px', borderRadius: 12, fontWeight: 700, fontSize: 13, background: board ? 'var(--acc)' : 'var(--surf2)', color: board ? 'var(--acc-ink)' : 'var(--mute)' }}>
                 {boardText}
               </span>
             )}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '14px 10px', paddingTop: 4 }}>
-              {bio.map(([k, v]) => (
-                <div key={k} className="stack" style={{ gap: 1, minWidth: 0 }}>
-                  <span className="label">{k}</span>
-                  <span className="trunc" style={{ fontSize: 16, fontWeight: 700 }} title={v}>
-                    {v}
-                  </span>
-                </div>
-              ))}
-            </div>
+            {!!hurt && <Tag label={hurt} tone="warn" />}
           </div>
-        </div>
-
-        <div className="stack" style={{ gap: 20, minWidth: 0 }}>
-          <Section title="Value">
-            <ValueTab id={id} usage={usage} ranks={d?.ranks[id]} />
-          </Section>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 16, alignItems: 'stretch' }}>
-            <InjuryTab id={id} name={name} pos={pos} team={nfl} sleeperTag={p?.injury ?? ''} />
-            <TradeTab id={id} name={name} owner={owner} />
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: '12px 16px' }}>
+            {bio.map(([k, v]) => (
+              <div key={k} className="stack" style={{ gap: 1, minWidth: 0 }}>
+                <span className="label">{k}</span>
+                <span className="trunc" style={{ fontSize: 16, fontWeight: 700 }} title={v}>
+                  {v}
+                </span>
+              </div>
+            ))}
           </div>
         </div>
       </div>
-      {info?.ok && info.value.schedule && <NflSchedule p={info.value} />}
-      {info == null ? <Loading label="Reading his games…" /> : !info.ok ? <ErrorBox message={info.error} /> : <StatsTab key={info.value.id} p={info.value} usage={usage} />}
+
+      <Pills value={tab} onChange={setTab} options={TABS} />
+
+      {tab === 'overview' && (
+        <div className="stack" style={{ gap: 20 }}>
+          <Section title="Value">
+            <ValueTab id={id} usage={usage} ranks={d?.ranks[id]} />
+          </Section>
+          {latest && Date.now() - latest.published < FRESH_NEWS_MS && (
+            <button className="gcard" onClick={() => setTab('news')} title="All his news" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 2, padding: '12px 16px', borderRadius: 16 }}>
+              <span className="small mute">Latest news · {newsAge(latest.published)}</span>
+              <span style={{ fontWeight: 600, textAlign: 'left' }}>{latest.title}</span>
+            </button>
+          )}
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 3fr) minmax(280px, 2fr)', gap: 16, alignItems: 'start' }}>
+            <TradeTab id={id} name={name} owner={owner} />
+            <InjuryTab id={id} name={name} pos={pos} team={nfl} sleeperTag={p?.injury ?? ''} />
+          </div>
+        </div>
+      )}
+      {tab === 'stats' &&
+        (info == null ? (
+          <Loading label="Reading his games…" />
+        ) : !info.ok ? (
+          <ErrorBox message={info.error} />
+        ) : (
+          <>
+            {info.value.schedule && <NflSchedule p={info.value} />}
+            <StatsTab key={info.value.id} p={info.value} />
+          </>
+        ))}
+      {tab === 'news' && <NewsTab news={news} name={name} onRefresh={refreshNews} />}
     </div>
+  )
+}
+
+/** His feed, newest first: who wrote it and when, the headline, what happened, and the outlet's read. */
+function NewsTab({ news, name, onRefresh }: { news: Result<NewsItem[]> | null; name: string; onRefresh: () => void }) {
+  if (news == null) return <Loading label="Reading his news…" />
+  if (!news.ok) return <ErrorBox message={news.error} onRetry={onRefresh} />
+  return (
+    <section className="stack" style={{ gap: 12, minWidth: 0, maxWidth: 860 }}>
+      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'baseline', gap: 12 }}>
+        <span className="small mute">From Sleeper's news feed, newest first.</span>
+        <Link label="Refresh" onClick={onRefresh} />
+      </div>
+      {news.value.length === 0 && <div className="mute">Nothing in Sleeper's feed about {name} lately.</div>}
+      {news.value.map(n => (
+        <article key={n.id} className="stack" style={{ gap: 8, padding: '16px 18px', borderRadius: 16, background: 'var(--surf)' }}>
+          <span className="small mute">{[n.source, newsAge(n.published)].filter(Boolean).join(' · ')}</span>
+          <span style={{ fontSize: 17, fontWeight: 700, lineHeight: 1.3, textWrap: 'pretty' }}>{n.title}</span>
+          {n.body && <span style={{ lineHeight: 1.5 }}>{n.body}</span>}
+          {n.analysis && (
+            <span className="sub" style={{ fontSize: 14, lineHeight: 1.5, paddingLeft: 12, borderLeft: '2px solid var(--surf2)' }}>
+              {n.analysis}
+            </span>
+          )}
+          {n.url && (
+            <a href={n.url} target="_blank" rel="noreferrer" className="small" style={{ alignSelf: 'flex-start', color: 'var(--acc)', fontWeight: 600, textDecoration: 'none' }}>
+              Read at {n.source || 'the source'} ↗
+            </a>
+          )}
+        </article>
+      ))}
+    </section>
   )
 }
 
@@ -153,13 +219,17 @@ function ValueTab({ id, usage, ranks }: { id: string; usage: Usage | undefined; 
   return (
     <>
       {head(line)}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
-        <StatTile k="Sheet value" v={num(mine)} size={26} />
-        <StatTile k="Market" v={a.market == null ? '—' : num(a.val)} size={26} color={tag.tone === 'acc' ? 'var(--acc)' : tag.tone === 'pos' ? 'var(--pos)' : undefined} />
-        <StatTile k="Sheet, overall" v={ranks?.sheetRank ? `#${ranks.sheetRank}` : '—'} size={26} />
-        <StatTile k="Market, overall" v={ranks?.marketRank ? `#${Math.round(ranks.marketRank)}` : '—'} size={26} />
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+        <StatTile k="Sheet value" v={num(mine)} size={26} sub={ranks?.sheetRank ? `#${ranks.sheetRank} overall` : undefined} />
+        <StatTile
+          k="Market"
+          v={a.market == null ? '—' : num(a.val)}
+          size={26}
+          color={tag.tone === 'acc' ? 'var(--acc)' : tag.tone === 'pos' ? 'var(--pos)' : undefined}
+          sub={ranks?.marketRank ? `#${Math.round(ranks.marketRank)} overall` : undefined}
+        />
+        {usage && <UsageCard usage={usage} />}
       </div>
-      {usage && <UsageCard usage={usage} />}
     </>
   )
 }
@@ -227,7 +297,7 @@ function NflSchedule({ p }: { p: PlayerInfo }) {
   )
 }
 
-function StatsTab({ p, usage }: { p: PlayerInfo; usage: Usage | undefined }) {
+function StatsTab({ p }: { p: PlayerInfo }) {
   const { heat } = useHeat()
   // The season playerInfo sent comes with its games; any other is fetched when its pill is picked.
   const [season, setSeason] = useState(p.season)
@@ -295,7 +365,6 @@ function StatsTab({ p, usage }: { p: PlayerInfo; usage: Usage | undefined }) {
       )}
       <div className="small mute">
         Coloured cells rank his weeks by points and finish: brighter is better. RK is his PPR finish at {p.pos} that week; SNP% his share of offensive snaps; FL fumbles lost.
-        {usage?.usagePPG != null ? ` Usage ${n1(usage.usagePPG)} PPG vs projection ${n1(usage.sleeperPPG)}.` : ''}
       </div>
     </section>
   )
@@ -447,11 +516,11 @@ function InjuryTab({ id, name, pos, team, sleeperTag }: { id: string; name: stri
           </div>
           {/* Sleeper (or your own override) says he's out, but you know he plays. */}
           {!available && (!!o || !!sleeperTag) && <Btn label="Mark available" onClick={() => save(0)} style={{ minHeight: 42 }} />}
+          <span className="small mute">Overrides outrank Sleeper's tag, the sheet's injured list and ESPN's estimate in Pick odds, Usage and Lineup.</span>
         </>
       ) : (
         <Link label="Set an override" style={{ alignSelf: 'flex-start' }} onClick={() => setEditing(true)} />
       )}
-      <span className="small mute">Overrides outrank Sleeper's tag, the sheet's injured list and ESPN's estimate in Pick odds, Usage and Lineup.</span>
       {o && (
         <Link
           label="Clear override"

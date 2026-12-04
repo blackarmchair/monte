@@ -1,5 +1,5 @@
-// The 56px header. On a tab: the Monte tile, the league name with a chevron (opens the Leagues sheet), Messages
-// (with a dot when something is new) and the gear (Settings). On a pushed page (Team, Player, Settings): a round back button and the page title.
+// The 56px header. On a tab: the Monte tile, the league name with a chevron (opens the Leagues sheet), Games
+// (the NFL week), Messages (with a dot when something is new) and the gear (Settings). On a pushed page (Team, Player, Settings): a round back button and the page title.
 import type { ReactNode } from 'react'
 import { Pressable, View } from 'react-native'
 import { Image } from 'expo-image'
@@ -65,6 +65,9 @@ export default function AppHeader({ title, sub, right }: { title?: string; /** a
             {league?.name ?? 'Choose a league'}
           </T>
           <Icon name="chevronDown" size={14} color={t.mute} stroke={2.4} />
+        </Pressable>
+        <Pressable onPress={() => router.navigate('/games')} hitSlop={4} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }} accessibilityLabel="NFL games">
+          <Icon name="games" color={t.ink2} stroke={1.7} />
         </Pressable>
         <Pressable onPress={() => openChat()} hitSlop={4} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }} accessibilityLabel={chat.unread ? `Messages, ${chat.unread} new` : 'Messages'}>
           <Icon name="chat" color={t.ink2} stroke={1.7} />

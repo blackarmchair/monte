@@ -65,6 +65,7 @@ const PATHS = {
   players: 'M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 0 0 0-13zM20 20l-4.8-4.8',
   picks: 'M4 20h16M7 20v-6M12 20V8M17 20V11',
   draft: 'M5 4h14v16H5zM5 9.5h14M5 14.5h14M12 4v16',
+  games: 'M3 6h18v12H3zM12 6v12M7.5 6v12M16.5 6v12',
   chat: 'M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-5 4v-4H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z',
   back: 'M15 5l-7 7 7 7',
   chevronDown: 'M6 9l6 6 6-6',

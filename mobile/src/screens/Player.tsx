@@ -1,60 +1,68 @@
 // Player (a full page, pushed from anywhere a player shows): an NFL-colour hero with his headshot
-// and a six-cell bio, then sticky tabs. Value: sheet against market. Stats: his NFL team's schedule,
-// then a season's games (this one, or an earlier one from the season pills), points and finish heat-coloured within each column. Trade: who has him, the one action, and a deal
-// Monte found. Injury: the override that every model uses (this replaces the Overrides screen).
+// and a six-cell bio, then sticky tabs. Overview: sheet against market and usage, his latest
+// headline, Trade (who has him, the one action, who pays, a deal Monte found) and Injury (the
+// override that every model uses). Stats: his NFL team's schedule, then a season's games (this one,
+// or an earlier one from the season pills), points and finish heat-coloured within each column.
+// News: what the outlets Sleeper follows have written about him lately.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Claim from './Claim'
-import { Pressable, ScrollView, Text, View } from 'react-native'
+import { Linking, Pressable, ScrollView, Text, View } from 'react-native'
 import { Image } from 'expo-image'
 import { useLocalSearchParams } from 'expo-router'
 import { gameTable } from '@monte/core/gameLog'
 import type { MarketTrade } from '@monte/core/marketTrades'
 import { shortDate } from '@monte/core/nflSchedule'
+import { newsAge, type NewsItem } from '@monte/core/playerNews'
 import { injuryLabel, isAvailableOverride, isCurrentInjury } from '@monte/core/injuries'
 import { tepBoardFor, boardRankFor, boardRankLabel, type GameLog, type ManualInjury, type PlayerInfo, type Result } from '@monte/core/types'
 import { monte } from '@/lib/monte'
 import { useApp } from '@/lib/store'
 import { marketTag, mineOf, useAddToTrade, useTrade, verdictText } from '@/lib/trade'
 import AppHeader from '@/ui/AppHeader'
-import { Btn, Card, ErrorBox, headshotUrl, Loading, Pills, Row, StatTile, Stepper, T, num } from '@/ui/kit'
+import { Btn, Card, ErrorBox, headshotUrl, Loading, Pills, Row, StatTile, Stepper, T, Tag, num } from '@/ui/kit'
 import { useOverlay } from '@/ui/overlay'
 import { font, heat, heroGrad, nflColor, R, ring, useTheme } from '@/ui/theme'
 
-type Tab = 'value' | 'stats' | 'trade' | 'injury'
+type Tab = 'overview' | 'stats' | 'news'
 const TABS: Array<[Tab, string]> = [
-  ['value', 'Value'],
+  ['overview', 'Overview'],
   ['stats', 'Stats'],
-  ['trade', 'Trade'],
-  ['injury', 'Injury'],
+  ['news', 'News'],
 ]
+/** A headline this recent is worth a line on Overview. */
+const FRESH_NEWS_MS = 7 * 24 * 3600 * 1000
 const n1 = (x: number | null | undefined) => (x == null ? '—' : x.toFixed(1))
 const sgn1 = (x: number) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(1)}`
 
 export default function Player() {
-  const { id, name, tab: startTab } = useLocalSearchParams<{ id: string; name?: string; tab?: string }>()
+  const { id, name } = useLocalSearchParams<{ id: string; name?: string }>()
   return (
     <View style={{ flex: 1 }}>
       <AppHeader title={name ?? ''} />
-      {!!id && <PlayerBody key={id} id={id} fallbackName={name ?? ''} startTab={startTab} />}
+      {!!id && <PlayerBody key={id} id={id} fallbackName={name ?? ''} />}
     </View>
   )
 }
 
-function PlayerBody({ id, fallbackName, startTab }: { id: string; fallbackName: string; startTab?: string }) {
+function PlayerBody({ id, fallbackName }: { id: string; fallbackName: string }) {
   const t = useTheme()
   const { context, pw, settings } = useApp()
-  const { byId, me, teamName, d, num: playerNum } = useTrade()
+  const { byId, me, teamName, d } = useTrade()
   const [info, setInfo] = useState<Result<PlayerInfo> | null>(null)
-  const [tab, setTab] = useState<Tab>('value')
-  // The page stays mounted between players, so a tab asked for arrives by effect.
-  useEffect(() => setTab(startTab === 'trade' ? 'trade' : 'value'), [id, startTab])
+  const [news, setNews] = useState<Result<NewsItem[]> | null>(null)
+  const [tab, setTab] = useState<Tab>('overview')
   useEffect(() => {
     let live = true
     void monte.playerInfo(id).then(r => live && setInfo(r))
+    void monte.playerNews(id).then(r => live && setNews(r))
     return () => {
       live = false
     }
   }, [id])
+  const refreshNews = () => {
+    setNews(null)
+    void monte.playerNews(id, true).then(setNews)
+  }
 
   const p = info?.ok ? info.value : null
   const asset = byId.get(id)
@@ -62,19 +70,22 @@ function PlayerBody({ id, fallbackName, startTab }: { id: string; fallbackName: 
   const name = p?.name ?? asset?.name ?? fallbackName
   const pos = p?.pos ?? asset?.pos ?? ''
   const nfl = p?.team ?? asset?.team ?? ''
-  const exp = p?.yearsExp == null ? '' : p.yearsExp === 0 ? 'Rookie' : `${p.yearsExp} yr${p.yearsExp === 1 ? '' : 's'} exp`
   const bio: Array<[string, string]> = [
     ['Age', String(p?.age ?? asset?.age ?? '–')],
+    ['Experience', p?.yearsExp == null ? '–' : p.yearsExp === 0 ? 'Rookie' : `${p.yearsExp} yr${p.yearsExp === 1 ? '' : 's'}`],
+    ['Owner', owner == null ? 'Free agent' : owner === me ? 'You' : teamName(owner)],
     ['Height', p?.height ? `${Math.floor(p.height / 12)}'${p.height % 12}"` : '–'],
-    ['Weight', p?.weight ? `${p.weight}` : '–'],
+    ['Weight', p?.weight ? `${p.weight} lb` : '–'],
     ['College', p?.college ?? '–'],
-    ['Owner', owner == null ? 'FA' : owner === me ? 'You' : teamName(owner)],
-    [settings?.valueDisplay === 'sheet' ? 'Sheet' : 'Value', asset ? playerNum(asset) : '–'],
   ]
   const usage = pw.result?.rows.find(r => r.player_id === id)
   // The sheet's rank, on the board that matches the league (or the one Settings picks).
   const board = boardRankFor(p?.board, tepBoardFor(settings?.rankBoard, context?.league.tePremium ?? 0))
   const boardText = p?.board ? boardRankLabel(board, pos) ?? 'Not on the board' : null
+  // What keeps him out, for the chip: your override first, else Sleeper's tag.
+  const override = (settings?.injuries ?? []).find(i => i.id === id && isCurrentInjury(i, context?.league.season))
+  const hurt = override ? (isAvailableOverride(override) ? '' : injuryLabel(override)) : p?.injury ?? ''
+  const latest = news?.ok ? news.value[0] : undefined
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: t.bg }} contentContainerStyle={{ paddingBottom: 28 }} stickyHeaderIndices={[1]} keyboardShouldPersistTaps="handled">
@@ -91,11 +102,7 @@ function PlayerBody({ id, fallbackName, startTab }: { id: string; fallbackName: 
               </View>
             )}
             <T v="bold">{pos}</T>
-            {!!exp && (
-              <T v="small" c="ink2">
-                {exp}
-              </T>
-            )}
+            {!!hurt && <Tag label={hurt} tone="warn" />}
           </Row>
           {!!boardText && (
             <View style={{ alignSelf: 'flex-start', paddingHorizontal: 12, paddingVertical: 5, borderRadius: 12, backgroundColor: board ? t.acc : t.surf2 }}>
@@ -145,18 +152,95 @@ function PlayerBody({ id, fallbackName, startTab }: { id: string; fallbackName: 
       </View>
 
       <View style={{ paddingTop: 18, paddingHorizontal: 16, gap: 14 }}>
-        {tab === 'value' && <ValueTab id={id} usage={usage} ranks={d?.ranks[id]} />}
+        {tab === 'overview' && (
+          <>
+            <ValueTab id={id} usage={usage} ranks={d?.ranks[id]} />
+            {latest && Date.now() - latest.published < FRESH_NEWS_MS && (
+              <Card gap={2} onPress={() => setTab('news')}>
+                <T v="small" c="mute">
+                  Latest news · {newsAge(latest.published)}
+                </T>
+                <T v="semi" size={15}>
+                  {latest.title}
+                </T>
+              </Card>
+            )}
+            <SectionLabel>Trade</SectionLabel>
+            <TradeTab id={id} name={name} owner={owner} />
+            <SectionLabel>Injury</SectionLabel>
+            <InjuryTab id={id} name={name} pos={pos} team={nfl} sleeperTag={p?.injury ?? ''} />
+          </>
+        )}
         {tab === 'stats' &&
           (info == null ? <Loading label="Reading his games…" /> : !info.ok ? <ErrorBox message={info.error} /> : (
             <>
               {info.value.schedule && <NflSchedule p={info.value} />}
-              <StatsTab key={info.value.id} p={info.value} usage={usage?.usagePPG ?? null} proj={usage?.sleeperPPG ?? null} />
+              <StatsTab key={info.value.id} p={info.value} />
             </>
           ))}
-        {tab === 'trade' && <TradeTab id={id} name={name} owner={owner} />}
-        {tab === 'injury' && <InjuryTab id={id} name={name} pos={pos} team={nfl} sleeperTag={p?.injury ?? ''} />}
+        {tab === 'news' && <NewsTab news={news} name={name} onRefresh={refreshNews} />}
       </View>
     </ScrollView>
+  )
+}
+
+/** A heading between Overview's blocks. */
+function SectionLabel({ children }: { children: string }) {
+  return (
+    <T v="label" c="mute" style={{ marginTop: 10 }}>
+      {children}
+    </T>
+  )
+}
+
+/** His feed, newest first: who wrote it and when, the headline, what happened, and the outlet's read. */
+function NewsTab({ news, name, onRefresh }: { news: Result<NewsItem[]> | null; name: string; onRefresh: () => void }) {
+  const t = useTheme()
+  if (news == null) return <Loading label="Reading his news…" />
+  if (!news.ok) return <ErrorBox message={news.error} onRetry={onRefresh} />
+  return (
+    <>
+      <Row style={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
+        <T v="small" c="mute">
+          From Sleeper's news feed, newest first.
+        </T>
+        <T v="smallSemi" c="acc" onPress={onRefresh}>
+          Refresh
+        </T>
+      </Row>
+      {news.value.length === 0 && (
+        <T c="mute" size={14}>
+          Nothing in Sleeper's feed about {name} lately.
+        </T>
+      )}
+      {news.value.map(n => (
+        <Card key={n.id} gap={8}>
+          <T v="small" c="mute">
+            {[n.source, newsAge(n.published)].filter(Boolean).join(' · ')}
+          </T>
+          <T v="bold" size={17} style={{ lineHeight: 22 }}>
+            {n.title}
+          </T>
+          {!!n.body && (
+            <T size={15} style={{ lineHeight: 21 }}>
+              {n.body}
+            </T>
+          )}
+          {!!n.analysis && (
+            <View style={{ paddingLeft: 12, borderLeftWidth: 2, borderColor: t.surf2 }}>
+              <T size={14} c="ink2" style={{ lineHeight: 20 }}>
+                {n.analysis}
+              </T>
+            </View>
+          )}
+          {!!n.url && (
+            <T v="smallSemi" c="acc" onPress={() => void Linking.openURL(n.url!)}>
+              Read at {n.source || 'the source'} ↗
+            </T>
+          )}
+        </Card>
+      ))}
+    </>
   )
 }
 
@@ -298,7 +382,7 @@ function NflSchedule({ p }: { p: PlayerInfo }) {
   )
 }
 
-function StatsTab({ p, usage, proj }: { p: PlayerInfo; usage: number | null; proj: number | null }) {
+function StatsTab({ p }: { p: PlayerInfo }) {
   const t = useTheme()
   // The season playerInfo sent comes with its games; any other is fetched when its pill is picked.
   const [season, setSeason] = useState(p.season)
@@ -407,7 +491,6 @@ function StatsTab({ p, usage, proj }: { p: PlayerInfo; usage: number | null; pro
       )}
       <T v="small" c="mute">
         Coloured cells rank his weeks by points and finish: brighter is better. Swipe for more. RK is his PPR finish at {p.pos} that week; SNP% his share of offensive snaps; FL fumbles lost.
-        {usage != null ? ` Usage ${n1(usage)} PPG vs projection ${n1(proj)}.` : ''}
       </T>
     </>
   )
@@ -561,19 +644,26 @@ function InjuryTab({ id, name, pos, team, sleeperTag }: { id: string; name: stri
   const showControls = !!o || !!sleeperTag || editing
   return (
     <>
-      <Card gap={4}>
-        <T v="small" c="mute">
-          Status Monte is using
-        </T>
-        <T v="bold" size={19} color={(o && !available) || (!o && sleeperTag) ? t.warn : t.pos}>
-          {status}
-        </T>
+      <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <View style={{ flex: 1, gap: 4 }}>
+          <T v="small" c="mute">
+            Status Monte is using
+          </T>
+          <T v="bold" size={19} color={(o && !available) || (!o && sleeperTag) ? t.warn : t.pos}>
+            {status}
+          </T>
+        </View>
+        {!showControls && (
+          <T v="smallSemi" c="acc" onPress={() => setEditing(true)}>
+            Set an override
+          </T>
+        )}
       </Card>
-      <T size={14} c="ink2">
-        Overrides outrank Sleeper's tag, the sheet's injured list and ESPN's estimate in Pick odds, Usage and Lineup.
-      </T>
-      {showControls ? (
+      {showControls && (
         <>
+          <T size={14} c="ink2">
+            Overrides outrank Sleeper's tag, the sheet's injured list and ESPN's estimate in Pick odds, Usage and Lineup.
+          </T>
           <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 }}>
             <T v="semi" style={{ flex: 1 }}>
               Back in week
@@ -587,8 +677,6 @@ function InjuryTab({ id, name, pos, team, sleeperTag }: { id: string; name: stri
           {/* Sleeper (or your own override) says he's out, but you know he plays. */}
           {!available && (!!o || !!sleeperTag) && <Btn label="Mark available" onPress={() => save(0)} style={{ minHeight: 48 }} />}
         </>
-      ) : (
-        <Btn kind="link" label="Set an override" style={{ alignSelf: 'center' }} onPress={() => setEditing(true)} />
       )}
       {o && (
         <Btn

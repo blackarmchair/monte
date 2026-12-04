@@ -91,8 +91,7 @@ type App = {
   /** push the Team page */
   openTeam: (rid: number) => void
   /** push the Player page (name shows in the header while he loads) */
-  /** `tab` opens on that tab of his page, as Claim does for the box on Trade */
-  openPlayer: (id: string, name: string, tab?: 'trade') => void
+  openPlayer: (id: string, name: string) => void
   /** Messages: every DM and league chat. `key` goes straight to that chat. */
   openChat: (key?: string) => void
   chat: {
@@ -458,8 +457,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       router.navigate('/chat')
     },
     chat: { inbox: chatInbox, error: chatError, unread: chatUnread, open: chatOpen, reload: reloadChat, markSeen },
-    openPlayer(id, name, tab) {
-      router.navigate({ pathname: '/player', params: { id, name, ...(tab ? { tab } : {}) } })
+    openPlayer(id, name) {
+      router.navigate({ pathname: '/player', params: { id, name } })
     },
     async connectSleeper(token) {
       const r = await monte.connectSleeper(token)

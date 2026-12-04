@@ -157,7 +157,7 @@ export default function Players() {
   const act = (l: Line) => {
     setSwiped(null)
     if (l.owner == null) {
-      openPlayer(l.id, l.name, 'trade')
+      openPlayer(l.id, l.name)
       return
     }
     if (!l.assetId) return showToast(`${l.name} isn't in the trade pool.`)

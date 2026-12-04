@@ -29,11 +29,15 @@ sections: League, Lineup, Trade, Players and Picks, plus a page for every player
   where both sides win, roster value by position after the trade, and Send in Sleeper.
 - **Players.** The sheet's superflex board matched to who rosters each player (Value), and usage vs
   projection, PWOPR (Usage): who is out-earning or under-earning his role.
-- **Player.** Sheet against market, this season's games from Sleeper, trade actions, and his
-  injury override.
+- **Player.** Three tabs. Overview: sheet against market, trade actions, and his injury override.
+  Stats: his schedule and games from Sleeper. News: recent stories about him from Sleeper's feed.
 - **Picks.** A Monte Carlo of the rest of the season projects the draft order and where each of
   your picks lands, with what-if picks for next week's matchups; and the rookie draft: a live
   board, pick grades against the sheet, and team grades.
+- **Games.** The NFL week with live scores (the sidebar on desktop, the field icon in the phone's
+  header). A game's page has the scoreboard, a field in perspective that plays back each of the last
+  20 plays (runs as arrows on the turf, passes and kicks as arcs, the ball-carrier's headshot where
+  it ended), the fantasy points each play was worth, and every player's score in your league's scoring.
 - **This week.** League opens on what needs you: offers to answer with Monte's read, lineup problems
   you can still fix, IR fixes (a player who no longer qualifies blocks every add; an injured
   starter can free a spot), a stale sheet, and unrostered players worth a look. Below that, the

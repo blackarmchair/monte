@@ -646,6 +646,12 @@ export type MonteApi = {
   scout(userId: string, refresh?: boolean): Promise<Result<import('./scout/dossier').Dossier>>
   /** a player's latest real trades in this kind of league, from FantasyCalc's feed */
   marketTrades(playerId: string, superflex: boolean): Promise<Result<import('./marketTrades').MarketTrade[]>>
+  /** a player's recent news from Sleeper's feed, newest first; `refresh` skips the five-minute cache */
+  playerNews(playerId: string, refresh?: boolean): Promise<Result<import('./playerNews').NewsItem[]>>
+  /** a week of NFL games and their scores right now; no `week` = the current one */
+  nflWeek(week?: number): Promise<Result<import('./nflLive').NflWeekView>>
+  /** one NFL game: score, latest plays, and each player's points in this league's scoring */
+  nflGame(leagueId: string, gameId: string): Promise<Result<import('./nflLive').NflGameView>>
   /** every DM and league chat, newest first. Needs the Sleeper session; `needsConnect` means connect (again). */
   chatInbox(): Promise<Result<import('./chat').ChatInbox> & { needsConnect?: boolean }>
   /** one page of a chat, oldest first; `before` = the id of the oldest message on screen. Sends no read receipt. */

@@ -24,7 +24,9 @@ import { ktcTier, parseKtc, type KtcRow } from './ktc'
 import { buildSchedule, regularWeeks, type LeagueSchedule } from './schedule'
 import { teamWeeks, type NflGame } from './nflSchedule'
 import { buildLeagueWeek, fetchPending, normaliseTrade, type LeagueTrades, type LeagueWeek } from './leagueWeek'
-import { SleeperAuthError, type TradeProposal } from './sleeperTrade'
+import { SLEEPER_GRAPHQL, SleeperAuthError, type TradeProposal } from './sleeperTrade'
+import { playerNewsQuery, slimNews, type NewsItem } from './playerNews'
+import { gamePlayers, gameQuery, scoresQuery, slimPlays, slimScore, slimScores, type NflGameView, type NflWeekView } from './nflLive'
 import { FC_SCORING } from './tradeMath'
 import { crawlManager, createLimiter, type ScoutHost } from './scout/crawl'
 import { buildEvents } from './scout/events'
@@ -411,6 +413,41 @@ export function createMonteService(host: Host) {
     return run
   }
   const marketTradeMem = new Map<string, { at: number; trades: MarketTrade[] }>()
+  const newsMem = new Map<string, { at: number; items: NewsItem[] }>()
+
+  /** Sleeper's public GraphQL (scores, plays, news): no session, so nothing here can write. */
+  async function sleeperPublic(body: unknown, what: string): Promise<any> {
+    const res = await get(SLEEPER_GRAPHQL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    if (!res.ok) throw new Error(`Sleeper's ${what} returned ${res.status}`)
+    const json = (await res.json()) as any
+    if (!json?.data && json?.errors?.length) throw new Error(`Sleeper's ${what}: ${json.errors[0]?.message ?? 'unknown error'}`)
+    return json?.data ?? {}
+  }
+  // A week's stat lines for every player, for a game's fantasy scores. They move with every play,
+  // so they're only kept long enough for two screens asking at once to share a read.
+  const weekStatsMem = new Map<string, { at: number; rows: Promise<any[]> }>()
+  function weekStats(season: string, week: number): Promise<any[]> {
+    const key = `${season}|${week}`
+    const hit = weekStatsMem.get(key)
+    if (hit && Date.now() - hit.at < 10 * 1000) return hit.rows
+    const pos = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF'].map(p => `position%5B%5D=${p}`).join('&')
+    const rows = get(`https://api.sleeper.com/stats/nfl/${season}/${week}?season_type=regular&${pos}`).then(async res => {
+      if (!res.ok) throw new Error(`Sleeper's stats returned ${res.status}`)
+      return (await res.json()) as any[]
+    })
+    weekStatsMem.set(key, { at: Date.now(), rows })
+    rows.catch(() => weekStatsMem.delete(key))
+    return rows
+  }
+  // A league's scoring doesn't change mid-game: kept ten minutes so a live game's polling doesn't re-read it.
+  const scoringMem = new Map<string, { at: number; scoring: Record<string, number> }>()
+  async function leagueScoring(leagueId: string): Promise<Record<string, number>> {
+    const hit = scoringMem.get(leagueId)
+    if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.scoring
+    const scoring = (await sleeper<any>(`/league/${leagueId}`)).scoring_settings ?? {}
+    scoringMem.set(leagueId, { at: Date.now(), scoring })
+    return scoring
+  }
 
   /** The league's market: KeepTradeCut in this format, else FantasyCalc (the phone's web build,
    *  which KTC's missing CORS header blocks, or a first run with KTC down). */
@@ -574,6 +611,45 @@ export function createMonteService(host: Host) {
       const trades = slimMarketTrades(await res.json())
       marketTradeMem.set(key, { at: Date.now(), trades })
       return trades
+    },
+
+    /** A player's recent news from Sleeper's feed (see playerNews.ts), newest first. Kept for five
+     *  minutes; `refresh` reads again now. */
+    async playerNews(playerId: string, refresh = false): Promise<NewsItem[]> {
+      const hit = newsMem.get(playerId)
+      if (!refresh && hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.items
+      const items = slimNews((await sleeperPublic(playerNewsQuery(playerId), 'news feed')).get_player_news)
+      newsMem.set(playerId, { at: Date.now(), items })
+      return items
+    },
+
+    /** A week of NFL games with their scores as they stand (see nflLive.ts); no `week` = the one
+     *  Sleeper is showing. Read fresh every time: the caller polls while a game is live. */
+    async nflWeek(week?: number): Promise<NflWeekView> {
+      const state = await sleeper<any>('/state/nfl')
+      const season = String(state.league_season || state.season)
+      const currentWeek = Math.max(1, Math.min(18, Number(state.display_week || state.week) || 1))
+      const wk = Math.max(1, Math.min(18, Math.floor(week ?? currentWeek)))
+      const data = await sleeperPublic(scoresQuery(season, wk), 'scores')
+      return { season, week: wk, currentWeek, games: slimScores(data.scores) }
+    },
+
+    /** One game: its score, its latest plays (Sleeper serves the last 20) and every player's points in
+     *  this league's scoring. Read fresh every time. */
+    async nflGame(leagueId: string, gameId: string): Promise<NflGameView> {
+      const state = await sleeper<any>('/state/nfl')
+      const season = String(state.league_season || state.season)
+      const [data, scoring, meta] = await Promise.all([sleeperPublic(gameQuery(season, gameId), 'play-by-play'), leagueScoring(leagueId), playersMeta()])
+      const game = slimScore(data.scores?.[0])
+      if (!game) throw new Error(`Sleeper has no game ${gameId} this season.`)
+      // A game that hasn't kicked off has no stat lines; one that has may lose them to a hiccup without losing the plays.
+      const rows = game.state === 'pre' ? [] : await weekStats(season, game.week).catch(() => [])
+      return {
+        game,
+        plays: slimPlays(data.plays, { home: game.home, away: game.away, scoring, meta }),
+        players: gamePlayers(rows, gameId, scoring, meta),
+        asOf: new Date().toISOString(),
+      }
     },
 
     async findUser(username: string) {

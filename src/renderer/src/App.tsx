@@ -1,4 +1,4 @@
-// The desktop shell (hybrid 2b): a 248px sidebar with the wordmark, the league switcher, the six
+// The desktop shell (hybrid 2b): a 248px sidebar with the wordmark, the league switcher, the seven
 // sections and Settings; a 72px top bar with the page title and a search that filters Players
 // live; the page; a centred league modal and the toast. Player, Team and Settings push over a section.
 import { useEffect, useState } from 'react'
@@ -17,6 +17,7 @@ import Trade from './Trade'
 import Players from './Players'
 import Picks from './Picks'
 import Draft from './Draft'
+import Games from './Games'
 import Player from './Player'
 import Team from './Team'
 import { teamLabel } from './names'
@@ -31,6 +32,7 @@ const SECTIONS: Array<{ id: Section; label: string; icon: IconName }> = [
   { id: 'players', label: 'Players', icon: 'players' },
   { id: 'picks', label: 'Picks', icon: 'picks' },
   { id: 'draft', label: 'Draft', icon: 'draft' },
+  { id: 'games', label: 'Games', icon: 'games' },
 ]
 
 export function formatLabel(l: LeagueSummary): string {
@@ -98,6 +100,7 @@ function Shell() {
       players: <Players key={context.league.league_id} />,
       picks: <Picks key={context.league.league_id} />,
       draft: <Draft key={context.league.league_id} />,
+      games: <Games key={context.league.league_id} />,
     }[section]
 
   return (

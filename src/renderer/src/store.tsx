@@ -24,7 +24,7 @@ export const PLAYERS_UI: PlayersUi = { mode: 'value', pos: 'All', q: '', who: 'a
 /** Pick odds what-if: NFL week -> roster ids the user picked to win that week. */
 export type Forced = Record<number, number[]>
 
-export type Section = 'league' | 'lineup' | 'trade' | 'players' | 'picks' | 'draft'
+export type Section = 'league' | 'lineup' | 'trade' | 'players' | 'picks' | 'draft' | 'games'
 export type Page = { kind: 'player'; id: string; name: string } | { kind: 'team'; rid: number; name: string } | { kind: 'settings' } | { kind: 'chat' }
 type Toast = { msg: string; action?: { label: string; onClick: () => void } }
 

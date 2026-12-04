@@ -21,8 +21,10 @@ const isoDay = (d: unknown) => {
   const m = String(d ?? '').match(/^(\d{2})\/(\d{2})\/(\d{4})$/)
   return m ? `${m[3]}-${m[1]}-${m[2]}` : String(d ?? '')
 }
+// The feed breaks long sides with a literal <br>.
 const names = (s: unknown) =>
   String(s ?? '')
+    .replace(/<br\s*\/?>/gi, ' ')
     .split(',')
     .map(x => x.trim())
     .filter(Boolean)
