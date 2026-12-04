@@ -24,6 +24,8 @@ export const EMPTY_TRADE: TradeState = { give: [], get: [], partner: null }
 /** Players tab filters, settable from other tabs ("Find RB targets"). */
 export type PlayersUi = { mode: 'value' | 'usage'; pos: string; q: string; /** 'fa': free agents only */ who: 'all' | 'fa' }
 export const PLAYERS_UI: PlayersUi = { mode: 'value', pos: 'All', q: '', who: 'all' }
+/** the tabs of your own team's page */
+export type MyTeamTab = 'lineup' | 'roster' | 'mix' | 'schedule' | 'scouting'
 export type PicksSeg = 'odds' | 'draft'
 /** Pick odds what-if: NFL week -> roster ids the user picked to win that week. */
 export type Forced = Record<number, number[]>
@@ -88,8 +90,17 @@ type App = {
   tradeWith: (owner: number) => void
   openTrade: () => void
   openPicks: (seg: PicksSeg) => void
-  /** push the Team page */
+  /** push the Team page; your own team opens the My team tab on its roster */
   openTeam: (rid: number) => void
+  /** the tab My team is showing */
+  myTeamTab: MyTeamTab
+  setMyTeamTab: (t: MyTeamTab) => void
+  /** My team, on this week's lineup */
+  openLineup: () => void
+  /** is this player on his own team's Sleeper trade block */
+  onBlock: (playerId: string) => boolean
+  /** list one of your players on Sleeper's trade block, or take him off. The error, or null if it worked. */
+  setBlock: (playerId: string, on: boolean) => Promise<string | null>
   /** push the Player page (name shows in the header while he loads) */
   openPlayer: (id: string, name: string) => void
   /** Messages: every DM and league chat. `key` goes straight to that chat. */
@@ -363,6 +374,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const dataVersion = `${sheet?.name ?? ''}|${sheet?.pickedAt ?? ''}|${injSig}|${rosters}`
 
   const myRid = rawContext?.myRosterId ?? null
+  const [myTeamTab, setMyTeamTab] = useState<MyTeamTab>('lineup')
   const value: App = {
     settings,
     setSettings,
@@ -449,7 +461,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
       router.navigate('/picks')
     },
     openTeam(rid) {
+      if (rid === myRid) {
+        setMyTeamTab('roster')
+        return router.navigate('/myteam')
+      }
       router.navigate({ pathname: '/team', params: { rid: String(rid) } })
+    },
+    myTeamTab,
+    setMyTeamTab,
+    openLineup() {
+      setMyTeamTab('lineup')
+      router.navigate('/myteam')
+    },
+    onBlock: pid => !!rawContext?.block?.includes(pid),
+    async setBlock(pid, on) {
+      if (!id) return 'No league is open.'
+      const r = await monte.setTradeBlock({ leagueId: id, playerId: pid, on })
+      if (!r.ok) {
+        if (r.needsConnect) void setSettings({ sleeperLink: undefined })
+        return r.error
+      }
+      setContext(c => (c && c.league.league_id === id ? { ...c, block: [...(c.block ?? []).filter(x => x !== pid), ...(r.value.on ? [pid] : [])] } : c))
+      return null
     },
     openChat(key) {
       if (!key) return router.navigate('/messages')

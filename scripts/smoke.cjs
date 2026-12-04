@@ -35,7 +35,7 @@ app.setPath('userData', userData)
 /** Sidebar section, then the tabs inside it. */
 const WALK = [
   ['League', ['This week', 'Standings', 'Matchups', 'Trades']],
-  ['Lineup', []],
+  ['My team', ['Lineup', 'Roster', 'Schedule', 'Scouting']],
   ['Trade', ['Build', 'Ideas', 'Vacuum']],
   ['Players', []],
   ['Picks', []],

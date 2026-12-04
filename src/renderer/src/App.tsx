@@ -1,5 +1,5 @@
 // The desktop shell (hybrid 2b): a 248px sidebar with the wordmark, the league switcher, the seven
-// sections and Settings; a 72px top bar with the page title and a search that filters Players
+// sections (My team is your own team's page, this week's lineup first) and Settings; a 72px top bar with the page title and a search that filters Players
 // live; the page; a centred league modal and the toast. Player, Team and Settings push over a section.
 import { useEffect, useState } from 'react'
 import CrashGuard from './CrashGuard'
@@ -12,14 +12,13 @@ import { Btn, Check, ErrorBox, GradCard, Icon, LeagueAvatar, Link, Loading, Stac
 import logoDark from './assets/logo-dark.png'
 import logoLight from './assets/logo-light.png'
 import League from './League'
-import Lineup from './Lineup'
 import Trade from './Trade'
 import Players from './Players'
 import Picks from './Picks'
 import Draft from './Draft'
 import Games from './Games'
 import Player from './Player'
-import Team from './Team'
+import Team, { MyTeam } from './Team'
 import { teamLabel } from './names'
 import SettingsPage from './Settings'
 import Chat from './Chat'
@@ -27,7 +26,7 @@ import { UpdateCard } from './Update'
 
 const SECTIONS: Array<{ id: Section; label: string; icon: IconName }> = [
   { id: 'league', label: 'League', icon: 'league' },
-  { id: 'lineup', label: 'Lineup', icon: 'lineup' },
+  { id: 'team', label: 'My team', icon: 'lineup' },
   { id: 'trade', label: 'Trade', icon: 'trade' },
   { id: 'players', label: 'Players', icon: 'players' },
   { id: 'picks', label: 'Picks', icon: 'picks' },
@@ -95,7 +94,7 @@ function Shell() {
   else
     body = {
       league: <League key={context.league.league_id} />,
-      lineup: <Lineup key={context.league.league_id} />,
+      team: <MyTeam key={context.league.league_id} />,
       trade: <Trade key={context.league.league_id} />,
       players: <Players key={context.league.league_id} />,
       picks: <Picks key={context.league.league_id} />,

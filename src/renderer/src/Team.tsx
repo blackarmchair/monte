@@ -3,13 +3,17 @@
 // all of it or one position (a room row picks it too). The roster opens as Sleeper draws it, starters
 // in their slots then the bench, IR and taxi squad; Value / Position / Youngest sort it instead.
 // Click a player for his page.
-import { useMemo, useState } from 'react'
+//
+// My team (a section) is the same page for your own roster with the tabs on top and Lineup first:
+// this week's lineup, set from here (see Lineup). Your team anywhere else opens this section.
+import { useMemo, useState, type ReactNode } from 'react'
 import { lineupSections, ROSTER_SORT, ROSTER_VIEWS, type LineupRow, type RosterView } from '@shared/rosterSort'
 import { ovFigure, type OvPlayer } from '@shared/types'
 import { TeamSchedule } from './Schedule'
 import Scouting from './Scouting'
+import Lineup from './Lineup'
 import { useApp } from './store'
-import { Btn, ErrorBox, GradCard, Headshot, HeatChip, HeatTiles, Loading, nflColor, num, ORD, Pills, Seg, Stack2, Tag, TeamAvatar, grad, teamColor, useHeat } from './ui'
+import { Btn, ErrorBox, GradCard, Headshot, HeatChip, HeatTiles, Loading, NeedsSheet, nflColor, num, ORD, Pills, Seg, Stack2, Tag, TeamAvatar, grad, teamColor, useHeat } from './ui'
 import { breakdownOptions, fmtPct, fmtTimes, radarPoint, shareRadar, type Breakdown } from '@shared/shareRadar'
 import { headline, POS, record, statusTag, thinnest, useOverview, verdict, type Pos, type TeamRow } from './overviewLogic'
 
@@ -34,14 +38,41 @@ export default function Team({ rid }: { rid: number }) {
   return <TeamBody row={row} rows={rows} n={n} />
 }
 
-function TeamBody({ row, rows, n }: { row: TeamRow; rows: TeamRow[]; n: number }) {
-  const { context, findTargets, tradeWith, hide, openPlayer, settings, isWatched, toggleWatch, guest } = useApp()
+const TEAM_TABS: Array<{ value: TeamTab; label: string }> = [
+  { value: 'roster', label: 'Roster' },
+  { value: 'schedule', label: 'Schedule' },
+  { value: 'scouting', label: 'Scouting' },
+]
+
+/** Your own team, as a section: the page's tabs on top, Lineup first. */
+export function MyTeam() {
+  const { context, sheet, myTeamTab: top, setMyTeamTab } = useApp()
+  const { res, data, rows, n, load } = useOverview()
+  const rid = context?.myRosterId
+  const row = rows.find(r => r.team.roster_id === rid)
+  const head = <Seg lg value={top} onChange={setMyTeamTab} options={[{ value: 'lineup' as const, label: 'Lineup' }, ...TEAM_TABS]} />
+  if (context && rid == null) return <div className="page mute">You don’t have a team in this league.</div>
+  if (top === 'lineup') return <Lineup head={head} />
+  if (row && data && sheet) return <TeamBody row={row} rows={rows} n={n} tab={top} setTab={setMyTeamTab} head={head} />
+  return (
+    <div className="page stack" style={{ gap: 20 }}>
+      {head}
+      {!sheet ? <NeedsSheet /> : res && !res.ok ? <ErrorBox message={res.error} onRetry={load} /> : <Loading label="Reading your rankings file…" />}
+    </div>
+  )
+}
+
+/** `tab` / `setTab` / `head`: My team's own tab row, drawn on top; without them the page keeps its tabs under the hero. */
+function TeamBody({ row, rows, n, tab: fixed, setTab: setFixed, head }: { row: TeamRow; rows: TeamRow[]; n: number; tab?: TeamTab; setTab?: (t: TeamTab) => void; head?: ReactNode }) {
+  const { context, findTargets, tradeWith, hide, openPlayer, settings, isWatched, toggleWatch, guest, onBlock } = useApp()
   const { rank } = useHeat()
   const team = row.team
   const mine = team.roster_id === context?.myRosterId
   const need = thinnest(row)
   // The page's own tabs. Roster has the position pills and the view under it; the other two stand alone.
-  const [top, setTop] = useState<TeamTab>('roster')
+  const [own, setOwn] = useState<TeamTab>('roster')
+  const top = fixed ?? own
+  const setTop = setFixed ?? setOwn
   const onRoster = top === 'roster'
   const [tab, setTab] = useState<RosterTab>('All')
   const [view, setView] = useState<RosterView>('lineup')
@@ -56,6 +87,7 @@ function TeamBody({ row, rows, n }: { row: TeamRow; rows: TeamRow[]; n: number }
 
   return (
     <div className="page stack" style={{ gap: 28 }}>
+      {head}
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1.35fr) minmax(0,1fr)', gap: 24, alignItems: 'stretch' }}>
         <div style={{ padding: 28, borderRadius: 22, background: grad(teamColor(team.roster_id)), display: 'flex', flexDirection: 'column', gap: 18 }}>
           <div className="row" style={{ gap: 18 }}>
@@ -130,16 +162,7 @@ function TeamBody({ row, rows, n }: { row: TeamRow; rows: TeamRow[]; n: number }
       </div>
 
       <div className="stack" style={{ gap: 14 }}>
-        <Seg
-          lg
-          value={top}
-          onChange={setTop}
-          options={[
-            { value: 'roster' as const, label: 'Roster' },
-            { value: 'schedule' as const, label: 'Schedule' },
-            { value: 'scouting' as const, label: 'Scouting' },
-          ]}
-        />
+        {!head && <Seg lg value={top} onChange={setTop} options={TEAM_TABS} />}
         {onRoster && (
         <div className="row" style={{ gap: 16, flexWrap: 'wrap', justifyContent: 'space-between' }}>
           <Pills
@@ -166,7 +189,7 @@ function TeamBody({ row, rows, n }: { row: TeamRow; rows: TeamRow[]; n: number }
             </span>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 8 }}>
               {s.rows.map(r => (
-                <SlotCard key={r.key} row={r} starter={s.title === 'Starters'} onOpen={openPlayer} />
+                <SlotCard key={r.key} row={r} starter={s.title === 'Starters'} block={!!r.player && onBlock(r.player.id)} onOpen={openPlayer} />
               ))}
             </div>
           </div>
@@ -179,13 +202,13 @@ function TeamBody({ row, rows, n }: { row: TeamRow; rows: TeamRow[]; n: number }
             </span>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 8 }}>
               {ps.map(x => (
-                <PlayerCard key={x.id} x={x} showPos={false} onOpen={openPlayer} />
+                <PlayerCard key={x.id} x={x} showPos={false} block={onBlock(x.id)} onOpen={openPlayer} />
               ))}
             </div>
           </div>
         ))}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 8 }}>
-          {!groups && players.map(x => <PlayerCard key={x.id} x={x} showPos={tab === 'All'} onOpen={openPlayer} />)}
+          {!groups && players.map(x => <PlayerCard key={x.id} x={x} showPos={tab === 'All'} block={onBlock(x.id)} onOpen={openPlayer} />)}
           {onRoster && tab === 'Picks' &&
             row.picks.map((p, i) => (
               <GradCard key={i} color={teamColor(p.orig)} minHeight={60}>
@@ -227,13 +250,14 @@ const byPosGroup = (ps: OvPlayer[]) =>
   }, [])
 
 /** A roster card for the sorted views: headshot, name, status tag, then the value (or sheet rank). */
-function PlayerCard({ x, showPos, onOpen }: { x: OvPlayer; showPos: boolean; onOpen: (id: string, name: string) => void }) {
+function PlayerCard({ x, showPos, block, onOpen }: { x: OvPlayer; showPos: boolean; /** on his team's trade block */ block: boolean; onOpen: (id: string, name: string) => void }) {
   const { settings } = useApp()
   const tag = statusTag(x)
   return (
     <GradCard color={nflColor(x.team)} minHeight={60} onClick={() => onOpen(x.id, x.name)} style={{ padding: '8px 14px' }}>
       <Headshot id={x.id} name={x.name} size={40} />
       <Stack2 title={x.name} sub={playerSub(x, showPos, true)} />
+      {block && <Tag label="Block" tone="acc" />}
       {tag && <Tag label={tag.label} tone={tag.tone} />}
       <span className="num" style={{ fontWeight: 700, fontSize: 14 }}>
         {ovFigure(x, settings.valueDisplay, num)}
@@ -244,7 +268,7 @@ function PlayerCard({ x, showPos, onOpen }: { x: OvPlayer; showPos: boolean; onO
 
 /** A lineup row: the slot badge (QB, FLEX, SF… or the bench position / IR / TX), then the player.
  * Starters wear their NFL colour; the bench, IR and taxi sit on plain cards, as in Lineup. */
-function SlotCard({ row, starter, onOpen }: { row: LineupRow; starter: boolean; onOpen: (id: string, name: string) => void }) {
+function SlotCard({ row, starter, block, onOpen }: { row: LineupRow; starter: boolean; /** on his team's trade block */ block: boolean; onOpen: (id: string, name: string) => void }) {
   const { settings } = useApp()
   const x = row.player
   // The IR and taxi sections already say so; keep the injury tag only.
@@ -277,6 +301,7 @@ function SlotCard({ row, starter, onOpen }: { row: LineupRow; starter: boolean; 
         <>
           <Headshot id={x.id} name={x.name} size={40} />
           <Stack2 title={x.name} sub={playerSub(x, starter, false)} />
+          {block && <Tag label="Block" tone="acc" />}
           {shown && <Tag label={shown.label} tone={shown.tone} />}
           <span className="num" style={{ fontWeight: 700, fontSize: 14 }}>
             {ovFigure(x, settings.valueDisplay, num)}

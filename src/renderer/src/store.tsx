@@ -24,7 +24,10 @@ export const PLAYERS_UI: PlayersUi = { mode: 'value', pos: 'All', q: '', who: 'a
 /** Pick odds what-if: NFL week -> roster ids the user picked to win that week. */
 export type Forced = Record<number, number[]>
 
-export type Section = 'league' | 'lineup' | 'trade' | 'players' | 'picks' | 'draft' | 'games'
+/** 'team' is your own team: this week's lineup, the roster, schedule and scouting */
+export type Section = 'league' | 'team' | 'trade' | 'players' | 'picks' | 'draft' | 'games'
+/** the tabs of your own team's page */
+export type MyTeamTab = 'lineup' | 'roster' | 'schedule' | 'scouting'
 export type Page = { kind: 'player'; id: string; name: string } | { kind: 'team'; rid: number; name: string } | { kind: 'settings' } | { kind: 'chat' }
 type Toast = { msg: string; action?: { label: string; onClick: () => void } }
 
@@ -83,6 +86,15 @@ type App = {
   section: Section
   page: Page | null
   go: (s: Section) => void
+  /** the tab My team is showing */
+  myTeamTab: MyTeamTab
+  setMyTeamTab: (t: MyTeamTab) => void
+  /** My team, on this week's lineup */
+  openLineup: () => void
+  /** is this player on his own team's Sleeper trade block */
+  onBlock: (playerId: string) => boolean
+  /** list one of your players on Sleeper's trade block, or take him off. The error, or null if it worked. */
+  setBlock: (playerId: string, on: boolean) => Promise<string | null>
   openPlayer: (id: string, name: string) => void
   openTeam: (rid: number, name: string) => void
   openSettings: () => void
@@ -408,6 +420,7 @@ export function AppProvider({ settings: saved, setSettingsState, children }: { s
   )
 
   const top = () => scrollRef.current?.scrollTo(0, 0)
+  const [myTeamTab, setMyTeamTab] = useState<MyTeamTab>('lineup')
   const go = (s: Section) => {
     setSection(s)
     setStack([])
@@ -490,11 +503,34 @@ export function AppProvider({ settings: saved, setSettingsState, children }: { s
     section,
     page: stack[stack.length - 1] ?? null,
     go,
+    myTeamTab,
+    setMyTeamTab,
+    openLineup() {
+      setMyTeamTab('lineup')
+      go('team')
+    },
+    onBlock: pid => !!rawContext?.block?.includes(pid),
+    async setBlock(pid, on) {
+      if (!id) return 'No league is open.'
+      const r = await window.monte.setTradeBlock({ leagueId: id, playerId: pid, on })
+      if (!r.ok) {
+        // a refused token was dropped in main; keep the app's settings in step
+        if (r.needsConnect) setSettingsState(await window.monte.getSettings())
+        return r.error
+      }
+      setContext(c => (c && c.league.league_id === id ? { ...c, block: [...(c.block ?? []).filter(x => x !== pid), ...(r.value.on ? [pid] : [])] } : c))
+      return null
+    },
     openPlayer(pid, name) {
       setStack(s => [...s.filter(p => !(p.kind === 'player' && p.id === pid)), { kind: 'player', id: pid, name }])
       top()
     },
     openTeam(rid, name) {
+      // Your own team is a section, not a pushed page.
+      if (rid === myRid) {
+        setMyTeamTab('roster')
+        return go('team')
+      }
       setStack(s => [...s.filter(p => !(p.kind === 'team' && p.rid === rid)), { kind: 'team', rid, name }])
       top()
     },

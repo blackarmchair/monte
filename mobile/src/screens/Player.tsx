@@ -501,8 +501,19 @@ function StatsTab({ p }: { p: PlayerInfo }) {
 
 function TradeTab({ id, name, owner }: { id: string; name: string; owner: number | null }) {
   const t = useTheme()
-  const { context, openTrade, setTrade, scoutLeft } = useApp()
+  const { context, openTrade, setTrade, scoutLeft, onBlock, setBlock, guest } = useApp()
+  const { showToast } = useOverlay()
   const x = useTrade()
+  // Sleeper's trade block: anyone's shows, yours can be changed.
+  const blocked = owner != null && onBlock(id)
+  const [blockBusy, setBlockBusy] = useState(false)
+  const toggleBlock = async () => {
+    if (blockBusy) return
+    setBlockBusy(true)
+    const error = await setBlock(id, !blocked)
+    setBlockBusy(false)
+    showToast(error ?? (blocked ? `${name} is off your trade block` : `${name} is on your trade block in Sleeper`))
+  }
   const add = useAddToTrade()
   const a = x.byId.get(id)
   const yours = owner != null && owner === x.me
@@ -532,8 +543,8 @@ function TradeTab({ id, name, owner }: { id: string; name: string; owner: number
     owner == null
       ? `${name} is not on a team here.`
       : yours
-      ? `${first} is yours. ${a && marketTag(a).label === 'Sell high' ? 'Now is a good time to shop him.' : 'Hold unless the return is clear.'}`
-      : `${name} is on ${x.teamName(owner)}.`
+      ? `${first} is yours${blocked ? ', and on your trade block' : ''}. ${a && marketTag(a).label === 'Sell high' ? 'Now is a good time to shop him.' : 'Hold unless the return is clear.'}`
+      : `${name} is on ${x.teamName(owner)}${blocked ? ', and on their trade block' : ''}.`
   return (
     <>
       <T v="semi" size={16}>
@@ -544,6 +555,7 @@ function TradeTab({ id, name, owner }: { id: string; name: string; owner: number
       ) : owner == null && context ? (
         <Claim id={id} name={name} />
       ) : null}
+      {yours && !guest && <Btn full label={blockBusy ? 'Telling Sleeper…' : blocked ? 'Take off the trade block' : 'Put on the trade block'} disabled={blockBusy} onPress={toggleBlock} />}
       {deal && v && (
         <Card
           gap={4}

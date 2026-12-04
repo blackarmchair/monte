@@ -68,7 +68,7 @@ const shortTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'n
 
 /** What needs you this week in this league: the top thing first, then the rest, then waivers. */
 export function ThisWeek({ onTrades }: { onTrades: () => void }) {
-  const { context, sheet, settings, setSettings, settingsSaved, showToast, go, openPlayer, openSettings, guest, scouts } = useApp()
+  const { context, sheet, settings, setSettings, settingsSaved, showToast, go, openLineup, openPlayer, openSettings, guest, scouts } = useApp()
   // What league-mates just did in their other leagues that bears on this one.
   const radar = useMemo(() => (context ? radarInbox(leagueRadar(context, scouts)) : []), [context, scouts])
   const { rank } = useHeat()
@@ -99,7 +99,7 @@ export function ThisWeek({ onTrades }: { onTrades: () => void }) {
   const summary = [offers.length ? `${offers.length} offer${offers.length === 1 ? '' : 's'} to answer` : '', fixes.filter(i => i.tone === 'act').length ? `${fixes.filter(i => i.tone === 'act').length} lineup fix${fixes.filter(i => i.tone === 'act').length === 1 ? '' : 'es'}` : ''].filter(Boolean).join(' · ')
   const run = (a: InboxAction) => {
     if (a.kind === 'trades') onTrades()
-    else if (a.kind === 'lineup') go('lineup')
+    else if (a.kind === 'lineup') openLineup()
     else if (a.kind === 'player') openPlayer(a.id, a.name)
     else if (a.kind === 'ir') void moveIr(a)
     else openSettings()
@@ -119,7 +119,7 @@ export function ThisWeek({ onTrades }: { onTrades: () => void }) {
     waivers.load()
     lineup.load()
   }
-  // Waved off here, it's still on Lineup (Dismissed) or Trades (Resolved) to bring back.
+  // Waved off here, it's still on My team's lineup (Dismissed) or Trades (Resolved) to bring back.
   const dismiss = (i: InboxItem) => {
     const d = i.dismiss
     if (!d || !leagueId) return
@@ -129,7 +129,7 @@ export function ThisWeek({ onTrades }: { onTrades: () => void }) {
     }
     if (ssWeek == null) return
     void setSettings({ dismissedLineup: dismissLineup(settings, d.keys.map(k => ({ leagueId, week: ssWeek, ...k }))) })
-    showToast('Dismissed. It’s under Dismissed on Lineup.')
+    showToast('Dismissed. It’s under Dismissed on My team.')
   }
   const ctaOf = (i: InboxItem) => (i.action.kind === 'ir' && irBusy === i.action.id ? 'Moving…' : i.cta ?? 'Open')
   const refreshAll = () => {
@@ -203,7 +203,7 @@ export function ThisWeek({ onTrades }: { onTrades: () => void }) {
           )}
           {(waved.length > 0 || resolvedCount > 0) && (
             <span className="small mute row" style={{ gap: 12, flexWrap: 'wrap' }}>
-              {waved.length > 0 && <Link label={`${waved.length} lineup suggestion${waved.length === 1 ? '' : 's'} dismissed`} onClick={() => go('lineup')} />}
+              {waved.length > 0 && <Link label={`${waved.length} lineup suggestion${waved.length === 1 ? '' : 's'} dismissed`} onClick={() => openLineup()} />}
               {resolvedCount > 0 && <Link label={`${resolvedCount} offer${resolvedCount === 1 ? '' : 's'} resolved by hand`} onClick={onTrades} />}
             </span>
           )}

@@ -14,6 +14,7 @@ import { readWorkbook, type Book } from '@monte/core/xlsx'
 import { fileName } from '@monte/core/paths'
 import { checkToken, proposeTrade, readToken, SleeperAuthError, type TradeProposal } from '@monte/core/sleeperTrade'
 import { setStarters, type LineupWrite } from '@monte/core/sleeperLineup'
+import { setTradeBlock, type BlockWrite } from '@monte/core/sleeperBlock'
 import { answerOffer, type OfferAnswer } from '@monte/core/sleeperOffers'
 import type { ClaimRef, IrMove, WaiverClaim } from '@monte/core/sleeperWaivers'
 import { GUEST_BLOCKED, GUEST_NOTES, guestNote } from '@monte/core/guest'
@@ -314,6 +315,8 @@ export const monte = {
   cancelWaiverClaim: (r: ClaimRef) => withSleeper(token => service.cancelWaiverClaim(r, token)),
   updateWaiverBid: (r: ClaimRef, bid: number) => withSleeper(token => service.updateWaiverBid(r, bid, token)),
   moveIr: (m: IrMove) => withSleeper(token => service.moveIr(m, token)),
+  /** List one of your players on Sleeper's trade block, or take him off. */
+  setTradeBlock: (w: BlockWrite) => withSleeper(token => setTradeBlock(w, token)),
 
   /** Set this week's starters in Sleeper. `needsConnect` means connect (again) and retry. */
   setLineup: (w: LineupWrite) => withSleeper(token => setStarters(w, token)),

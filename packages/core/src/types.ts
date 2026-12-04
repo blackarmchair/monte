@@ -197,6 +197,8 @@ export type LeagueContext = {
   pickOwner: Record<string, number>
   /** NFL week Sleeper is displaying */
   week: number
+  /** players on their own team's Sleeper trade block (see sleeperBlock); absent when it couldn't be read */
+  block?: string[]
   fetchedAt: string
 }
 
@@ -632,6 +634,8 @@ export type MonteApi = {
   updateWaiverBid(ref: import('./sleeperWaivers').ClaimRef, bid: number): Promise<Result<{ mismatch: string | null }> & { needsConnect?: boolean }>
   /** Move a player on or off IR. */
   moveIr(m: import('./sleeperWaivers').IrMove): Promise<Result<{ mismatch: string | null }> & { needsConnect?: boolean }>
+  /** list one of your players on Sleeper's trade block, or take him off */
+  setTradeBlock(w: import('./sleeperBlock').BlockWrite): Promise<Result<{ on: boolean }> & { needsConnect?: boolean }>
   /** Accept or reject an offer made to you. `needsConnect` means connect (again) and retry. */
   answerOffer(a: import('./sleeperOffers').OfferAnswer): Promise<Result<{ status: string; mismatch: string | null }> & { needsConnect?: boolean }>
   /** Set this week's starters in Sleeper. `needsConnect` means connect (again) and retry. */

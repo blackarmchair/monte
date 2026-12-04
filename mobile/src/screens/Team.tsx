@@ -4,19 +4,23 @@
 // all of it or one position, as Sleeper draws it (starters in their slots, then the bench, IR and taxi
 // squad), or sorted by Value / Position / Youngest from the Sort line. Mix: the share radar. Schedule
 // and Scouting stand alone. Tap a player for his page.
+//
+// My team (a tab) is the same page for your own roster, with the tabs pinned on top and Lineup
+// first: this week's lineup, set from here (see Lineup). Your team anywhere else opens this tab.
 import { useMemo, useState } from 'react'
 import Svg, { Circle, G, Line, Polygon, Text as SvgText } from 'react-native-svg'
 import { Text, View } from 'react-native'
 import { useLocalSearchParams } from 'expo-router'
-import { useApp } from '@/lib/store'
+import { useApp, type MyTeamTab } from '@/lib/store'
 import AppHeader from '@/ui/AppHeader'
-import { Btn, Card, Choice, ErrorBox, GradCard, Headshot, HeatTiles, Loading, ORD, Pills, Screen, Section, Seg, Stack2, T, Tag, TeamAvatar, num } from '@/ui/kit'
+import { Btn, Card, Choice, ErrorBox, GradCard, Headshot, HeatTiles, Loading, NeedsSheet, ORD, Pills, Screen, Section, Seg, Stack2, T, Tag, TeamAvatar, num } from '@/ui/kit'
 import { lineupSections, ROSTER_SORT, ROSTER_VIEWS, type LineupRow, type RosterView } from '@monte/core/rosterSort'
 import { ovFigure, type OvPlayer } from '@monte/core/types'
 import { alpha, font, grad, nflColor, R, rankHeat, teamColor, useTheme } from '@/ui/theme'
 import { breakdownOptions, fmtPct, fmtTimes, radarPoint, shareRadar, type Breakdown } from '@monte/core/shareRadar'
 import { TeamSchedule } from './Schedule'
 import Scouting from './Scouting'
+import Lineup from './Lineup'
 import { enableOfferAlerts } from '@/lib/offerWatch'
 import { headline, POS, record, statusTag, useOverview, usePullRefresh, verdict, type Pos, type TeamRow } from './overviewLogic'
 
@@ -42,16 +46,57 @@ export default function Team() {
   )
 }
 
-function TeamBody({ row, rows, n, load }: { row: TeamRow; rows: TeamRow[]; n: number; load: () => void }) {
+const TEAM_TABS = [
+  { value: 'roster' as const, label: 'Roster' },
+  { value: 'mix' as const, label: 'Mix' },
+  { value: 'schedule' as const, label: 'Schedule' },
+  { value: 'scouting' as const, label: 'Scouting' },
+]
+type TeamTab = (typeof TEAM_TABS)[number]['value']
+
+/** Your own team, as a tab: the page's tabs stay put above the scroll, Lineup first. */
+export function MyTeam() {
+  const t = useTheme()
+  const { context, sheet, myTeamTab: top, setMyTeamTab } = useApp()
+  const { res, data, rows, n, load } = useOverview()
+  const rid = context?.myRosterId
+  const row = rows.find(r => r.team.roster_id === rid)
+  return (
+    <View style={{ flex: 1, backgroundColor: t.bg }}>
+      <Seg fill fit value={top} onChange={setMyTeamTab} style={{ marginHorizontal: 16, marginTop: 4, marginBottom: 8 }} options={[{ value: 'lineup' as const, label: 'Lineup' }, ...TEAM_TABS]} />
+      {context && rid == null ? (
+        <Screen>
+          <T c="mute">You don’t have a team in this league.</T>
+        </Screen>
+      ) : top === 'lineup' ? (
+        <Lineup />
+      ) : !sheet ? (
+        <NeedsSheet />
+      ) : row && data ? (
+        <TeamBody key={`${context?.league.league_id}|${rid}`} row={row} rows={rows} n={n} load={load} tab={top} />
+      ) : res && !res.ok ? (
+        <Screen>
+          <ErrorBox message={res.error} onRetry={load} />
+        </Screen>
+      ) : (
+        <Loading label="Reading your rankings file…" />
+      )}
+    </View>
+  )
+}
+
+/** `tab`: the tab to show, chosen by My team's own pinned tabs; without it the page draws and keeps its own. */
+function TeamBody({ row, rows, n, load, tab: fixed }: { row: TeamRow; rows: TeamRow[]; n: number; load: () => void; tab?: TeamTab }) {
   const t = useTheme()
   const pull = usePullRefresh(load)
-  const { context, tradeWith, hide, openPlayer, settings, isWatched, toggleWatch, guest } = useApp()
+  const { context, tradeWith, hide, openPlayer, settings, isWatched, toggleWatch, guest, onBlock } = useApp()
   const [watchMsg, setWatchMsg] = useState<string | null>(null)
   const team = row.team
   const watched = isWatched(team.roster_id)
   const mine = team.roster_id === context?.myRosterId
   // The page's own tabs. Roster has the position pills and the view under it; the other two stand alone.
-  const [top, setTop] = useState<'roster' | 'mix' | 'schedule' | 'scouting'>('roster')
+  const [own, setTop] = useState<TeamTab>('roster')
+  const top = fixed ?? own
   const onRoster = top === 'roster'
   const [tab, setTab] = useState<Pos | 'All' | 'Picks'>('All')
   const [view, setView] = useState<RosterView>('lineup')
@@ -74,9 +119,22 @@ function TeamBody({ row, rows, n, load }: { row: TeamRow; rows: TeamRow[]; n: nu
       <View style={[{ marginHorizontal: 16, padding: 16, borderRadius: R.hero, gap: 12 }, grad(t, teamColor(team.roster_id))]}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <TeamAvatar rid={team.roster_id} name={team.team_name} size={48} />
-          <T size={16} style={{ flex: 1 }}>
-            {headline(row, n)} {verdict(row)}
-          </T>
+          <View style={{ flex: 1 }}>
+            {/* As a tab the header is the league's, so the hero names the team. */}
+            {fixed && (
+              <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
+                <T v="bold" size={17} lines={1} style={{ flexShrink: 1 }}>
+                  {team.team_name}
+                </T>
+                <T v="small" c="ink2" lines={1} style={{ flexShrink: 0 }}>
+                  {record(team)}
+                </T>
+              </View>
+            )}
+            <T size={16}>
+              {headline(row, n)} {verdict(row)}
+            </T>
+          </View>
         </View>
         <HeatTiles
           items={[
@@ -113,19 +171,7 @@ function TeamBody({ row, rows, n, load }: { row: TeamRow; rows: TeamRow[]; n: nu
         )}
       </View>
 
-      <Seg
-        fill
-        fit
-        value={top}
-        onChange={setTop}
-        style={{ marginHorizontal: 16 }}
-        options={[
-          { value: 'roster' as const, label: 'Roster' },
-          { value: 'mix' as const, label: 'Mix' },
-          { value: 'schedule' as const, label: 'Schedule' },
-          { value: 'scouting' as const, label: 'Scouting' },
-        ]}
-      />
+      {!fixed && <Seg fill fit value={top} onChange={setTop} style={{ marginHorizontal: 16 }} options={TEAM_TABS} />}
       {onRoster && (
         <Pills
           padX={16}
@@ -150,7 +196,7 @@ function TeamBody({ row, rows, n, load }: { row: TeamRow; rows: TeamRow[]; n: nu
         )}
         {sections.map((s, i) => [
           <Section key={s.title} title={`${s.title} ${s.rows.length}`} style={i ? { paddingTop: 12 } : { paddingTop: 0 }} />,
-          ...s.rows.map(r => <SlotCard key={`${s.title}${r.key}`} row={r} starter={s.title === 'Starters'} onOpen={openPlayer} />),
+          ...s.rows.map(r => <SlotCard key={`${s.title}${r.key}`} row={r} starter={s.title === 'Starters'} block={!!r.player && onBlock(r.player.id)} onOpen={openPlayer} />),
         ])}
         {lineup && !sections.length && (
           <T c="mute" size={14}>
@@ -164,9 +210,9 @@ function TeamBody({ row, rows, n, load }: { row: TeamRow; rows: TeamRow[]; n: nu
                 title={`${pos} ${ps.length}`}
                 style={i ? { marginTop: 8, paddingTop: 14, borderTopWidth: 1, borderTopColor: t.surf2 } : { paddingTop: 0 }}
               />,
-              ...ps.map(x => <PlayerCard key={x.id} x={x} showPos={false} onOpen={openPlayer} />),
+              ...ps.map(x => <PlayerCard key={x.id} x={x} showPos={false} block={onBlock(x.id)} onOpen={openPlayer} />),
             ])
-          : players.map(x => <PlayerCard key={x.id} x={x} showPos={tab === 'All'} onOpen={openPlayer} />)}
+          : players.map(x => <PlayerCard key={x.id} x={x} showPos={tab === 'All'} block={onBlock(x.id)} onOpen={openPlayer} />)}
         {onRoster && tab === 'Picks' &&
           row.picks.map((p, i) => (
             <GradCard key={i} color={teamColor(p.orig)} minHeight={60}>
@@ -219,7 +265,7 @@ function Figure({ text }: { text: string }) {
 }
 
 /** A roster card for the sorted views: headshot, name, status tag, then the value (or sheet rank). */
-function PlayerCard({ x, showPos, onOpen }: { x: OvPlayer; showPos: boolean; onOpen: (id: string, name: string) => void }) {
+function PlayerCard({ x, showPos, block, onOpen }: { x: OvPlayer; showPos: boolean; /** on his team's trade block */ block: boolean; onOpen: (id: string, name: string) => void }) {
   const t = useTheme()
   const { settings } = useApp()
   const tag = statusTag(x)
@@ -227,6 +273,7 @@ function PlayerCard({ x, showPos, onOpen }: { x: OvPlayer; showPos: boolean; onO
     <GradCard color={nflColor(t, x.team)} onPress={() => onOpen(x.id, x.name)} accessibilityLabel={x.name}>
       <Headshot id={x.id} name={x.name} />
       <Stack2 title={x.name} sub={playerSub(x, showPos, true)} />
+      {block && <Tag label="Block" tone="acc" />}
       {tag && <Tag label={tag.label} tone={tag.tone} />}
       <Figure text={ovFigure(x, settings?.valueDisplay, num)} />
     </GradCard>
@@ -235,7 +282,7 @@ function PlayerCard({ x, showPos, onOpen }: { x: OvPlayer; showPos: boolean; onO
 
 /** A lineup row: the slot badge (QB, FLEX, SF… or the bench position / IR / TX), then the player.
  * Starters wear their NFL colour; the bench, IR and taxi sit on plain cards, as in Lineup. */
-function SlotCard({ row, starter, onOpen }: { row: LineupRow; starter: boolean; onOpen: (id: string, name: string) => void }) {
+function SlotCard({ row, starter, block, onOpen }: { row: LineupRow; starter: boolean; /** on his team's trade block */ block: boolean; onOpen: (id: string, name: string) => void }) {
   const { settings } = useApp()
   const t = useTheme()
   const x = row.player
@@ -257,6 +304,7 @@ function SlotCard({ row, starter, onOpen }: { row: LineupRow; starter: boolean; 
         <>
           <Headshot id={x.id} name={x.name} size={40} />
           <Stack2 title={x.name} sub={playerSub(x, starter, false)} />
+          {block && <Tag label="Block" tone="acc" />}
           {shown && <Tag label={shown.label} tone={shown.tone} />}
           <Figure text={ovFigure(x, settings?.valueDisplay, num)} />
         </>

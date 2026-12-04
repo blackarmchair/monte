@@ -1,4 +1,4 @@
-// Bottom tabs on surf: League · Lineup · Trade · Players · Picks. The active tab gets an
+// Bottom tabs on surf: League · My team · Trade · Players · Picks. The active tab gets an
 // acc-tint pill behind its icon and a bold ink label; Trade carries a badge with the number of
 // assets in the draft trade. Team, Player and Settings are hidden routes pushed over a tab, so the
 // tab they were opened from stays lit.
@@ -13,7 +13,7 @@ import { font, useTheme } from './theme'
 
 export const TABS: Array<{ name: string; label: string; icon: IconName }> = [
   { name: 'index', label: 'League', icon: 'league' },
-  { name: 'lineup', label: 'Lineup', icon: 'lineup' },
+  { name: 'myteam', label: 'My team', icon: 'lineup' },
   { name: 'trade', label: 'Trade', icon: 'trade' },
   { name: 'players', label: 'Players', icon: 'players' },
   { name: 'picks', label: 'Picks', icon: 'picks' },

@@ -27,7 +27,7 @@ fs.writeFileSync(
 )
 app.setPath('userData', userData)
 
-const SECTIONS = ['League', 'Lineup', 'Trade', 'Players', 'Picks', 'Draft']
+const SECTIONS = ['League', 'My team', 'Trade', 'Players', 'Picks', 'Draft']
 
 const done = []
 app.on('browser-window-created', (_e, win) => {
@@ -121,7 +121,7 @@ app.on('browser-window-created', (_e, win) => {
         await settle()
         await shotLong(`04-team${t}`)
 
-        await go('Lineup')
+        await go('My team')
         await shotLong(`05-lineup${t}`)
 
         await go('Trade', 'Build')
@@ -190,7 +190,7 @@ app.on('browser-window-created', (_e, win) => {
         if (photos) hit.push(`${photos} manager/league photo(s)`)
         if (hit.length) leaks[where] = hit
       }
-      const screens = [['League', 'Standings'], ['League', 'Matchups'], ['League', 'Trades'], ['Lineup'], ['Trade', 'Build'], ['Trade', 'Ideas'], ['Trade', 'Vacuum'], ['Players'], ['Picks'], ['Draft', 'Board'], ['Draft', 'Teams']]
+      const screens = [['League', 'Standings'], ['League', 'Matchups'], ['League', 'Trades'], ['My team'], ['Trade', 'Build'], ['Trade', 'Ideas'], ['Trade', 'Vacuum'], ['Players'], ['Picks'], ['Draft', 'Board'], ['Draft', 'Teams']]
       await js(`document.querySelector('.lg-switch').click()`)
       await sleep(400)
       const count = await js(`document.querySelectorAll('.modal .gcard').length`)

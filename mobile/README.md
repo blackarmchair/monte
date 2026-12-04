@@ -102,7 +102,7 @@ it when you open the app, at most every 6 hours, and updates when its data chang
 The UX follows the hybrid design handoff (direction 2b, warm skin, dark first): five tabs,
 rounded cards tinted by team or NFL colour, Sleeper headshots, heat-coloured cells, no dividers.
 
-- `src/app/`: routes. Tabs are League, Lineup, Trade, Players and Picks; Team, Player and
+- `src/app/`: routes. Tabs are League, My team, Trade, Players and Picks; Team, Player and
   Settings are hidden tab routes pushed over a tab (back button in the header, tab bar stays).
 - `src/screens/`: one component per screen, plus the bottom sheets (leagues, trade partner and
   picker, trade review, what-if, pick, draft pick). Players merges the superflex board (Value)
@@ -120,7 +120,7 @@ rounded cards tinted by team or NFL colour, Sleeper headshots, heat-coloured cel
 
 ## Gestures
 
-- Lineup: tap a player, then a highlighted slot or player to swap; tap him again to cancel.
+- My team › Lineup: tap a player, then a highlighted slot or player to swap; tap him again to cancel.
   "Sim out" (in the hint line) zeroes the selected starter.
 - Players: swipe a row left for Trade for / Offer / Add; long-press to add him to the trade.
 - Swipe a main screen sideways to move between the five tabs. Anything inside that swipes sideways

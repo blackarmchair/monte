@@ -17,13 +17,15 @@ app (built for Android), both on the same shared core. There is no server: every
 ## What it does
 
 Both apps share one design (the hybrid "2b" handoff: warm palette, dark first) and the same five
-sections: League, Lineup, Trade, Players and Picks, plus a page for every player.
+sections: League, My team, Trade, Players and Picks, plus a page for every player.
 
 - **League.** Every team ranked by total value, starter strength and record, with contender
   tiers and each roster in detail (a side panel on desktop, its own page on the phone). The phone
   also has the value-vs-starters map.
-- **Lineup.** This week's lineup off the sheet's weekly boards, the best swap, a win probability
-  against your opponent, and Set in Sleeper.
+- **My team.** Your own team's page. It opens on this week's lineup off the sheet's weekly boards:
+  the best swap, a win probability against your opponent, and Set in Sleeper. Roster, Schedule and
+  Scouting are its other tabs. A player's page puts him on your Sleeper trade block or takes him
+  off, and every roster marks who is on the block.
 - **Trade.** Your side valued on the sheet, theirs on the market at an adjustable blend.
   Verdicts on effective value (one star beats a bundle of the same raw total), deals Monte found
   where both sides win, roster value by position after the trade, and Send in Sleeper.

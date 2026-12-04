@@ -8,6 +8,7 @@ import type { EngineJob } from './engine'
 import { overridesFor } from './injuries'
 import { offersInLeague, type FoundOffer } from './offerWatch'
 import { buildOverview } from './overview'
+import { readTradeBlock } from './sleeperBlock'
 import { ownedPicks, pickOwners } from './picks'
 import { buildRanks, boardIndex } from './ranks'
 import { rosterSig, simCacheKey, simResultFresh } from './simCache'
@@ -667,6 +668,8 @@ export function createMonteService(host: Host) {
 
     async leagueContext(leagueId: string, userId: string): Promise<LeagueContext> {
       const [[league, rosters, users, traded], state] = await Promise.all([league4(leagueId), sleeper<any>('/state/nfl')])
+      // The trade block is a nicety: a league still opens when it can't be read.
+      const block = await readTradeBlock(leagueId, rosters).catch(() => undefined)
       const nameOfUser = new Map(users.map(u => [u.user_id, u.display_name as string]))
       const userOf = new Map(users.map(u => [u.user_id, u]))
       const infos: RosterInfo[] = rosters.map(r => ({
@@ -695,6 +698,7 @@ export function createMonteService(host: Host) {
         firstOwner,
         pickOwner: Object.fromEntries(owners),
         week: Number(state?.display_week ?? state?.week ?? 0),
+        ...(block ? { block } : {}),
         fetchedAt: new Date().toISOString(),
       }
     },

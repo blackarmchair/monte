@@ -18,6 +18,7 @@ import { readWorkbook } from '@monte/core/xlsx'
 import { createMonteService, DEFAULT_SETTINGS, toResult } from '@monte/core/service'
 import { checkToken, proposeTrade, readToken, SleeperAuthError, type TradeProposal } from '@monte/core/sleeperTrade'
 import { setStarters, type LineupWrite } from '@monte/core/sleeperLineup'
+import { setTradeBlock, type BlockWrite } from '@monte/core/sleeperBlock'
 import { answerOffer, type OfferAnswer } from '@monte/core/sleeperOffers'
 import { GUEST_BLOCKED, GUEST_NOTES, guestNote } from '@monte/core/guest'
 import type { ClaimRef, IrMove, WaiverClaim } from '@monte/core/sleeperWaivers'
@@ -575,6 +576,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('chat:react', (_e, ref: ChatRef, messageId: string, reaction: string, on: boolean) => withChat((_u, token) => monte.chatReact(token, ref, messageId, reaction, !!on).then(() => null)))
   ipcMain.handle('chat:markRead', (_e, ref: ChatRef, messageId: string) => withChat((_u, token) => monte.chatMarkRead(token, ref, messageId).then(() => null)))
   ipcMain.handle('sleeper:ir', (_e, m: IrMove) => withSleeper(token => monte.moveIr(m, token)))
+  ipcMain.handle('sleeper:block', (_e, w: BlockWrite) => withSleeper(token => setTradeBlock(w, token)))
   const updater = createUpdater(state => broadcast('update:changed', state))
   ipcMain.handle('update:state', () => updater.state())
   ipcMain.handle('update:check', () => updater.check())

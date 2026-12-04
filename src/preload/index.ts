@@ -35,6 +35,7 @@ const api: MonteApi = {
   cancelWaiverClaim: r => ipcRenderer.invoke('sleeper:cancelClaim', r),
   updateWaiverBid: (r, bid) => ipcRenderer.invoke('sleeper:claimBid', r, bid),
   moveIr: m => ipcRenderer.invoke('sleeper:ir', m),
+  setTradeBlock: w => ipcRenderer.invoke('sleeper:block', w),
   updateState: () => ipcRenderer.invoke('update:state'),
   checkForUpdate: () => ipcRenderer.invoke('update:check'),
   downloadUpdate: () => ipcRenderer.invoke('update:download'),

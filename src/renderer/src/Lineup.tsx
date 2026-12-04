@@ -1,11 +1,11 @@
 // Lineup: this week's lineup off the sheet's weekly boards. A projection card and the best swap on
 // top, then starters (NFL-colour cards) beside the bench (surf cards). Click a player to select
 // him, then a highlighted slot or player to swap; click him again to cancel. Set in Sleeper sends
-// the lineup on screen.
+// the lineup on screen. It is My team's first tab: `head` is that page's tab row.
 import { sheetName } from '@shared/names'
 import { staleSheetNote } from '@shared/inbox'
 import { dismissLineup, lineupDismissed, restoreLineup, swapKey, type LineupDismissal } from '@shared/dismiss'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { LeagueWeek } from '@shared/leagueWeek'
 import { basisLabel, compareBases } from '@shared/projBasis'
 import type { Result, SSPlayer, StartSitData } from '@shared/types'
@@ -32,7 +32,7 @@ function simWins(diff: number, n: number): number {
  *  a push can still show the old lineup; this is the baseline until the next load. */
 type Sent = { lineup: Array<string | null>; starters: string[] }
 
-export default function Lineup() {
+export default function Lineup({ head }: { head?: ReactNode }) {
   const { context, settings, setSettings, settingsSaved, dataVersion, sheet, hide, showToast, guest } = useApp()
   const leagueId = context?.league.league_id
   const [res, setRes] = useState<Result<StartSitData> | null>(null)
@@ -236,7 +236,8 @@ export default function Lineup() {
 
   if (!sheet)
     return (
-      <div className="page">
+      <div className="page stack" style={{ gap: 20 }}>
+        {head}
         <NeedsSheet />
       </div>
     )
@@ -255,6 +256,7 @@ export default function Lineup() {
 
   return (
     <div className="page stack" style={{ gap: 20 }}>
+      {head}
       {res && !res.ok && <ErrorBox message={res.error} onRetry={load} />}
       {!res && <Loading label="Reading this week's boards…" />}
       {connect && (
