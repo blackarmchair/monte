@@ -24,6 +24,7 @@ import { TEMPLATE_URL } from '@monte/core/appUpdate'
 import { useApp } from '@/lib/store'
 import { edgeFade, font, grad, heat, ON_COLOR, R, rankHeat, ring, teamColor, useTheme, type Palette } from './theme'
 import { Icon } from './icons'
+import { useOverlay } from './overlay'
 
 export type Tone = 'ink' | 'ink2' | 'mute' | 'acc' | 'pos' | 'neg' | 'warn'
 
@@ -351,6 +352,50 @@ export function Pills<V extends string>(props: {
       {moreLeft && <View pointerEvents="none" style={[fade, { left: 0 }, edgeFade(bg, 'left')]} />}
       {moreRight && <View pointerEvents="none" style={[fade, { right: 0 }, edgeFade(bg, 'right')]} />}
     </View>
+  )
+}
+
+/**
+ * A secondary choice (a sort, a view) as one quiet line, "Sort Lineup ⌄", that opens its options in
+ * the sheet: a second selector row under a screen's tabs reads as another set of tabs.
+ */
+export function Choice<V extends string>(props: { label: string; value: V; options: Array<{ value: V; label: string }>; onChange: (v: V) => void }) {
+  const t = useTheme()
+  const { openSheet, closeSheet } = useOverlay()
+  const current = props.options.find(o => o.value === props.value)?.label ?? ''
+  const open = () =>
+    openSheet(
+      <View style={{ gap: 8 }}>
+        <T v="title" style={{ paddingBottom: 4 }}>
+          {props.label}
+        </T>
+        {props.options.map(o => (
+          <Pressable
+            key={o.value}
+            onPress={() => {
+              props.onChange(o.value)
+              closeSheet()
+            }}
+            accessibilityRole="button"
+            accessibilityState={{ selected: o.value === props.value }}
+            style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingHorizontal: 16, borderRadius: R.card, backgroundColor: t.surf, opacity: pressed ? 0.8 : 1 })}
+          >
+            <T v="semi" size={16} style={{ flex: 1 }}>
+              {o.label}
+            </T>
+            <Check on={o.value === props.value} />
+          </Pressable>
+        ))}
+      </View>,
+    )
+  return (
+    <Pressable onPress={open} hitSlop={8} accessibilityRole="button" accessibilityLabel={`${props.label}: ${current}`} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 36, opacity: pressed ? 0.7 : 1 })}>
+      <T v="small" c="mute">
+        {props.label}
+      </T>
+      <T v="smallSemi">{current}</T>
+      <Icon name="chevronDown" size={13} color={t.mute} stroke={2.4} />
+    </Pressable>
   )
 }
 
