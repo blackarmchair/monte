@@ -19,7 +19,7 @@ import { monte } from '@/lib/monte'
 import { useApp } from '@/lib/store'
 import { marketTag, mineOf, useAddToTrade, useTrade, verdictText } from '@/lib/trade'
 import AppHeader from '@/ui/AppHeader'
-import { Btn, Card, ErrorBox, headshotUrl, Loading, Pills, Row, StatTile, Stepper, T, Tag, num } from '@/ui/kit'
+import { Btn, Card, ErrorBox, Fold, headshotUrl, Loading, Pills, Row, StatTile, Stepper, T, Tag, num } from '@/ui/kit'
 import { useOverlay } from '@/ui/overlay'
 import { font, heat, heroGrad, nflColor, R, ring, useTheme } from '@/ui/theme'
 
@@ -74,10 +74,8 @@ function PlayerBody({ id, fallbackName }: { id: string; fallbackName: string }) 
     ['Age', String(p?.age ?? asset?.age ?? '–')],
     ['Experience', p?.yearsExp == null ? '–' : p.yearsExp === 0 ? 'Rookie' : `${p.yearsExp} yr${p.yearsExp === 1 ? '' : 's'}`],
     ['Owner', owner == null ? 'Free agent' : owner === me ? 'You' : teamName(owner)],
-    ['Height', p?.height ? `${Math.floor(p.height / 12)}'${p.height % 12}"` : '–'],
-    ['Weight', p?.weight ? `${p.weight} lb` : '–'],
-    ['College', p?.college ?? '–'],
   ]
+  const build = [p?.height ? `${Math.floor(p.height / 12)}'${p.height % 12}"` : null, p?.weight ? `${p.weight} lb` : null, p?.college ?? null].filter(Boolean).join(' · ')
   const usage = pw.result?.rows.find(r => r.player_id === id)
   // The sheet's rank, on the board that matches the league (or the one Settings picks).
   const board = boardRankFor(p?.board, tepBoardFor(settings?.rankBoard, context?.league.tePremium ?? 0))
@@ -89,7 +87,7 @@ function PlayerBody({ id, fallbackName }: { id: string; fallbackName: string }) 
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: t.bg }} contentContainerStyle={{ paddingBottom: 28 }} stickyHeaderIndices={[1]} keyboardShouldPersistTaps="handled">
-      <View style={[{ marginHorizontal: 16, borderRadius: R.heroLg, minHeight: 300, overflow: 'hidden' }, heroGrad(t, nflColor(t, nfl))]}>
+      <View style={[{ marginHorizontal: 16, borderRadius: R.heroLg, minHeight: 262, overflow: 'hidden' }, heroGrad(t, nflColor(t, nfl))]}>
         {/^\d+$/.test(id) && <HeroShot id={id} />}
         <View style={{ paddingTop: 22, paddingHorizontal: 20, maxWidth: '62%', gap: 10 }}>
           <T v="bold" size={32} style={{ lineHeight: 33, letterSpacing: -0.64 }}>
@@ -115,10 +113,10 @@ function PlayerBody({ id, fallbackName }: { id: string; fallbackName: string }) 
             marginTop: 'auto',
             paddingTop: 14,
             paddingHorizontal: 20,
-            paddingBottom: 18,
+            paddingBottom: 16,
             flexDirection: 'row',
             flexWrap: 'wrap',
-            rowGap: 12,
+            rowGap: 8,
             backgroundColor: t.card,
             borderTopLeftRadius: R.heroLg,
             borderTopRightRadius: R.heroLg,
@@ -132,6 +130,11 @@ function PlayerBody({ id, fallbackName }: { id: string; fallbackName: string }) 
               </T>
             </View>
           ))}
+          {!!build && (
+            <T v="small" c="mute" lines={1} style={{ width: '100%' }}>
+              {build}
+            </T>
+          )}
         </View>
       </View>
 
@@ -155,6 +158,8 @@ function PlayerBody({ id, fallbackName }: { id: string; fallbackName: string }) 
         {tab === 'overview' && (
           <>
             <ValueTab id={id} usage={usage} ranks={d?.ranks[id]} />
+            <SectionLabel>Trade</SectionLabel>
+            <TradeTab id={id} name={name} owner={owner} />
             {latest && Date.now() - latest.published < FRESH_NEWS_MS && (
               <Card gap={2} onPress={() => setTab('news')}>
                 <T v="small" c="mute">
@@ -165,8 +170,6 @@ function PlayerBody({ id, fallbackName }: { id: string; fallbackName: string }) 
                 </T>
               </Card>
             )}
-            <SectionLabel>Trade</SectionLabel>
-            <TradeTab id={id} name={name} owner={owner} />
             <SectionLabel>Injury</SectionLabel>
             <InjuryTab id={id} name={name} pos={pos} team={nfl} sleeperTag={p?.injury ?? ''} />
           </>
@@ -533,7 +536,7 @@ function TradeTab({ id, name, owner }: { id: string; name: string; owner: number
       : `${name} is on ${x.teamName(owner)}.`
   return (
     <>
-      <T v="bold" size={19} style={{ lineHeight: 25 }}>
+      <T v="semi" size={16}>
         {line}
       </T>
       {owner != null && a ? (
@@ -541,11 +544,27 @@ function TradeTab({ id, name, owner }: { id: string; name: string; owner: number
       ) : owner == null && context ? (
         <Claim id={id} name={name} />
       ) : null}
-      {yours && a && (buyers.length > 0 || scoutLeft > 0) && (
-        <View style={{ gap: 6 }}>
-          <T v="bold" size={13}>
-            Who pays most for him here
+      {deal && v && (
+        <Card
+          gap={4}
+          onPress={() => {
+            x.loadDeal(deal)
+            openTrade()
+          }}
+        >
+          <T v="small" c="mute">
+            Monte found a deal{yours ? '' : ` with ${x.teamName(deal.partner)}`}
           </T>
+          <T v="semi" size={16}>
+            Give {deal.give.map(g => (g.kind === 'pick' && g.slot ? g.slot : g.name)).join(', ')}. Get {deal.get.map(g => g.name).join(' + ')}.
+          </T>
+          <T v="bold" size={14} color={v.tone === 'mute' ? t.mute : t[v.tone]}>
+            {v.label}
+          </T>
+        </Card>
+      )}
+      {yours && a && (buyers.length > 0 || scoutLeft > 0) && (
+        <Fold title="Who pays most for him here" count={buyers.length || undefined}>
           {buyers.map(b => (
             <Card
               key={b.rid}
@@ -573,46 +592,26 @@ function TradeTab({ id, name, owner }: { id: string; name: string; owner: number
               Still reading how {scoutLeft} league-mate{scoutLeft === 1 ? ' trades' : 's trade'} elsewhere…
             </T>
           )}
-        </View>
+        </Fold>
       )}
       {market.length > 0 && (
-        <View style={{ gap: 6 }}>
-          <T v="bold" size={13}>
-            Around the market
-          </T>
-          {market.slice(0, 4).map((m, i) => (
-            <View key={i} style={{ gap: 1 }}>
-              <T v="small" c="mute">
-                {new Date(`${m.date}T12:00:00`).toLocaleDateString([], { month: 'short', day: 'numeric' })} · implies {num(m.implied)}
-              </T>
-              <T v="small">
-                {m.with.join(' + ')} for {m.for.join(' + ')}
-              </T>
-            </View>
-          ))}
-          <T v="small" c="mute">
-            Real trades from FantasyCalc’s feed, with the value each implies for him on its scale.
-          </T>
-        </View>
-      )}
-      {deal && v && (
-        <Card
-          gap={4}
-          onPress={() => {
-            x.loadDeal(deal)
-            openTrade()
-          }}
-        >
-          <T v="small" c="mute">
-            Monte found a deal{yours ? '' : ` with ${x.teamName(deal.partner)}`}
-          </T>
-          <T v="semi" size={16}>
-            Give {deal.give.map(g => (g.kind === 'pick' && g.slot ? g.slot : g.name)).join(', ')}. Get {deal.get.map(g => g.name).join(' + ')}.
-          </T>
-          <T v="bold" size={14} color={v.tone === 'mute' ? t.mute : t[v.tone]}>
-            {v.label}
-          </T>
-        </Card>
+        <Fold title="Around the market" count={Math.min(4, market.length)}>
+          <View style={{ gap: 8, paddingHorizontal: 4 }}>
+            {market.slice(0, 4).map((m, i) => (
+              <View key={i} style={{ gap: 1 }}>
+                <T v="small" c="mute">
+                  {new Date(`${m.date}T12:00:00`).toLocaleDateString([], { month: 'short', day: 'numeric' })} · implies {num(m.implied)}
+                </T>
+                <T v="small">
+                  {m.with.join(' + ')} for {m.for.join(' + ')}
+                </T>
+              </View>
+            ))}
+            <T v="small" c="mute">
+              Real trades from FantasyCalc’s feed, with the value each implies for him on its scale.
+            </T>
+          </View>
+        </Fold>
       )}
     </>
   )

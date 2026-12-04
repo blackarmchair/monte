@@ -713,6 +713,35 @@ export function Notice({ message, tone = 'warn', style }: { message: string; ton
   )
 }
 
+/** A secondary block that stays shut until asked for: its title, a count, and a chevron. */
+export function Fold({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
+  const t = useTheme()
+  const [open, setOpen] = useState(false)
+  return (
+    <View style={{ gap: 8 }}>
+      <Pressable
+        onPress={() => setOpen(o => !o)}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, paddingHorizontal: 16, borderRadius: R.card, backgroundColor: t.surf, opacity: pressed ? 0.8 : 1 })}
+      >
+        <T v="semi" style={{ flex: 1 }}>
+          {title}
+        </T>
+        {count != null && (
+          <T v="small" c="mute" num>
+            {count}
+          </T>
+        )}
+        <View style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }}>
+          <Icon name="chevronDown" size={14} color={t.mute} stroke={2.4} />
+        </View>
+      </Pressable>
+      {open && children}
+    </View>
+  )
+}
+
 /** A status line with no card of its own: what a Notice says when nothing needs doing about it. */
 export function Note({ message, tone = 'warn' }: { message: string; tone?: 'warn' | 'mute' | 'pos' }) {
   const t = useTheme()
