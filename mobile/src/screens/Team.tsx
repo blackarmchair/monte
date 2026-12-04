@@ -1,5 +1,6 @@
 // Team (a full page, pushed from League): the name and record in the header, a team-coloured hero with
-// the verdict, four heat tiles (value, starters, age, picks) and the next move, then four tabs. Roster:
+// the verdict, four heat tiles (value, starters, age, picks) and, on another manager's team, the trade
+// and alert buttons, then four tabs. Roster:
 // all of it or one position, as Sleeper draws it (starters in their slots, then the bench, IR and taxi
 // squad), or sorted by Value / Position / Youngest from the Sort line. Mix: the share radar. Schedule
 // and Scouting stand alone. Tap a player for his page.
@@ -17,7 +18,7 @@ import { breakdownOptions, fmtPct, fmtTimes, radarPoint, shareRadar, type Breakd
 import { TeamSchedule } from './Schedule'
 import Scouting from './Scouting'
 import { enableOfferAlerts } from '@/lib/offerWatch'
-import { headline, POS, record, statusTag, thinnest, useOverview, usePullRefresh, verdict, type Pos, type TeamRow } from './overviewLogic'
+import { headline, POS, record, statusTag, useOverview, usePullRefresh, verdict, type Pos, type TeamRow } from './overviewLogic'
 
 export default function Team() {
   const { rid } = useLocalSearchParams<{ rid: string }>()
@@ -44,12 +45,11 @@ export default function Team() {
 function TeamBody({ row, rows, n, load }: { row: TeamRow; rows: TeamRow[]; n: number; load: () => void }) {
   const t = useTheme()
   const pull = usePullRefresh(load)
-  const { context, findTargets, tradeWith, hide, openPlayer, settings, isWatched, toggleWatch, guest } = useApp()
+  const { context, tradeWith, hide, openPlayer, settings, isWatched, toggleWatch, guest } = useApp()
   const [watchMsg, setWatchMsg] = useState<string | null>(null)
   const team = row.team
   const watched = isWatched(team.roster_id)
   const mine = team.roster_id === context?.myRosterId
-  const need = thinnest(row)
   // The page's own tabs. Roster has the position pills and the view under it; the other two stand alone.
   const [top, setTop] = useState<'roster' | 'mix' | 'schedule' | 'scouting'>('roster')
   const onRoster = top === 'roster'
@@ -86,29 +86,26 @@ function TeamBody({ row, rows, n, load }: { row: TeamRow; rows: TeamRow[]; n: nu
             { k: 'Picks', v: `#${row.ranks.picks}`, colors: rankHeat(t, row.ranks.picks, n) },
           ]}
         />
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          <Btn
-            kind="primary"
-            label={mine ? `Find ${need} targets` : 'Start a trade'}
-            style={mine ? undefined : { flex: 1 }}
-            onPress={() => (mine ? findTargets(need) : tradeWith(team.roster_id))}
-          />
-          {!mine && !guest && (
-            <Btn
-              label={watched ? 'Stop alerts' : 'Alert when online'}
-              style={{ paddingHorizontal: 14 }}
-              onPress={async () => {
-                setWatchMsg(null)
-                if (watched) return toggleWatch(team.roster_id)
-                if (!settings?.sleeperLink) return setWatchMsg('Connect Sleeper in Settings first: online alerts read Sleeper with your session.')
-                // The background check that sends these needs notification permission and a schedule.
-                if (!(await enableOfferAlerts())) return setWatchMsg('Android blocked notifications for Monte. Allow them in system settings, then try again.')
-                await toggleWatch(team.roster_id)
-                setWatchMsg('You’ll get a notification when they read a league chat or your DMs, at most every two hours. Android checks about every 15 minutes.')
-              }}
-            />
-          )}
-        </View>
+        {!mine && (
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <Btn kind="primary" label="Start a trade" style={{ flex: 1 }} onPress={() => tradeWith(team.roster_id)} />
+            {!guest && (
+              <Btn
+                label={watched ? 'Stop alerts' : 'Alert when online'}
+                style={{ paddingHorizontal: 14 }}
+                onPress={async () => {
+                  setWatchMsg(null)
+                  if (watched) return toggleWatch(team.roster_id)
+                  if (!settings?.sleeperLink) return setWatchMsg('Connect Sleeper in Settings first: online alerts read Sleeper with your session.')
+                  // The background check that sends these needs notification permission and a schedule.
+                  if (!(await enableOfferAlerts())) return setWatchMsg('Android blocked notifications for Monte. Allow them in system settings, then try again.')
+                  await toggleWatch(team.roster_id)
+                  setWatchMsg('You’ll get a notification when they read a league chat or your DMs, at most every two hours. Android checks about every 15 minutes.')
+                }}
+              />
+            )}
+          </View>
+        )}
         {watchMsg && (
           <T size={13} c="ink2">
             {watchMsg}
