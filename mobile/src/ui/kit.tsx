@@ -713,6 +713,37 @@ export function Notice({ message, tone = 'warn', style }: { message: string; ton
   )
 }
 
+/** A status line with no card of its own: what a Notice says when nothing needs doing about it. */
+export function Note({ message, tone = 'warn' }: { message: string; tone?: 'warn' | 'mute' | 'pos' }) {
+  const t = useTheme()
+  return (
+    <T v="small" color={tone === 'mute' ? t.ink2 : t[tone]}>
+      {message}
+    </T>
+  )
+}
+
+/** How a screen's numbers are worked out, behind a quiet link instead of a paragraph under the list. */
+export function About({ title, children, label = 'How this is worked out' }: { title: string; children: ReactNode; label?: string }) {
+  const { openSheet } = useOverlay()
+  const open = () =>
+    openSheet(
+      <View style={{ gap: 10 }}>
+        <T v="title">{title}</T>
+        <T c="ink2" style={{ lineHeight: 22 }}>
+          {children}
+        </T>
+      </View>,
+    )
+  return (
+    <Pressable onPress={open} hitSlop={8} accessibilityRole="button" style={({ pressed }) => ({ alignSelf: 'flex-start', minHeight: 36, justifyContent: 'center', opacity: pressed ? 0.7 : 1 })}>
+      <T v="small" c="mute" style={{ textDecorationLine: 'underline' }}>
+        {label}
+      </T>
+    </Pressable>
+  )
+}
+
 export function Loading({ label }: { label?: string }) {
   const t = useTheme()
   return (

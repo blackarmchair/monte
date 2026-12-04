@@ -6,7 +6,7 @@ import { sheetName } from '@monte/core/names'
 import { staleSheetNote } from '@monte/core/inbox'
 import { dismissLineup, lineupDismissed, restoreLineup, swapKey, type LineupDismissal } from '@monte/core/dismiss'
 import { useEffect, useMemo, useState } from 'react'
-import { ScrollView, Text, View } from 'react-native'
+import { RefreshControl, ScrollView, Text, View } from 'react-native'
 import type { LeagueWeek } from '@monte/core/leagueWeek'
 import { basisLabel, compareBases } from '@monte/core/projBasis'
 import type { Result, SSPlayer, StartSitData } from '@monte/core/types'
@@ -15,8 +15,8 @@ import { monte } from '@/lib/monte'
 import { useApp } from '@/lib/store'
 import { useOverlay } from '@/ui/overlay'
 import SleeperConnect from './SleeperConnect'
-import { BasisLine, ProjCompare } from './ProjCompare'
-import { Btn, ErrorBox, GradCard, Headshot, Hero, Loading, NeedsSheet, Notice, Row, Section, T, Tag, num, useTopOnFocus } from '@/ui/kit'
+import { ProjCompare } from './ProjCompare'
+import { About, Btn, ErrorBox, GradCard, Headshot, Hero, Loading, NeedsSheet, Note, Notice, Row, Section, T, Tag, num, useTopOnFocus } from '@/ui/kit'
 import { font, nflColor, useTheme } from '@/ui/theme'
 import { benchOnly, ELIG, eligible, normCdf, tagOf, WIN_SD, type Swap } from '@monte/core/startSitLogic'
 
@@ -253,16 +253,23 @@ export default function Lineup() {
   const wpColor = winP == null ? t.ink : winP > 0.6 ? t.pos : winP < 0.4 ? t.neg : t.warn
   const selIsStarter = selFrom >= 0
   const hint = !sel
-    ? 'Tap a player, then tap where they should go.'
+    ? 'Tap a player to move him'
     : selIsStarter
     ? movable(selFrom)
       ? `Swapping ${name(sel)}. Tap a highlighted player.`
       : `${name(sel)} is locked for this week.`
     : `Moving ${name(sel)}. Tap a highlighted slot.`
   const setLabel = push.busy ? 'Setting…' : 'Set in Sleeper'
+  // Nothing to apply and nothing unsent: the week's status is a line in the hero, not a card.
+  const quiet = !best && !differs
 
   return (
-    <ScrollView ref={scroll} style={{ flex: 1, backgroundColor: t.bg }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 28, gap: 12 }}>
+    <ScrollView
+      ref={scroll}
+      style={{ flex: 1, backgroundColor: t.bg }}
+      contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 28, gap: 12 }}
+      refreshControl={<RefreshControl refreshing={busy && !!res} onRefresh={load} tintColor={t.mute} colors={[t.acc]} />}
+    >
       {res && !res.ok && <ErrorBox message={res.error} onRetry={load} />}
       {!res && <Loading label="Reading this week's boards…" />}
 
@@ -300,14 +307,10 @@ export default function Lineup() {
                 {winP != null ? ` (${Math.round(winP * 100)}%)` : ''}
               </T>
             )}
-            <BasisLine
-              label={basisLabel({ lineup: changed ? 'proposed' : 'submitted', source: 'monte', you: total, opp: opp?.total ?? null, win: winP, played: 0 })}
-              open={cmpOpen}
-              onToggle={() => setCmpOpen(o => !o)}
-              other="Matchups"
-            />
-            {cmpOpen && <ProjCompare here="lineup" c={cmp} note={lw && !lw.ok ? `Couldn’t read Matchups: ${lw.error}` : null} />}
-            <Row gap={8} style={{ marginTop: 6 }}>
+            <T v="small" c="mute">
+              {basisLabel({ lineup: changed ? 'proposed' : 'submitted', source: 'monte', you: total, opp: opp?.total ?? null, win: winP, played: 0 })}
+            </T>
+            <Row gap={14} wrap style={{ marginTop: 4, rowGap: 4 }}>
               {opp && <Btn size="sm" label={sim.busy ? 'Simulating…' : sim.text ?? `Run ${num(settings?.sims ?? 1000)} sims`} onPress={runSim} />}
               <View style={{ flex: 1 }} />
               {changed && (
@@ -321,7 +324,14 @@ export default function Lineup() {
                   }}
                 />
               )}
+              <Btn kind="link" label={cmpOpen ? 'Hide comparison' : 'Compare with Matchups'} onPress={() => setCmpOpen(o => !o)} />
             </Row>
+            {cmpOpen && <ProjCompare here="lineup" c={cmp} note={lw && !lw.ok ? `Couldn’t read Matchups: ${lw.error}` : null} />}
+            {quiet && <Note tone="pos" message={`${waved.length ? 'No other suggestions this week.' : 'Lineup is optimal for this week.'}${opp && total < opp.total ? " You're the underdog on paper." : ''}`} />}
+            {staleSheetNote(d.sheet.modifiedAt) && <Note message={staleSheetNote(d.sheet.modifiedAt)!} />}
+            {d.warnings.map(w => (
+              <Note key={w} message={w} />
+            ))}
           </Hero>
 
           {best ? (
@@ -330,9 +340,7 @@ export default function Lineup() {
             <Notice tone="acc" message="This lineup isn’t the one in Sleeper. Pass it on: Monte only sets your own." />
           ) : differs ? (
             <Strip text="Your changes aren't in Sleeper yet." action={setLabel} disabled={push.busy} onPress={sendLineup} />
-          ) : (
-            <Notice tone="pos" message={`${waved.length ? 'No other suggestions this week.' : 'Lineup is optimal for this week.'}${opp && total < opp.total ? " You're the underdog on paper." : ''}`} />
-          )}
+          ) : null}
           {best && differs && !guest && (
             <Row style={{ paddingHorizontal: 4 }}>
               <T v="small" c="mute" style={{ flex: 1 }}>
@@ -343,13 +351,15 @@ export default function Lineup() {
           )}
           {push.error && <ErrorBox message={push.error} onRetry={sendLineup} />}
           {push.note && <Notice message={push.note} />}
-          {staleSheetNote(d.sheet.modifiedAt) && <Notice message={staleSheetNote(d.sheet.modifiedAt)!} />}
-          {d.warnings.map(w => (
-            <Notice key={w} message={w} />
-          ))}
 
-          <Row gap={10} style={{ paddingTop: 4, paddingHorizontal: 2, minHeight: 36 }}>
-            <T size={14} color={sel ? t.acc : t.mute} style={{ flex: 1 }}>
+          {/* The Starters heading carries the hint, and the selection's actions once someone is picked up. */}
+          <Row gap={10} style={{ paddingTop: 4, minHeight: 36 }}>
+            {!sel && (
+              <T v="bold" size={17}>
+                Starters
+              </T>
+            )}
+            <T v={sel ? 'semi' : 'small'} size={sel ? 14 : undefined} color={sel ? t.acc : t.mute} style={{ flex: 1, textAlign: sel ? 'left' : 'right' }}>
               {hint}
             </T>
             {sel && selIsStarter && (
@@ -408,11 +418,10 @@ export default function Lineup() {
             </View>
           )}
 
-          <T v="small" c="mute" style={{ paddingTop: 8 }}>
+          <About title="Where these numbers come from">
             Ranks from {sheetName(d.sheet.name, hide)} › Week {d.boardWeek ?? '?'}. Proj is the sheet's rank mapped to the points per game that rank scored last season in this league's
-            scoring. The order is the signal; totals are approximate.
-          </T>
-          <Btn label={busy ? 'Refreshing…' : 'Refresh'} disabled={busy} onPress={load} bg={t.surf} />
+            scoring. The order is the signal; totals are approximate. Pull down to refresh.
+          </About>
         </>
       )}
     </ScrollView>

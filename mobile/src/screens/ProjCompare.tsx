@@ -8,13 +8,14 @@ import { useTheme } from '@/ui/theme'
 /** "Submitted lineup · Sleeper projections" with the link that opens the comparison. */
 export function BasisLine({ label, open, onToggle, other }: { label: string; open: boolean; onToggle: () => void; other: string }) {
   return (
-    <T v="small" c="mute">
-      {label}
-      {'  '}
+    <Row gap={10} wrap style={{ rowGap: 2 }}>
+      <T v="small" c="mute">
+        {label}
+      </T>
       <T v="smallSemi" c="acc" onPress={onToggle}>
         {open ? 'Hide comparison' : `Compare with ${other}`}
       </T>
-    </T>
+    </Row>
   )
 }
 
