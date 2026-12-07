@@ -387,7 +387,7 @@ function Message({ m, head, hide, seen, onReact }: { m: ChatMessage; head: boole
         )}
         {a?.kind === 'photo' && (
           <a href={a.url} target="_blank" rel="noreferrer" title="Open the picture in your browser">
-            <img className="chat-photo" src={a.url} alt="Picture" loading="lazy" style={a.width && a.height ? { aspectRatio: `${a.width} / ${a.height}` } : undefined} />
+            <img className="chat-photo" src={a.url} alt="Picture" loading="lazy" style={a.width && a.height && a.width >= 200 ? { aspectRatio: `${a.width} / ${a.height}` } : undefined} />
           </a>
         )}
         {a?.kind === 'trade' && <ChatTrade a={a} seen={seen} />}

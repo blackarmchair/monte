@@ -477,7 +477,10 @@ function Marker({ at, who, tone, size = 1, dim }: { at: { x: number; y: number; 
   // bigger than on a desktop: the whole field is a phone's width
   const r = Math.max(58, Math.min(80, at.scale * 7.5)) * size
   const cy = at.y - r * 1.5
-  const clip = `face-${who.id}-${Math.round(size * 100)}`
+  /** the marker's own units: its face is a circle of this radius, whatever size it is drawn at */
+  const U = 100
+  const k = r / U
+  const clip = `face-${who.id}`
   // Initials only when there is no picture: under a cut-out portrait they showed around the head.
   const [bad, setBad] = useState(false)
   useEffect(() => {
@@ -495,22 +498,25 @@ function Marker({ at, who, tone, size = 1, dim }: { at: { x: number; y: number; 
     .join('')
     .toUpperCase()
   return (
-    <G opacity={dim ? 0.55 : 1}>
-      <Ellipse cx={at.x} cy={at.y} rx={r * 0.62} ry={r * 0.2} fill="rgba(0,0,0,0.4)" />
-      <Line x1={at.x} y1={at.y} x2={at.x} y2={cy + r} stroke={tone} strokeWidth={5} />
+    // Drawn once at a fixed size around its own origin (the centre of the face), then moved and
+    // scaled as one group. With the clip's circle given in field coordinates it was redrawn every
+    // frame of a play and lagged the portrait, so the face slid out of its ring.
+    <G opacity={dim ? 0.55 : 1} transform={`translate(${at.x} ${cy}) scale(${k})`}>
+      <Ellipse cx={0} cy={(at.y - cy) / k} rx={U * 0.62} ry={U * 0.2} fill="rgba(0,0,0,0.4)" />
+      <Line x1={0} y1={(at.y - cy) / k} x2={0} y2={U} stroke={tone} strokeWidth={5 / k} />
       <Defs>
         <ClipPath id={clip}>
-          <Circle cx={at.x} cy={cy} r={r} />
+          <Circle cx={0} cy={0} r={U} />
         </ClipPath>
       </Defs>
-      <Circle cx={at.x} cy={cy} r={r} fill={t.surf2} />
+      <Circle cx={0} cy={0} r={U} fill={t.surf2} />
       {bad && (
-        <SvgText x={at.x} y={cy + r * 0.25} fontSize={r * 0.7} fontWeight="700" fontFamily={font.sansBold} fill={t.ink2} textAnchor="middle">
+        <SvgText x={0} y={U * 0.25} fontSize={U * 0.7} fontWeight="700" fontFamily={font.sansBold} fill={t.ink2} textAnchor="middle">
           {initials}
         </SvgText>
       )}
-      <SvgImage href={{ uri: headshotUrl(who.id) }} x={at.x - r} y={cy - r} width={r * 2} height={r * 2} preserveAspectRatio="xMidYMin slice" clipPath={`url(#${clip})`} />
-      <Circle cx={at.x} cy={cy} r={r} fill="none" stroke={tone} strokeWidth={6} />
+      <SvgImage href={{ uri: headshotUrl(who.id) }} x={-U} y={-U} width={U * 2} height={U * 2} preserveAspectRatio="xMidYMin slice" clipPath={`url(#${clip})`} />
+      <Circle cx={0} cy={0} r={U} fill="none" stroke={tone} strokeWidth={6 / k} />
     </G>
   )
 }

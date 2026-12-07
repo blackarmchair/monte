@@ -316,6 +316,27 @@ function Bubble({ mine, children }: { mine: boolean; children: ReactNode }) {
   return <View style={{ paddingVertical: 8, paddingHorizontal: 12, borderRadius: 6, backgroundColor: mine ? t.acc : t.surf2, maxWidth: '100%' }}>{children}</View>
 }
 
+/** A picture in a chat, fitted inside 240 by 320 at its own shape. The shape comes from the picture
+ *  once it loads: Sleeper's width and height describe its small preview and are wrong for a GIF, which
+ *  left the GIF floating in a box of another shape. Until then, Sleeper's numbers are the guess. */
+function ChatPhoto({ url, width, height }: { url: string; width: number | null; height: number | null }) {
+  const t = useTheme()
+  const [real, setReal] = useState<number | null>(null)
+  const ratio = real ?? (width && height ? width / height : 4 / 3)
+  const w = Math.min(240, 320 * ratio)
+  return (
+    <Pressable onPress={() => void Linking.openURL(url)} accessibilityLabel="Open the picture">
+      <Image
+        source={url}
+        style={{ width: w, height: w / ratio, borderRadius: 6, backgroundColor: t.surf2 }}
+        contentFit="cover"
+        cachePolicy="disk"
+        onLoad={e => e.source?.width > 0 && e.source?.height > 0 && setReal(e.source.width / e.source.height)}
+      />
+    </Pressable>
+  )
+}
+
 function Message(props: { m: ChatMessage; head: boolean; seen: string | null; hide: boolean; picking: boolean; onPick: () => void; onReact: (name: string, on: boolean) => void }) {
   const { m, head, seen, hide, picking, onPick, onReact } = props
   const t = useTheme()
@@ -323,9 +344,6 @@ function Message(props: { m: ChatMessage; head: boolean; seen: string | null; hi
   const words = messageWords(m)
   const author = chatPerson(m.author, hide)
   const ink = m.mine ? t.accInk : t.ink
-  // Sleeper's width and height are the preview's (a GIF's is a few dozen pixels): they give the shape, not the size.
-  const sized = a?.kind === 'photo' && !!a.width && !!a.height
-  const photoW = a?.kind === 'photo' ? 240 : 0
   return (
     <View style={{ flexDirection: 'row', gap: 8, justifyContent: m.mine ? 'flex-end' : 'flex-start', marginTop: head ? 10 : 3 }}>
       {!m.mine && <View style={{ width: 32 }}>{head && <LeagueAvatar label={teamInitials(author)} src={hide ? null : m.avatar} size={32} />}</View>}
@@ -359,14 +377,7 @@ function Message(props: { m: ChatMessage; head: boolean; seen: string | null; hi
           </Bubble>
         )}
         {a?.kind === 'photo' && (
-          <Pressable onPress={() => void Linking.openURL(a.url)} accessibilityLabel="Open the picture">
-            <Image
-              source={a.url}
-              style={{ width: photoW, aspectRatio: sized ? a.width! / a.height! : 1.3, maxHeight: 320, borderRadius: 6, backgroundColor: t.surf2 }}
-              contentFit="contain"
-              cachePolicy="disk"
-            />
-          </Pressable>
+          <ChatPhoto url={a.url} width={a.width} height={a.height} />
         )}
         {a?.kind === 'trade' && <TradeCard a={a} seen={seen} />}
         {a?.kind === 'other' && (

@@ -682,6 +682,7 @@ function TradeCard({ t: tx, onAnswered, marked, onMark }: { t: TradeTx; onAnswer
       <Row style={{ justifyContent: 'space-between' }}>
         <Row gap={8} style={{ flexShrink: 1 }}>
           {marked && <Tag label={markLabel(marked)} tone="mid" />}
+          {tx.status === 'proposed' && tx.seen != null && <Tag label={tx.seen ? 'Seen' : 'Not seen'} tone={tx.seen ? 'acc' : 'mid'} />}
           <T v="small" c="mute" lines={1} style={{ flexShrink: 1 }}>
             {status}
           </T>
@@ -819,6 +820,75 @@ function ClaimCard({ m, desk, onChanged }: { m: WaiverMove; desk: WaiverDesk; on
         </View>
       )}
       {error && <ErrorBox message={error} />}
+    </View>
+  )
+}
+
+/** My team › Roster, at the bottom: your open waiver claims and your open trade offers, both ways.
+ *  Offers marked resolved on League › Trades are settled here too. */
+export function MyMoves() {
+  const { context, settings, setSettings } = useApp()
+  const { showToast } = useOverlay()
+  const trades = useLoad(id => monte.leagueTrades(id))
+  const waivers = useLoad(id => monte.waiverDesk(id, settings?.userId ?? ''))
+  const me = context?.myRosterId ?? null
+  const leagueId = context?.league.league_id
+  const lt = trades.res?.ok ? trades.res.value : null
+  const desk = waivers.res?.ok ? waivers.res.value : null
+  const marks = tradeMarks(settings ?? {}, leagueId)
+  const all = (lt?.pending ?? []).filter(t => me != null && t.sides.some(s => s.rosterId === me))
+  const offers = all.filter(t => !marks.has(t.id))
+  const resolved = all.length - offers.length
+  const claims = desk?.pending ?? []
+  const reload = () => {
+    trades.load()
+    waivers.load()
+  }
+  const mark = (t: TradeTx, m: TradeMark | null) => {
+    if (!leagueId || !settings || !m) return
+    void setSettings({ resolvedTrades: resolveTrade(settings, leagueId, t.id, m) })
+    showToast(`Marked ${markLabel(m).toLowerCase()}. Nothing was sent to Sleeper.`)
+  }
+  return (
+    <View style={{ gap: 8, paddingTop: 12 }}>
+      <Section title={`Waiver claims ${claims.length}`} />
+      {!waivers.res && <Loading label="Reading your claims…" />}
+      {desk && claims.map(m => <ClaimCard key={m.id} m={m} desk={desk} onChanged={reload} />)}
+      {desk && !claims.length && (
+        <T v="small" c="mute">
+          {desk.pendingNote ?? 'No open claims.'}
+        </T>
+      )}
+      {waivers.res && !waivers.res.ok && (
+        <T v="small" c="mute">
+          Couldn’t read your claims: {waivers.res.error}
+        </T>
+      )}
+      <Section title={`Open trades ${offers.length}`} style={{ paddingTop: 12 }} />
+      {!trades.res && <Loading label="Reading your offers…" />}
+      {offers.map(t => (
+        <TradeCard key={t.id} t={t} onAnswered={reload} onMark={m => mark(t, m)} />
+      ))}
+      {lt && !offers.length && (
+        <T v="small" c="mute">
+          {lt.pendingNote ?? 'No open offers, sent or received.'}
+        </T>
+      )}
+      {resolved > 0 && (
+        <T v="small" c="mute">
+          {resolved} more {resolved === 1 ? 'is' : 'are'} still open in Sleeper but marked resolved by you: see League › Trades to undo.
+        </T>
+      )}
+      {offers.some(t => t.seen != null) && (
+        <T v="small" c="mute">
+          Seen means they’ve read your DM with them since the offer went out: Sleeper doesn’t say whether an offer itself was opened.
+        </T>
+      )}
+      {trades.res && !trades.res.ok && (
+        <T v="small" c="mute">
+          Couldn’t read your offers: {trades.res.error}
+        </T>
+      )}
     </View>
   )
 }

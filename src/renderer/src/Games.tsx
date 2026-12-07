@@ -360,10 +360,12 @@ const TURF = {
 }
 
 /** 0 to 1 over `ms` from the moment `key` changes: the clock a play is drawn against. */
-function useProgress(key: string, ms: number): number {
+/** 0 to 1 over `ms`, restarting when `key` changes. With the system's animations off a play just
+ *  appears finished, unless `force` (the Replay button: the user asked to watch it). */
+function useProgress(key: string, ms: number, force = false): number {
   const [t, setT] = useState(1)
   useEffect(() => {
-    if (!ms || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return setT(1)
+    if (!ms || (!force && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) return setT(1)
     let raf = 0
     const t0 = performance.now()
     setT(0)
@@ -374,7 +376,7 @@ function useProgress(key: string, ms: number): number {
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [key, ms])
+  }, [key, ms, force])
   return t
 }
 
@@ -451,8 +453,11 @@ function Marker({ at, who, tone, size = 1, dim }: { at: { x: number; y: number; 
 function Field({ g, play, following, onFollow }: { g: NflScore; play: NflPlay | null; following: boolean; onFollow: () => void }) {
   const dark = useDark()
   const legs = useMemo(() => (play ? playLegs(play, g.home) : []), [play?.id, g.home]) // eslint-disable-line react-hooks/exhaustive-deps
-  const [replay, setReplay] = useState(0)
-  const raw = useProgress(`${play?.id ?? ''}|${replay}`, playDuration(legs))
+  // Which play Replay was pressed on, and how many times: only that play is forced to animate.
+  const [replay, setReplay] = useState<{ id: string; n: number }>({ id: '', n: 0 })
+  // Asked for by name, a replay plays even where the system has animations turned off.
+  const asked = !!play && replay.id === play.id
+  const raw = useProgress(`${play?.id ?? ''}|${asked ? replay.n : 0}`, playDuration(legs), asked)
   // eased, so a run slows into the tackle
   const t = 1 - (1 - raw) * (1 - raw)
   const tone = play ? playTone(play, g.home) : 'var(--ink2)'
@@ -510,7 +515,7 @@ function Field({ g, play, following, onFollow }: { g: NflScore; play: NflPlay | 
             <span className="mute">No play to draw yet.</span>
           )}
         </div>
-        {play && <Link label="Replay" onClick={() => setReplay(n => n + 1)} />}
+        {play && <Link label="Replay" onClick={() => setReplay(x => ({ id: play.id, n: x.id === play.id ? x.n + 1 : 1 }))} />}
         {!following && <Link label={g.state === 'live' ? 'Follow live' : 'Latest play'} onClick={onFollow} />}
       </div>
     </section>

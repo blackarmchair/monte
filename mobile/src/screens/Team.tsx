@@ -22,6 +22,7 @@ import { breakdownOptions, fmtPct, fmtTimes, radarPoint, shareRadar, type Breakd
 import { TeamSchedule } from './Schedule'
 import Scouting from './Scouting'
 import Lineup from './Lineup'
+import { MyMoves } from './LeagueTabs'
 import MatchupView from './Scoreboard'
 import { enableOfferAlerts } from '@/lib/offerWatch'
 import { headline, POS, record, statusTag, useOverview, usePullRefresh, verdict, type Pos, type TeamRow } from './overviewLogic'
@@ -244,6 +245,7 @@ function TeamBody({ row, rows, n, load, tab: fixed }: { row: TeamRow; rows: Team
               </T>
             </GradCard>
           ))}
+        {onRoster && !!fixed && mine && !guest && <MyMoves />}
         {top === 'mix' && (
           <Card pad={18}>
             <ShareRadarView row={row} rows={rows} n={n} />
