@@ -61,7 +61,7 @@ export default function Trade() {
   const row = (a: Asset) => {
     const tag = marketTag(a)
     return (
-      <GradCard key={a.id} color={assetColor(a)} ring={on(a.id) ? RING : undefined} minHeight={58} style={{ gap: 10, padding: '6px 8px 6px 10px', borderRadius: 14 }}>
+      <GradCard key={a.id} color={assetColor(a)} ring={on(a.id) ? RING : undefined} minHeight={58} style={{ gap: 10, padding: '6px 8px 6px 10px', borderRadius: 6 }}>
         <AssetFace a={a} />
         <button onClick={() => a.kind === 'player' && openPlayer(a.id, a.name)} style={{ flex: 1, minWidth: 0, cursor: a.kind === 'player' ? 'pointer' : 'default' }}>
           <Stack2 title={assetName(a)} size={14} sub={`${assetMeta(a)}${tag.label !== 'No market' ? ` · ${tag.label}` : ''}`} subStyle={{ fontSize: 12 }} />
@@ -156,7 +156,7 @@ export default function Trade() {
                       <span className="small mute num">{items.length ? num(items.reduce((s, a) => s + mineOf(a), 0)) : ''}</span>
                     </div>
                     {items.map(a => (
-                      <GradCard key={a.id} color={assetColor(a)} minHeight={52} style={{ gap: 10, padding: '4px 4px 4px 10px', borderRadius: 14 }}>
+                      <GradCard key={a.id} color={assetColor(a)} minHeight={52} style={{ gap: 10, padding: '4px 4px 4px 10px', borderRadius: 6 }}>
                         <AssetFace a={a} size={36} />
                         <span className="trunc" style={{ flex: 1, minWidth: 0, fontWeight: 700, fontSize: 14 }}>
                           {assetName(a)}
@@ -164,7 +164,7 @@ export default function Trade() {
                         <span className="num" style={{ fontSize: 13, fontWeight: 700 }}>
                           {x.num(a, num)}
                         </span>
-                        <button onClick={() => x.remove(a.id)} aria-label={`Remove ${a.name}`} style={{ width: 34, height: 34, borderRadius: 17, color: 'var(--mute)', fontSize: 18, textAlign: 'center' }}>
+                        <button onClick={() => x.remove(a.id)} aria-label={`Remove ${a.name}`} style={{ width: 34, height: 34, borderRadius: 6, color: 'var(--mute)', fontSize: 18, textAlign: 'center' }}>
                           ×
                         </button>
                       </GradCard>
@@ -267,7 +267,7 @@ export default function Trade() {
               ? d.teams
                   .filter(tm => tm.roster_id !== x.me)
                   .map(tm => (
-                    <GradCard key={tm.roster_id} color={teamColor(tm.roster_id)} minHeight={58} onClick={() => x.setPartner(tm.roster_id)} style={{ padding: '8px 14px', borderRadius: 14 }}>
+                    <GradCard key={tm.roster_id} color={teamColor(tm.roster_id)} minHeight={58} onClick={() => x.setPartner(tm.roster_id)} style={{ padding: '8px 14px', borderRadius: 6 }}>
                       <TeamAvatar rid={tm.roster_id} name={tm.name} size={38} />
                       <Stack2 title={tm.name} size={14} sub={`${tm.wins}-${tm.losses}${tm.full ? ' · roster full' : ''}`} subStyle={{ fontSize: 12 }} />
                     </GradCard>
@@ -307,7 +307,7 @@ function Suggestions({ side, deals }: { side: 'give' | 'get'; deals: Deal[] }) {
   const fixed = (side === 'get' ? x.give : x.get).map(a => a.name).join(' + ')
   const verb = side === 'get' ? 'Get' : 'Give'
   return (
-    <div className="stack" style={{ gap: 6, padding: 12, marginBottom: 4, borderRadius: 14, background: 'var(--surf)' }}>
+    <div className="stack" style={{ gap: 6, padding: 12, marginBottom: 4, borderRadius: 6, background: 'var(--surf)' }}>
       <span style={{ fontWeight: 700 }}>{side === 'get' ? 'What you could get' : 'What you could give'}</span>
       {deals.length === 0 && (
         <span className="small mute">
@@ -531,7 +531,7 @@ function VacuumView() {
           the sheet’s value over the market’s. Add to the side that gets him.
         </span>
         {hits.map(a => (
-          <GradCard key={a.id} color={assetColor(a)} minHeight={56} style={{ gap: 10, padding: '6px 8px 6px 10px', borderRadius: 14 }}>
+          <GradCard key={a.id} color={assetColor(a)} minHeight={56} style={{ gap: 10, padding: '6px 8px 6px 10px', borderRadius: 6 }}>
             <AssetFace a={a} />
             <Stack2 title={assetName(a)} size={14} sub={`${assetMeta(a)} · ${where(a)}`} subStyle={{ fontSize: 12 }} />
             {vals(a)}
@@ -562,11 +562,11 @@ function VacuumView() {
           <div key={title} className="stack" style={{ gap: 6 }}>
             <span style={{ fontWeight: 700 }}>{title}</span>
             {items.map(a => (
-              <GradCard key={a.id} color={assetColor(a)} minHeight={52} style={{ gap: 10, padding: '4px 4px 4px 10px', borderRadius: 14 }}>
+              <GradCard key={a.id} color={assetColor(a)} minHeight={52} style={{ gap: 10, padding: '4px 4px 4px 10px', borderRadius: 6 }}>
                 <AssetFace a={a} size={36} />
                 <Stack2 title={assetName(a)} size={14} sub={where(a)} subStyle={{ fontSize: 12 }} />
                 {vals(a)}
-                <button onClick={() => x.vacRemove(a.id)} aria-label={`Remove ${a.name}`} style={{ width: 34, height: 34, borderRadius: 17, color: 'var(--mute)', fontSize: 18, textAlign: 'center' }}>
+                <button onClick={() => x.vacRemove(a.id)} aria-label={`Remove ${a.name}`} style={{ width: 34, height: 34, borderRadius: 6, color: 'var(--mute)', fontSize: 18, textAlign: 'center' }}>
                   ×
                 </button>
               </GradCard>

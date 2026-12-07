@@ -1,6 +1,6 @@
-// Monte's desktop building blocks, to the hybrid handoff (2b, warm): gradient cards tinted by team
-// or NFL colour, heat-coloured cells, Sleeper headshots over initials, round pill controls and no
-// dividers. Colours are CSS variables, mixed in oklab as the handoff's color-mix() does.
+// Monte's desktop building blocks, in the broadcast look: square-cornered blocks on surf, portraits
+// on a tile of the team's colour, heat-coloured cells, block controls worded in condensed capitals,
+// and no dividers. Colours are CSS variables, mixed in oklab as the handoff's color-mix() does.
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { TEMPLATE_URL } from '@shared/appUpdate'
 import { useApp } from './store'
@@ -19,10 +19,10 @@ export const NFL: Record<string, string> = {
 }
 export const nflColor = (team: string | null | undefined) => (team && NFL[team]) || 'var(--mute)'
 
-/** The gradient card: the colour fading into the card from the left (by 60% in light, 72% in dark). */
-export const grad = (c: string) => `linear-gradient(100deg, color-mix(in oklab, ${c} var(--gs), var(--card)) 0%, var(--card) var(--gstop))`
-/** The player hero's stronger, steeper gradient. */
-export const heroGrad = (c: string) => `linear-gradient(160deg, color-mix(in oklab, ${c} 55%, var(--card)) 0%, var(--card) 75%)`
+/** A block in a team's colour (the name is from when it was a gradient): the colour mixed into the card, flat. */
+export const grad = (c: string) => `color-mix(in oklab, ${c} var(--gs), var(--card))`
+/** The player hero: the same block, stronger. */
+export const heroGrad = (c: string) => `color-mix(in oklab, ${c} 55%, var(--card))`
 /** Selected / yours: a 2px accent ring; a candidate (or a quieter "yours") gets 1px. */
 export const RING = 'inset 0 0 0 2px var(--acc)'
 export const RING_THIN = 'inset 0 0 0 1px var(--acc)'
@@ -102,9 +102,11 @@ export const headshotUrl = (id: string, full = false) =>
 /** urls that already failed this session, so re-renders don't refetch them */
 const failed = new Set<string>()
 
-function Img({ src }: { src: string | null | undefined }) {
+/** A face: the picture, or `fallback` (initials) only when there is none or it failed to load. A
+ *  cut-out portrait is see-through around the head, so initials left underneath showed behind it. */
+function Face({ src, fallback }: { src: string | null | undefined; fallback: string }) {
   const [, setTick] = useState(0)
-  if (!src || failed.has(src)) return null
+  if (!src || failed.has(src)) return <>{fallback}</>
   return (
     <img
       src={src}
@@ -119,13 +121,14 @@ function Img({ src }: { src: string | null | undefined }) {
     />
   )
 }
+export const faceFailed = (src: string) => failed.has(src)
+export const markFaceFailed = (src: string) => void failed.add(src)
 
-/** A player's Sleeper headshot in a circle, over his initials. */
+/** A player's Sleeper headshot on a square tile; his initials only when there is no picture. */
 export function Headshot({ id, name, size = 44 }: { id: string | null | undefined; name: string; size?: number }) {
   return (
     <span className="face" style={{ width: size, height: size, fontSize: size >= 44 ? 13 : 12 }} aria-hidden>
-      {initialsOf(name)}
-      {!!id && <Img src={headshotUrl(id)} />}
+      <Face src={id ? headshotUrl(id) : null} fallback={initialsOf(name)} />
     </span>
   )
 }
@@ -137,8 +140,7 @@ export function TeamAvatar({ rid, name, size = 42, src }: { rid: number; name: s
   const avatar = src !== undefined ? src : context?.rosters.find(r => r.roster_id === rid)?.avatar
   return (
     <span className="face team" style={{ width: size, height: size, background: teamColor(rid), fontSize: size >= 56 ? 18 : size >= 40 ? 13 : 12 }} aria-hidden>
-      {teamInitials(name)}
-      <Img src={avatar} />
+      <Face src={avatar} fallback={teamInitials(name)} />
     </span>
   )
 }
@@ -147,8 +149,7 @@ export function TeamAvatar({ rid, name, size = 42, src }: { rid: number; name: s
 export function LeagueAvatar({ name, src, size = 40 }: { name: string; src: string | null | undefined; size?: number }) {
   return (
     <span className="face" style={{ width: size, height: size, fontSize: 12, color: 'var(--ink)' }} aria-hidden>
-      {teamInitials(name)}
-      <Img src={src} />
+      <Face src={src} fallback={teamInitials(name)} />
     </span>
   )
 }
@@ -200,7 +201,7 @@ export const Link = (props: { label: string; onClick: () => void; disabled?: boo
 /** On/off switch: 46×28 track in acc (on) or surf2 (off). */
 export function Toggle({ on }: { on: boolean }) {
   return (
-    <span style={{ width: 46, height: 28, flex: 'none', borderRadius: 14, background: on ? 'var(--acc)' : 'var(--surf2)', position: 'relative' }}>
+    <span style={{ width: 46, height: 28, flex: 'none', borderRadius: 6, background: on ? 'var(--acc)' : 'var(--surf2)', position: 'relative' }}>
       <span style={{ position: 'absolute', top: 3, left: on ? 21 : 3, width: 22, height: 22, borderRadius: '50%', background: '#fff', transition: 'left .15s' }} />
     </span>
   )
@@ -209,7 +210,7 @@ export function Toggle({ on }: { on: boolean }) {
 /** A − value + stepper. */
 export function Stepper(props: { value: number; onDec: () => void; onInc: () => void }) {
   const b = (label: string, onClick: () => void) => (
-    <button onClick={onClick} aria-label={label === '−' ? 'Earlier' : 'Later'} style={{ width: 40, height: 40, borderRadius: 20, background: 'var(--surf2)', fontSize: 18, textAlign: 'center' }}>
+    <button onClick={onClick} aria-label={label === '−' ? 'Earlier' : 'Later'} style={{ width: 40, height: 40, borderRadius: 6, background: 'var(--surf2)', fontSize: 18, textAlign: 'center' }}>
       {label}
     </button>
   )
@@ -267,7 +268,8 @@ export function GradCard(props: {
 }) {
   const style: CSSProperties = {
     minHeight: props.minHeight ?? 64,
-    background: props.color ? grad(props.color) : 'var(--surf)',
+    // The card stays on surf: its colour goes to the portrait tile inside it (.face, in styles.css).
+    ...(props.color ? ({ '--tile': props.color } as CSSProperties) : null),
     boxShadow: props.ring,
     opacity: props.dim ? 0.35 : 1,
     ...props.style,
@@ -313,7 +315,7 @@ export function HeatChip({ label, colors, minWidth = 64, height = 34, size = 15,
         height,
         padding: '0 10px',
         flex: 'none',
-        borderRadius: height >= 32 ? 10 : 9,
+        borderRadius: 4,
         background: colors.bg,
         color: colors.fg,
         display: 'grid',
@@ -333,7 +335,7 @@ export function HeatTiles({ items, size = 22, cols }: { items: Array<{ k: string
   return (
     <div style={{ display: 'grid', gridTemplateColumns: `repeat(${cols ?? items.length}, 1fr)`, gap: size >= 20 ? 8 : 6 }}>
       {items.map(x => (
-        <div key={x.k} style={{ padding: size >= 20 ? '12px 8px' : '10px 4px', borderRadius: size >= 20 ? 14 : 12, background: x.colors.bg, color: x.colors.fg, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
+        <div key={x.k} style={{ padding: size >= 20 ? '12px 8px' : '10px 4px', borderRadius: 6, background: x.colors.bg, color: x.colors.fg, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
           <span style={{ fontSize: 12, fontWeight: 600, opacity: 0.8 }}>{x.k}</span>
           <span className="num" style={{ fontSize: size, fontWeight: 700, lineHeight: 1.1 }}>
             {x.v}
@@ -347,7 +349,7 @@ export function HeatTiles({ items, size = 22, cols }: { items: Array<{ k: string
 /** A tile on surf: small mute key over a big number. */
 export function StatTile(props: { k: string; v: string; color?: string; size?: number; sub?: string; bg?: string }) {
   return (
-    <div style={{ padding: 18, borderRadius: 18, background: props.bg ?? 'var(--surf)', display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+    <div style={{ padding: 18, borderRadius: 6, background: props.bg ?? 'var(--surf)', display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
       <span className="small mute">{props.k}</span>
       <span className="num trunc" style={{ fontSize: props.size ?? 30, fontWeight: 700, color: props.color }}>
         {props.v}
@@ -361,7 +363,7 @@ export function StatTile(props: { k: string; v: string; color?: string; size?: n
 export function Tag({ label, tone }: { label: string; tone: 'bad' | 'warn' | 'mid' | 'acc' }) {
   const bg = tone === 'bad' ? 'var(--bad)' : tone === 'warn' ? 'var(--warn)' : tone === 'acc' ? 'var(--acc)' : 'var(--mid)'
   const fg = tone === 'mid' ? 'var(--ink2)' : tone === 'acc' ? 'var(--acc-ink)' : 'var(--on-color)'
-  return <span style={{ padding: '2px 8px', borderRadius: 8, background: bg, color: fg, fontSize: 12, fontWeight: 700, flex: 'none' }}>{label}</span>
+  return <span style={{ padding: '2px 8px', borderRadius: 4, background: bg, color: fg, fontSize: 12, fontWeight: 700, flex: 'none' }}>{label}</span>
 }
 
 /** Mini histogram: one bar per slot, the projected one in the accent. */
@@ -412,7 +414,7 @@ export function ErrorBox({ message, onRetry }: { message: string; onRetry?: () =
 /** A short line on a surf card: warnings, tips, roster-full notes. */
 export function Notice({ message, tone = 'warn', bg }: { message: string; tone?: 'warn' | 'mute' | 'pos' | 'acc'; bg?: string }) {
   return (
-    <div style={{ padding: '12px 14px', borderRadius: 14, background: bg ?? 'var(--surf)', color: tone === 'mute' ? 'var(--ink2)' : `var(--${tone})`, fontSize: 14, fontWeight: 600 }}>
+    <div style={{ padding: '12px 14px', borderRadius: 6, background: bg ?? 'var(--surf)', color: tone === 'mute' ? 'var(--ink2)' : `var(--${tone})`, fontSize: 14, fontWeight: 600 }}>
       {message}
     </div>
   )

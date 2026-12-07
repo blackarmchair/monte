@@ -115,6 +115,9 @@ test('messages: attachments by kind, system posts, reactions', () => {
   const photo = parseMessage({ message_id: '2', author_id: ME, text: '', attachment: { type: 'photo', data: { url: 'https://sleepercdn.com/uploads/x.jpg', width: '303', height: '400' } } }, ME)
   assert.deepEqual(photo.attachment, { kind: 'photo', url: 'https://sleepercdn.com/uploads/x.jpg', width: 303, height: 400 })
   assert.equal(photo.mine, true)
+  // A GIF's `url` is a tiny preview: the full file is shown, the preview's size kept for its shape.
+  const gif = parseMessage({ message_id: '9', author_id: ME, text: '', attachment: { type: 'gif', data: { url: 'https://sleepercdn.com/uploads/g.gif', url_original: 'https://sleepercdn.com/uploads/g_original.gif', width: '20', height: '15' } } }, ME)
+  assert.deepEqual(gif.attachment, { kind: 'photo', url: 'https://sleepercdn.com/uploads/g_original.gif', width: 20, height: 15 })
   const reply = parseMessage({ message_id: '3', author_id: '200', text: 'yes', reactions: { like: 2, sad: 0 }, attachment: { type: 'reply', data: { displayName: 'me', text: 'It&#39;ll work' } } }, ME)
   assert.deepEqual(reply.attachment, { kind: 'reply', author: 'me', text: "It'll work" })
   assert.deepEqual(reply.reactions, [{ name: 'like', count: 2, mine: false }])

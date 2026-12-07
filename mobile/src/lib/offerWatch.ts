@@ -1,11 +1,16 @@
-// Alerts on the phone (new offers, lineup trouble, waiver results, failing claims, trade deadlines):
-// local notifications from a background check, with no server.
-// Android runs the check when it chooses (15 minutes apart at best, with network and battery to
-// spare) and not at all after a force-stop, so it also runs whenever the app comes to the front.
+// Alerts on the phone (new offers, lineup trouble, waiver results, failing claims, trade deadlines,
+// big plays by your starters): local notifications with no server, so the phone wakes itself.
+// The native MonteWatch module (modules/monte-watch) sets an exact alarm, which Android delivers
+// even in Doze; the alarm starts a foreground service that runs `watchLoop` below with no screen.
+// The loop checks, sets the next alarm and ends, unless a game with your players is live: then it
+// stays up and reads the play feed every half minute until the game is over.
+// Android's own background job (15 minutes apart at best, when it chooses) stays as a second way
+// in, and the check also runs whenever the app comes to the front. Nothing runs after a force-stop.
 import * as BackgroundTask from 'expo-background-task'
 import * as Notifications from 'expo-notifications'
 import * as TaskManager from 'expo-task-manager'
-import { AppState, Linking } from 'react-native'
+import { requireOptionalNativeModule } from 'expo'
+import { AppRegistry, AppState, Linking } from 'react-native'
 import { compareVersions } from '@monte/core/appUpdate'
 import { offerMessage } from '@monte/core/offerWatch'
 import { appVersion, unannouncedUpdate } from './appUpdate'
@@ -58,7 +63,27 @@ async function notifyMessages() {
   for (const m of found) await Notifications.scheduleNotificationAsync({ content: { title: m.title, body: m.body, data: { chatKey: m.chatKey } }, trigger: { channelId: MESSAGE_CHANNEL } })
 }
 
-async function checkAndNotify() {
+const PLAY_CHANNEL = 'plays'
+
+/** Big plays by your starters. Says whether a game of theirs is live and when the next one kicks off. */
+async function notifyBigPlays() {
+  const found = await monte.newBigPlays()
+  if (found.messages.length) {
+    await Notifications.setNotificationChannelAsync(PLAY_CHANNEL, { name: 'Big plays', importance: Notifications.AndroidImportance.HIGH })
+    for (const m of found.messages) await Notifications.scheduleNotificationAsync({ content: { title: m.title, body: m.body, data: { leagueId: m.leagueId } }, trigger: { channelId: PLAY_CHANNEL } })
+  }
+  return found
+}
+
+// The loop, the background job and the app coming to the front can all ask at once: they share one
+// check, or two of them would each find the same offer new.
+let checking: Promise<void> | null = null
+function checkAndNotify(): Promise<void> {
+  checking ??= runCheck().finally(() => (checking = null))
+  return checking
+}
+
+async function runCheck() {
   await notifyUpdate().catch(() => undefined)
   await notifyPresence().catch(() => undefined)
   await notifyMessages().catch(() => undefined)
@@ -73,6 +98,70 @@ async function checkAndNotify() {
   for (const m of alerts)
     await Notifications.scheduleNotificationAsync({ content: { title: m.title, body: m.body, data: m.leagueId ? { leagueId: m.leagueId } : {} }, trigger: { channelId: ALERT_CHANNEL } })
 }
+
+type WatchModule = {
+  start(): boolean
+  stop(): void
+  scheduleAt(atMs: number): void
+  setStatus(text: string): void
+  batteryExempt(): boolean
+  askBatteryExempt(): boolean
+}
+/** Null in a build made before the module existed, and off Android. */
+const Watch = requireOptionalNativeModule<WatchModule>('MonteWatch')
+
+/** Offers, waivers, lineups and the rest: this often. */
+const CHECK_MS = INTERVAL_MIN * 60 * 1000
+/** The play feed while a game of yours is live. */
+const LIVE_MS = 30 * 1000
+/** This many failed reads in a row (five minutes without Sleeper) and the loop leaves it to the next alarm. */
+const MAX_MISSES = 10
+const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms))
+
+let looping = false
+/** One wake: check, then either set the next alarm and end, or stay with a live game. Never throws. */
+async function watchLoop(): Promise<void> {
+  if (looping || !Watch) return
+  looping = true
+  try {
+    // First, in case the process dies before the end: there is always a next alarm.
+    Watch.scheduleAt(Date.now() + CHECK_MS)
+    let checkedAt = 0
+    let misses = 0
+    for (;;) {
+      const s = await monte.getSettings()
+      if (!s.notifyOffers && !s.watchOnline?.length) return
+      if (Date.now() - checkedAt >= CHECK_MS) {
+        checkedAt = Date.now()
+        await checkAndNotify().catch(() => undefined)
+        Watch.scheduleAt(Date.now() + CHECK_MS)
+      }
+      const plays = await notifyBigPlays().catch(() => null)
+      misses = plays ? 0 : misses + 1
+      // One line a look, for `adb logcat -s ReactNativeJS` when alerts are said to be late.
+      console.log(`[watch] ${plays ? `${plays.messages.length} plays, ${plays.watching ? 'live' : 'idle'}` : 'no answer from Sleeper'}`)
+      // A read that failed mid-game is tried again: the game is still on.
+      const live = plays ? plays.watching : misses <= MAX_MISSES && checkedAt > 0 && wasLive
+      wasLive = live
+      if (!live) {
+        // Up in time for the kickoff, or for the next check, whichever is first.
+        const kickoff = plays?.nextKickoff ? Math.max(plays.nextKickoff + LIVE_MS, Date.now() + 60 * 1000) : Infinity
+        Watch.scheduleAt(Math.min(checkedAt + CHECK_MS, kickoff))
+        return
+      }
+      Watch.setStatus('Watching your players in live games')
+      await sleep(LIVE_MS)
+    }
+  } catch {
+    /* the alarm set at the top brings it back */
+  } finally {
+    looping = false
+  }
+}
+let wasLive = false
+
+// Registered at module scope for the same reason as the task below: the service starts it with no screen.
+AppRegistry.registerHeadlessTask('MonteWatch', () => watchLoop)
 
 // Must be defined at module scope, and this file imported from index.ts (not a route): Android
 // starts the task without any screen, and expo-router loads routes only when it renders them.
@@ -92,16 +181,28 @@ export async function enableOfferAlerts(): Promise<boolean> {
   const granted = (await Notifications.getPermissionsAsync()).granted || (await Notifications.requestPermissionsAsync()).granted
   if (!granted) return false
   await BackgroundTask.registerTaskAsync(TASK, { minimumInterval: INTERVAL_MIN })
+  Watch?.start()
+  // Without this Android cuts the network and the clock from under the watch once the phone dozes.
+  if (Watch && !Watch.batteryExempt()) Watch.askBatteryExempt()
   return true
 }
 
 export async function disableOfferAlerts(): Promise<void> {
+  Watch?.stop()
   if (await TaskManager.isTaskRegisteredAsync(TASK)) await BackgroundTask.unregisterTaskAsync(TASK)
 }
 
+/** Whether Android lets the watch run while the phone dozes; null where there is no watch (an older build). */
+export const batteryExempt = (): boolean | null => (Watch ? Watch.batteryExempt() : null)
+export const askBatteryExempt = (): void => void Watch?.askBatteryExempt()
+
 /** While the app runs: check on each return to the front, and open the league or the chat a tapped alert is about. */
 export function watchOffers(openLeague: (leagueId: string) => void, openChat: (chatKey: string) => void): () => void {
-  const check = () => void checkAndNotify().catch(() => undefined)
+  // Each time at the front also restarts the watch, so an alarm lost to an update or a kill comes back.
+  const check = () => {
+    void checkAndNotify().catch(() => undefined)
+    void monte.getSettings().then(s => (s.notifyOffers || s.watchOnline?.length) && Watch?.start())
+  }
   // getLastNotificationResponseAsync returns the last tap on every launch, however old: acting on
   // it each time reopened a stale "Monte 1.7.1 is ready" download after 1.7.2 was out. So a tap is
   // handled once, and an update link only opens while its version is newer than this app.

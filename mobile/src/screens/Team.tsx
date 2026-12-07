@@ -5,11 +5,12 @@
 // squad), or sorted by Value / Position / Youngest from the Sort line. Mix: the share radar. Schedule
 // and Scouting stand alone. Tap a player for his page.
 //
-// My team (a tab) is the same page for your own roster, with the tabs pinned on top and Lineup
-// first: this week's lineup, set from here (see Lineup). Your team anywhere else opens this tab.
+// My team (the first tab, where the app opens) is the same page for your own roster, with the tabs
+// pinned on top: Matchup first (your game's score, your starters against theirs; see Scoreboard),
+// then Roster, whose lineup view is this week's lineup itself, edited in place (see Lineup). Your team anywhere else opens this tab.
 import { useMemo, useState } from 'react'
 import Svg, { Circle, G, Line, Polygon, Text as SvgText } from 'react-native-svg'
-import { Text, View } from 'react-native'
+import { ScrollView, Text, View } from 'react-native'
 import { useLocalSearchParams } from 'expo-router'
 import { useApp, type MyTeamTab } from '@/lib/store'
 import AppHeader from '@/ui/AppHeader'
@@ -21,6 +22,7 @@ import { breakdownOptions, fmtPct, fmtTimes, radarPoint, shareRadar, type Breakd
 import { TeamSchedule } from './Schedule'
 import Scouting from './Scouting'
 import Lineup from './Lineup'
+import MatchupView from './Scoreboard'
 import { enableOfferAlerts } from '@/lib/offerWatch'
 import { headline, POS, record, statusTag, useOverview, usePullRefresh, verdict, type Pos, type TeamRow } from './overviewLogic'
 
@@ -57,19 +59,31 @@ type TeamTab = (typeof TEAM_TABS)[number]['value']
 /** Your own team, as a tab: the page's tabs stay put above the scroll, Lineup first. */
 export function MyTeam() {
   const t = useTheme()
-  const { context, sheet, myTeamTab: top, setMyTeamTab } = useApp()
+  const { context, sheet, myTeamTab: raw, setMyTeamTab } = useApp()
+  // Lineup was a tab of its own once: it lives in Roster now.
+  const top = raw === 'lineup' ? 'roster' : raw
   const { res, data, rows, n, load } = useOverview()
   const rid = context?.myRosterId
   const row = rows.find(r => r.team.roster_id === rid)
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
-      <Seg fill fit value={top} onChange={setMyTeamTab} style={{ marginHorizontal: 16, marginTop: 4, marginBottom: 8 }} options={[{ value: 'lineup' as const, label: 'Lineup' }, ...TEAM_TABS]} />
+      {/* Six tabs don't fit a narrow phone: the row scrolls sideways there. */}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 16, paddingTop: 4, paddingBottom: 8 }}>
+        <Seg
+          fill
+          fit
+          value={top}
+          onChange={setMyTeamTab}
+          style={{ flexGrow: 1 }}
+          options={[{ value: 'matchup' as const, label: 'Matchup' }, ...TEAM_TABS]}
+        />
+      </ScrollView>
       {context && rid == null ? (
         <Screen>
           <T c="mute">You don’t have a team in this league.</T>
         </Screen>
-      ) : top === 'lineup' ? (
-        <Lineup />
+      ) : top === 'matchup' ? (
+        <MatchupView />
       ) : !sheet ? (
         <NeedsSheet />
       ) : row && data ? (
@@ -89,7 +103,7 @@ export function MyTeam() {
 function TeamBody({ row, rows, n, load, tab: fixed }: { row: TeamRow; rows: TeamRow[]; n: number; load: () => void; tab?: TeamTab }) {
   const t = useTheme()
   const pull = usePullRefresh(load)
-  const { context, tradeWith, hide, openPlayer, settings, isWatched, toggleWatch, guest, onBlock } = useApp()
+  const { context, tradeWith, hide, openPlayer, settings, setSettings, isWatched, toggleWatch, guest, onBlock } = useApp()
   const [watchMsg, setWatchMsg] = useState<string | null>(null)
   const team = row.team
   const watched = isWatched(team.roster_id)
@@ -99,10 +113,16 @@ function TeamBody({ row, rows, n, load, tab: fixed }: { row: TeamRow; rows: Team
   const top = fixed ?? own
   const onRoster = top === 'roster'
   const [tab, setTab] = useState<Pos | 'All' | 'Picks'>('All')
-  const [view, setView] = useState<RosterView>('lineup')
+  // Opens on the view last picked, on any team.
+  const [view, setViewState] = useState<RosterView>(settings?.rosterView ?? 'lineup')
+  const setView = (v: RosterView) => {
+    setViewState(v)
+    void setSettings({ rosterView: v })
+  }
   const notRoster = tab === 'Picks'
   const lineup = onRoster && !notRoster && view === 'lineup'
   const sections = lineup ? lineupSections(team, tab === 'All' ? undefined : tab) : []
+  const ownLineup = !!fixed && lineup && tab === 'All' && team.roster_id === context?.myRosterId
   const players = !onRoster || notRoster || lineup ? [] : team.players.filter(x => tab === 'All' || x.pos === tab).sort(ROSTER_SORT[view as Exclude<RosterView, 'lineup'>])
   // The Position view of the whole roster: one group per position, a divider between each.
   const groups = onRoster && view === 'pos' && tab === 'All' ? byPosGroup(players) : null
@@ -194,11 +214,13 @@ function TeamBody({ row, rows, n, load, tab: fixed }: { row: TeamRow; rows: Team
             {!notRoster && <Choice label="Sort" value={view} onChange={setView} options={ROSTER_VIEWS} />}
           </View>
         )}
-        {sections.map((s, i) => [
+        {/* Your own roster in lineup order is this week's lineup itself: live points, and Edit lineup to move players. */}
+        {ownLineup && <Lineup embedded />}
+        {!ownLineup && sections.map((s, i) => [
           <Section key={s.title} title={`${s.title} ${s.rows.length}`} style={i ? { paddingTop: 12 } : { paddingTop: 0 }} />,
           ...s.rows.map(r => <SlotCard key={`${s.title}${r.key}`} row={r} starter={s.title === 'Starters'} block={!!r.player && onBlock(r.player.id)} onOpen={openPlayer} />),
         ])}
-        {lineup && !sections.length && (
+        {lineup && !ownLineup && !sections.length && (
           <T c="mute" size={14}>
             No {tab === 'All' ? '' : `${tab}s `}on this roster.
           </T>
@@ -297,7 +319,7 @@ function SlotCard({ row, starter, block, onOpen }: { row: LineupRow; starter: bo
       style={{ paddingVertical: 8, paddingLeft: 10 }}
       accessibilityLabel={x ? x.name : row.name ?? `Empty ${row.badge}`}
     >
-      <View style={{ width: 44, height: 28, borderRadius: 9, alignItems: 'center', justifyContent: 'center', backgroundColor: t.surf2 }}>
+      <View style={{ width: 44, height: 28, borderRadius: 4, alignItems: 'center', justifyContent: 'center', backgroundColor: t.surf2 }}>
         <Text style={{ fontFamily: font.sansBold, fontSize: 12, color: starter ? t.ink : t.mute }}>{row.badge}</Text>
       </View>
       {x ? (

@@ -1,5 +1,5 @@
-// The league schedule. League's Schedule tab: one week's pairs at a time (this week first), final
-// scores for weeks played and the pick-odds sim's win chance for the rest. Team's Schedule pill: one
+// The league schedule. League's Matchups tab: one week's pairs at a time (this week first, as the
+// live Matchups view), final scores for weeks played and the pick-odds sim's win chance for the rest. Team's Schedule pill: one
 // team's season, opponent by opponent. Click a team for its page.
 import { useEffect, useMemo, useState } from 'react'
 import { simWinPct, teamSchedule, type LeagueSchedule, type SchedSide, type TeamGame } from '@shared/schedule'
@@ -7,6 +7,7 @@ import type { Result } from '@shared/types'
 import { teamLabel } from './names'
 import { useApp } from './store'
 import { ErrorBox, Link, Loading, Pills, RING_SOFT, TeamAvatar } from './ui'
+import { Matchups } from './LeagueTabs'
 
 // The last schedule loaded per league, so switching tabs or teams doesn't fetch again.
 const cache = new Map<string, Result<LeagueSchedule>>()
@@ -47,8 +48,8 @@ export function useSchedule() {
 const fmt = (x: number) => x.toFixed(2)
 const pct = (p: number) => `${Math.round(p * 100)}%`
 
-/** League › Schedule. */
-export function Schedule({ onMatchups }: { onMatchups: () => void }) {
+/** League › Matchups: every week of the season from one row of week buttons; this week is the live view. */
+export function Schedule() {
   const { context, openTeam } = useApp()
   const me = context?.myRosterId ?? null
   const { res, s, busy, load, name, avatar, winPct, simBusy } = useSchedule()
@@ -68,18 +69,24 @@ export function Schedule({ onMatchups }: { onMatchups: () => void }) {
   if (!s) return <Loading label="Reading the schedule…" />
   if (!s.weeks.length) return <div className="mute">This league has no regular-season weeks.</div>
   const sub = w?.state === 'final' ? 'Final' : w?.state === 'current' ? 'This week' : 'Upcoming'
+  const weeks = <Pills value={String(week)} onChange={v => setPick(Number(v))} options={s.weeks.map(x => ({ value: String(x.week), label: x.week === s.currentWeek ? `${x.week} •` : String(x.week) }))} />
+  // This week is played live: scores, win chances that move, and each side's starters.
+  if (w?.state === 'current')
+    return (
+      <div className="stack" style={{ gap: 14 }}>
+        {weeks}
+        <Matchups />
+      </div>
+    )
   return (
     <div className="stack" style={{ gap: 14, maxWidth: 980 }}>
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'baseline', gap: 12 }}>
         <span className="title-l">
           {s.season} week {week} <span className="mute" style={{ fontWeight: 500 }}>· {sub}</span>
         </span>
-        <span className="row" style={{ gap: 12 }}>
-          {w?.state === 'current' && <Link label="Live scores in Matchups" onClick={onMatchups} />}
-          <Link label={busy ? 'Refreshing…' : 'Refresh'} onClick={load} />
-        </span>
+        <Link label={busy ? 'Refreshing…' : 'Refresh'} onClick={load} />
       </div>
-      <Pills value={String(week)} onChange={v => setPick(Number(v))} options={s.weeks.map(x => ({ value: String(x.week), label: x.week === s.currentWeek ? `${x.week} •` : String(x.week) }))} />
+      {weeks}
       {games.length === 0 && <div className="mute">No head-to-head games this week.</div>}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(380px, 1fr))', gap: 10 }}>
         {games.map(g => {
@@ -87,7 +94,7 @@ export function Schedule({ onMatchups }: { onMatchups: () => void }) {
           const [a, b] = g.sides
           const pa = final ? null : winPct(w!.week, a.rosterId)
           return (
-            <div key={g.id} className="stack" style={{ gap: 4, padding: '10px 14px', borderRadius: 18, background: 'var(--card)', boxShadow: a.rosterId === me ? RING_SOFT : undefined }}>
+            <div key={g.id} className="stack" style={{ gap: 4, padding: '10px 14px', borderRadius: 6, background: 'var(--card)', boxShadow: a.rosterId === me ? RING_SOFT : undefined }}>
               {g.sides.map((x, i) => {
                 const other = g.sides[1 - i]
                 const won = final && x.points != null && other.points != null && x.points > other.points
@@ -115,8 +122,7 @@ export function Schedule({ onMatchups }: { onMatchups: () => void }) {
         })}
       </div>
       <div className="small mute">
-        Win % for games not yet final is the share of Pick odds simulations each team won that week{w?.state === 'current' ? '; Matchups has the live in-game estimate' : ''}. Click a team for its
-        page.
+        Win % for games not yet final is the share of Pick odds simulations each team won that week. Click a team for its page.
       </div>
     </div>
   )
@@ -124,8 +130,12 @@ export function Schedule({ onMatchups }: { onMatchups: () => void }) {
 
 /** Team › Schedule: one team's regular season. */
 export function TeamSchedule({ rid }: { rid: number }) {
-  const { openTeam } = useApp()
+  const { openTeam, context } = useApp()
   const { res, s, load, name, avatar, winPct, simBusy } = useSchedule()
+  const record = (r: number) => {
+    const x = context?.rosters.find(q => q.roster_id === r)
+    return x ? `${x.wins}-${x.losses}` : ''
+  }
   if (res && !res.ok) return <ErrorBox message={res.error} onRetry={load} />
   if (!s) return <Loading label="Reading the schedule…" />
   const games = teamSchedule(s, rid)
@@ -133,12 +143,11 @@ export function TeamSchedule({ rid }: { rid: number }) {
   const done = games.filter(g => g.result)
   const rec = ['W', 'L', 'T'].map(r => done.filter(g => g.result === r).length)
   return (
-    <div className="stack" style={{ gap: 8 }}>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(380px, 1fr))', gap: 8 }}>
-        {games.map(g => (
-          <TeamGameRow key={g.week} g={g} name={name(g.opp)} avatar={avatar(g.opp)} p={g.state === 'final' ? null : winPct(g.week, rid)} simBusy={simBusy} onOpen={() => openTeam(g.opp, name(g.opp))} />
-        ))}
-      </div>
+    <div className="stack" style={{ gap: 8, maxWidth: 860 }}>
+      {/* One column, top to bottom: the season reads in order. */}
+      {games.map(g => (
+        <TeamGameRow key={g.week} g={g} name={name(g.opp)} avatar={avatar(g.opp)} record={record(g.opp)} p={g.state === 'final' ? null : winPct(g.week, rid)} simBusy={simBusy} onOpen={() => openTeam(g.opp, name(g.opp))} />
+      ))}
       <div className="small mute">
         {done.length ? `${rec[0]}-${rec[1]}${rec[2] ? `-${rec[2]}` : ''} in ${done.length} final game${done.length === 1 ? '' : 's'}. ` : ''}Win % for games not yet final is the share of Pick odds
         simulations this team won that week.
@@ -147,25 +156,61 @@ export function TeamSchedule({ rid }: { rid: number }) {
   )
 }
 
-function TeamGameRow({ g, name, avatar, p, simBusy, onOpen }: { g: TeamGame; name: string; avatar: string | null; p: number | null; simBusy: boolean; onOpen: () => void }) {
-  const tone = g.result === 'W' ? 'var(--pos)' : g.result === 'L' ? 'var(--neg)' : 'var(--ink2)'
+/** One week of a team's season: the week on a tile, the opponent, then how it went (the result and
+ *  both scores, the winner's larger) or how it's likely to go (the win chance as a green and orange bar). */
+function TeamGameRow({ g, name, avatar, record, p, simBusy, onOpen }: { g: TeamGame; name: string; avatar: string | null; record: string; p: number | null; simBusy: boolean; onOpen: () => void }) {
+  const now = g.state === 'current'
+  const won = g.result === 'W'
+  const tone = won ? 'var(--pos)' : g.result === 'L' ? 'var(--neg)' : 'var(--ink2)'
+  const score = (x: number | null | undefined, big: boolean) => (
+    <span className="numx" style={{ fontSize: big ? 30 : 21, color: big ? 'var(--ink)' : 'var(--mute)' }}>
+      {fmt(x ?? 0)}
+    </span>
+  )
   return (
-    <button className="gcard" onClick={onOpen} style={{ minHeight: 56, padding: '8px 14px', gap: 12, background: g.state === 'current' ? 'var(--surf2)' : 'var(--surf)' }}>
-      <span className="num mute" style={{ width: 30, fontWeight: 700, fontSize: 13 }}>
-        W{g.week}
+    <button className="pblock" onClick={onOpen} style={{ height: 68, boxShadow: now ? RING_SOFT : undefined }}>
+      <span className="stack" style={{ flex: 'none', width: 68, alignItems: 'center', justifyContent: 'center', background: now ? 'var(--acc)' : 'var(--surf2)', color: now ? 'var(--acc-ink)' : 'var(--ink)' }}>
+        <span className="cap" style={{ fontSize: 12, opacity: 0.8 }}>
+          Week
+        </span>
+        <span className="numx" style={{ fontSize: 30 }}>
+          {g.week}
+        </span>
       </span>
-      <TeamAvatar rid={g.opp} name={name} size={32} src={avatar} />
-      <span className="trunc" style={{ flex: 1, minWidth: 0, fontWeight: 600 }}>
-        {name}
+      <span className="row" style={{ flex: 1, minWidth: 0, gap: 12, padding: '0 16px' }}>
+        <TeamAvatar rid={g.opp} name={name} size={40} src={avatar} />
+        <span className="stack" style={{ minWidth: 0, gap: 2 }}>
+          <span className="trunc" style={{ fontWeight: 700, fontSize: 16 }}>
+            {name}
+          </span>
+          <span className="small mute">{[record, now ? 'This week' : g.state === 'final' ? 'Final' : 'Upcoming'].filter(Boolean).join(' · ')}</span>
+        </span>
       </span>
       {g.result ? (
-        <span className="num" style={{ fontWeight: 700 }}>
-          <span style={{ color: tone }}>{g.result}</span> {fmt(g.me ?? 0)}–{fmt(g.them ?? 0)}
+        <span className="row" style={{ gap: 12, paddingRight: 18 }}>
+          <span className="row" style={{ gap: 8, alignItems: 'baseline' }}>
+            {score(g.me, won || g.result === 'T')}
+            <span className="mute">–</span>
+            {score(g.them, !won)}
+          </span>
+          <span className="cap" style={{ width: 34, padding: '3px 0', borderRadius: 4, textAlign: 'center', fontSize: 18, background: tone, color: 'var(--on-color)' }}>
+            {g.result}
+          </span>
         </span>
       ) : (
-        <span className="num" style={{ fontWeight: 700, color: p != null && p > 0.5 ? 'var(--pos)' : 'var(--mute)' }}>
-          {g.state === 'current' ? 'This week · ' : ''}
-          {p == null ? (simBusy ? '…' : '—') : pct(p)}
+        <span className="stack" style={{ width: 220, gap: 5, paddingRight: 18, justifyContent: 'center' }}>
+          <span className="row" style={{ justifyContent: 'space-between' }}>
+            <span className="small mute">to win</span>
+            <span className="numx" style={{ fontSize: 24, color: p != null && p > 0.5 ? 'var(--pos)' : p != null ? 'var(--acc)' : 'var(--mute)' }}>
+              {p == null ? (simBusy ? '…' : '—') : pct(p)}
+            </span>
+          </span>
+          {p != null && (
+            <span style={{ display: 'flex', height: 8, borderRadius: 3, overflow: 'hidden' }}>
+              <span style={{ width: `${Math.round(p * 100)}%`, background: p >= 0.5 ? 'var(--pos)' : 'var(--acc)' }} />
+              <span style={{ flex: 1, background: p >= 0.5 ? 'var(--acc)' : 'var(--pos)' }} />
+            </span>
+          )}
         </span>
       )}
     </button>

@@ -96,6 +96,10 @@ type App = {
   /** list one of your players on Sleeper's trade block, or take him off. The error, or null if it worked. */
   setBlock: (playerId: string, on: boolean) => Promise<string | null>
   openPlayer: (id: string, name: string) => void
+  /** the NFL game open on Games (null: the week's list), and opening one from anywhere */
+  gameId: string | null
+  setGameId: (id: string | null) => void
+  openGame: (id: string) => void
   openTeam: (rid: number, name: string) => void
   openSettings: () => void
   /** Messages: every DM and league chat. `key` opens that chat. */
@@ -163,7 +167,8 @@ export function AppProvider({ settings: saved, setSettingsState, children }: { s
   const [trade, setTradeState] = useState<TradeState>(EMPTY_TRADE)
   const [playersUi, setPlayersUiState] = useState<PlayersUi>(PLAYERS_UI)
   const [forced, setForced] = useState<Forced>({})
-  const [section, setSection] = useState<Section>('league')
+  const [section, setSection] = useState<Section>('team')
+  const [gameId, setGameId] = useState<string | null>(null)
   const [stack, setStack] = useState<Page[]>([])
   const [chatInbox, setChatInbox] = useState<ChatInbox | null>(null)
   const [chatError, setChatError] = useState<string | null>(null)
@@ -520,6 +525,14 @@ export function AppProvider({ settings: saved, setSettingsState, children }: { s
       }
       setContext(c => (c && c.league.league_id === id ? { ...c, block: [...(c.block ?? []).filter(x => x !== pid), ...(r.value.on ? [pid] : [])] } : c))
       return null
+    },
+    gameId,
+    setGameId,
+    openGame(id) {
+      setGameId(id)
+      setSection('games')
+      setStack([])
+      top()
     },
     openPlayer(pid, name) {
       setStack(s => [...s.filter(p => !(p.kind === 'player' && p.id === pid)), { kind: 'player', id: pid, name }])

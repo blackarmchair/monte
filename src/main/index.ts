@@ -9,6 +9,7 @@ import iconPng from '../../resources/icon.png?asset'
 import { ENGINE_DEADLINE_MS, ENGINE_TIMEOUT_MESSAGE, withDeadline } from '@monte/core/deadline'
 import type { EngineJob } from '@monte/core/engine'
 import { alertMessages, diffAlerts, offerExpiryAlerts } from '@monte/core/alerts'
+import { diffBigPlays } from '@monte/core/bigPlays'
 import { diffOffers, offerMessage } from '@monte/core/offerWatch'
 import { chatNewsMessage, diffChat, type ChatRef } from '@monte/core/chat'
 import { diffPresence, presenceMessage } from '@monte/core/presence'
@@ -359,6 +360,25 @@ async function checkRadar() {
     radarRunning = false
   }
 }
+/**
+ * Big plays by your starters as they happen (core bigPlays.ts). Public data, so no Sleeper session.
+ * It sets its own pace: every half minute while a game of theirs is live, otherwise every five
+ * minutes or at the next kickoff, whichever is first.
+ */
+const PLAYS_LIVE_MS = 30 * 1000
+async function checkBigPlays(): Promise<number> {
+  const s = await loadSettings()
+  const mode = s.bigPlays ?? 'starters'
+  if (guestOpen || s.notifyOffers === false || mode === 'off' || !s.userId || !Notification.isSupported()) return OFFER_CHECK_MS
+  const found = await monte.bigPlays(s.userId, mode, !!s.hideNames)
+  const { fresh, seen } = diffBigPlays(found.plays, (await loadSettings()).seenBigPlays ?? [])
+  if (fresh.length) await saveSettings({ seenBigPlays: seen })
+  for (const b of fresh) notify(b, b.leagueId)
+  if (found.watching) return PLAYS_LIVE_MS
+  const toKickoff = found.nextKickoff ? found.nextKickoff + PLAYS_LIVE_MS - Date.now() : Infinity
+  return Math.max(PLAYS_LIVE_MS, Math.min(OFFER_CHECK_MS, toKickoff))
+}
+
 const RADAR_FIRST_CHECK_MS = 2 * 60 * 1000
 const RADAR_CHECK_MS = 60 * 60 * 1000
 
@@ -372,6 +392,11 @@ function startOfferChecks() {
   const presence = () => void checkPresence().catch(e => console.warn('presence check failed:', e instanceof Error ? e.message : e))
   setTimeout(presence, OFFER_FIRST_CHECK_MS)
   setInterval(presence, OFFER_CHECK_MS)
+  const plays = () =>
+    void checkBigPlays()
+      .catch(e => (console.warn('big-play check failed:', e instanceof Error ? e.message : e), PLAYS_LIVE_MS * 2))
+      .then(ms => setTimeout(plays, ms))
+  setTimeout(plays, OFFER_FIRST_CHECK_MS)
   const run = () => void checkOffers().catch(e => console.warn('alert check failed:', e instanceof Error ? e.message : e))
   setTimeout(run, OFFER_FIRST_CHECK_MS)
   setInterval(run, OFFER_CHECK_MS)

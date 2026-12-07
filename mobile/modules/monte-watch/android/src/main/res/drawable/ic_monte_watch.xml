@@ -1,0 +1,4 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+  <!-- a football: a pointed oval with its laces -->
+  <path android:fillColor="#FFFFFFFF" android:pathData="M20.5,3.5C16,2.6 10.4,3.4 6.9,6.9C3.4,10.4 2.6,16 3.5,20.5C8,21.4 13.6,20.6 17.1,17.1C20.6,13.6 21.4,8 20.5,3.5zM9.2,14.8l-0.9,-0.9l5.6,-5.6l0.9,0.9zM10.6,11.3l0.9,-0.9l2.1,2.1l-0.9,0.9zM12.4,9.5l0.9,-0.9l2.1,2.1l-0.9,0.9zM8.8,13.1l0.9,-0.9l2.1,2.1l-0.9,0.9z" />
+</vector>

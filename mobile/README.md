@@ -74,12 +74,22 @@ first. Pasting a token still works if Sleeper's page ever refuses the web view.
 ## Alerts
 
 New offers and offers about to end, starters who are hurt or on bye, empty lineup slots, waiver
-results, claims that will fail, trade deadlines and a Sleeper session about to end. Each is sent
-once. Turn them on in Settings, under Sleeper connection. They use `expo-notifications` and
-`expo-background-task`, which are native modules, so an installed APK needs a rebuild (prebuild,
-then build, as above) before they exist. Android chooses when the check runs, 15 minutes apart at
-best and only with network and battery to spare, and it stops after a force-stop. Monte also checks
-each time it comes to the front.
+results, claims that will fail, trade deadlines, a Sleeper session about to end, and big plays by
+your starters as they happen (touchdowns, long gains, long field goals, turnovers; choose whose in
+Settings). Each is sent once. Turn them on in Settings, under Sleeper connection.
+
+There is no server, so the phone wakes itself. `modules/monte-watch` is a small native module
+(Kotlin, autolinked from `modules/`): it sets an exact alarm, which Android delivers even in Doze,
+and the alarm starts a foreground service that runs the JS check with no screen (`watchLoop` in
+`src/lib/offerWatch.ts`). A check sets the next alarm (15 minutes on, or the next kickoff if that
+is sooner) and ends. While a game with your players is live the service stays up instead, reads the
+play feed every half minute, and Android shows its "Watching" notification.
+
+Android only lets that run on time if Monte is exempt from battery optimisation: turning alerts on
+asks for it, and Settings says so while it is missing. Nothing runs after a force-stop until Monte is
+opened again. `expo-background-task` (Android's own job, 15 minutes apart at best) stays as a second
+way in, and Monte also checks each time it comes to the front. All of it is native code, so an
+installed APK needs a rebuild (prebuild, then build, as above) before it exists.
 
 ## The rankings sheet
 

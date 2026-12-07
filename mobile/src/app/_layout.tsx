@@ -4,7 +4,8 @@ import { View } from 'react-native'
 import { router, Stack } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import { useFonts } from 'expo-font'
-import { IBMPlexSans_400Regular, IBMPlexSans_500Medium, IBMPlexSans_600SemiBold, IBMPlexSans_700Bold } from '@expo-google-fonts/ibm-plex-sans'
+import { Barlow_500Medium, Barlow_600SemiBold, Barlow_700Bold } from '@expo-google-fonts/barlow'
+import { BarlowCondensed_800ExtraBold, BarlowCondensed_800ExtraBold_Italic } from '@expo-google-fonts/barlow-condensed'
 import { watchOffers } from '@/lib/offerWatch'
 import { AppProvider, useApp } from '@/lib/store'
 import { TradeProvider } from '@/lib/trade'
@@ -15,10 +16,11 @@ import Onboarding from '@/screens/Onboarding'
 
 export default function RootLayout() {
   const [loaded] = useFonts({
-    IBMPlexSans_400Regular,
-    IBMPlexSans_500Medium,
-    IBMPlexSans_600SemiBold,
-    IBMPlexSans_700Bold,
+    Barlow_500Medium,
+    Barlow_600SemiBold,
+    Barlow_700Bold,
+    BarlowCondensed_800ExtraBold,
+    BarlowCondensed_800ExtraBold_Italic,
   })
   if (!loaded) return null
   return (
@@ -42,7 +44,7 @@ function Shell() {
     return watchOffers(
       leagueId => {
         selectLeague(leagueId)
-        router.navigate('/')
+        router.navigate('/league')
       },
       key => openChat(key),
     )

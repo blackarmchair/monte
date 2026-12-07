@@ -1,19 +1,22 @@
-// Lineup: this week's lineup off the sheet's weekly boards. A projection card and the best swap on
-// top, then starters (NFL-colour cards) beside the bench (surf cards). Click a player to select
+// Lineup: this week's lineup off the sheet's weekly boards. Your game as the scoreboard (live points
+// once anyone has played, the projection until then) and the best swap on top, then your starters
+// and bench as portrait blocks beside your opponent's starters and the league's other games. Click a player to select
 // him, then a highlighted slot or player to swap; click him again to cancel. Set in Sleeper sends
 // the lineup on screen. It is My team's first tab: `head` is that page's tab row.
 import { sheetName } from '@shared/names'
 import { staleSheetNote } from '@shared/inbox'
 import { dismissLineup, lineupDismissed, restoreLineup, swapKey, type LineupDismissal } from '@shared/dismiss'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import type { LeagueWeek } from '@shared/leagueWeek'
+import { hasKickedOff, type LeagueWeek, type MatchPlayer } from '@shared/leagueWeek'
+import { gameLine, type NflScore } from '@shared/nflLive'
+import { AroundLeague, OpponentBlock, PlayerBlock, Scoreboard, useMyMatchup, type BoardSide } from './Scoreboard'
 import { basisLabel, compareBases } from '@shared/projBasis'
 import type { Result, SSPlayer, StartSitData } from '@shared/types'
 import { anonStartSit } from './names'
 import { useApp } from './store'
 import { ConnectModal } from './SleeperSend'
 import { BasisLine, ProjCompare } from './ProjCompare'
-import { Btn, ErrorBox, GradCard, Headshot, Link, Loading, NeedsSheet, nflColor, Notice, num, RING, RING_THIN, Tag } from './ui'
+import { Btn, ErrorBox, Link, Loading, NeedsSheet, Notice, num, Tag, TeamAvatar } from './ui'
 import { benchOnly, ELIG, eligible, normCdf, tagOf, WIN_SD, type Swap } from '@shared/startSitLogic'
 
 /** Seeded so the same lineup gives the same count when re-run. */
@@ -33,7 +36,14 @@ function simWins(diff: number, n: number): number {
 type Sent = { lineup: Array<string | null>; starters: string[] }
 
 export default function Lineup({ head }: { head?: ReactNode }) {
-  const { context, settings, setSettings, settingsSaved, dataVersion, sheet, hide, showToast, guest } = useApp()
+  const { context, settings, setSettings, settingsSaved, dataVersion, sheet, hide, showToast, guest, openPlayer, openGame } = useApp()
+  // The league's live read of the same game: scores, each starter's points, every NFL game by team.
+  const live = useMyMatchup()
+  const livePlayer = useMemo(() => {
+    const m = new Map<string, MatchPlayer>()
+    for (const p of live.me?.starters ?? []) m.set(p.id, p)
+    return m
+  }, [live.me])
   const leagueId = context?.league.league_id
   const [res, setRes] = useState<Result<StartSitData> | null>(null)
   const [busy, setBusy] = useState(false)
@@ -253,6 +263,21 @@ export default function Lineup({ head }: { head?: ReactNode }) {
       : `${name(sel)} is locked for this week.`
     : `Moving ${name(sel)}. Click a highlighted slot.`
   const setLabel = push.busy ? 'Setting…' : 'Set in Sleeper'
+  // The board: the league's live score once anyone has played; until then this lineup's projection.
+  const started = !!live.me && !!live.opp && hasKickedOff([live.me, live.opp])
+  const mine = context?.rosters.find(r => r.roster_id === context.myRosterId)
+  const theirs = context?.rosters.find(r => r.roster_id === (live.opp?.rosterId ?? opp?.rosterId))
+  const rec = (r: typeof mine) => (r ? `${r.wins}-${r.losses}` : undefined)
+  const board: { you: BoardSide; them: BoardSide | null } =
+    started && live.me && live.opp
+      ? {
+          you: { name: 'You', record: rec(mine), score: live.me.points.toFixed(1), sub: `proj ${live.me.projected.toFixed(1)}`, win: live.me.winPct },
+          them: { name: opp?.name ?? live.opp.team, record: rec(theirs), score: live.opp.points.toFixed(1), sub: `proj ${live.opp.projected.toFixed(1)}`, win: live.opp.winPct },
+        }
+      : {
+          you: { name: 'You', record: rec(mine), score: total.toFixed(1), sub: 'projected', win: winP },
+          them: opp ? { name: opp.name, record: rec(theirs), score: opp.total.toFixed(1), sub: 'projected', win: winP != null ? 1 - winP : null } : null,
+        }
 
   return (
     <div className="page stack" style={{ gap: 20 }}>
@@ -274,28 +299,22 @@ export default function Lineup({ head }: { head?: ReactNode }) {
 
       {d && (
         <>
-          {/* The side card is for a change to make; an optimal lineup is a status line instead. */}
+          <Scoreboard you={board.you} them={board.them} />
+          {/* The change to make sits beside the tools; an optimal lineup is a status line instead. */}
           <div style={{ display: 'grid', gridTemplateColumns: best || differs || changed ? 'minmax(0,1fr) minmax(0,1fr)' : 'minmax(0,1fr)', gap: 16 }}>
-            <div className="hero row" style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 16 }}>
-              <div className="stack" style={{ gap: 4 }}>
-                <span className="small mute">
+            <div className="card row" style={{ justifyContent: 'space-between', gap: 16, padding: '14px 18px' }}>
+              <div className="stack" style={{ gap: 4, minWidth: 0 }}>
+                <span className="label">
                   Week {d.week}
-                  {opp ? ` · vs ${opp.name}` : ''}
+                  {started ? ` · Monte projects ${total.toFixed(1)}${opp ? ` to ${opp.total.toFixed(1)}` : ''}${winP != null ? ` · ${Math.round(winP * 100)}% before kickoff` : ''}` : ' · projected off the sheet'}
                 </span>
-                <span className="num" style={{ fontSize: 52, fontWeight: 700, lineHeight: 1, letterSpacing: '-.02em' }}>
-                  {total.toFixed(1)}
-                </span>
-                <span className="sub">
-                  projected{opp ? ` · opp ${opp.total.toFixed(1)}` : ''}
-                  {changed && (
-                    <span className="num">
-                      {' '}
-                      · in Sleeper {subTotal.toFixed(1)}
-                      {subWin != null ? ` (${Math.round(subWin * 100)}%)` : ''} → {total.toFixed(1)}
-                      {winP != null ? ` (${Math.round(winP * 100)}%)` : ''}
-                    </span>
-                  )}
-                </span>
+                {changed && (
+                  <span className="sub num">
+                    In Sleeper {subTotal.toFixed(1)}
+                    {subWin != null ? ` (${Math.round(subWin * 100)}%)` : ''} → {total.toFixed(1)}
+                    {winP != null ? ` (${Math.round(winP * 100)}%)` : ''}
+                  </span>
+                )}
                 <BasisLine
                   label={basisLabel({ lineup: changed ? 'proposed' : 'submitted', source: 'monte', you: total, opp: opp?.total ?? null, win: winP, played: 0 })}
                   open={cmpOpen}
@@ -303,18 +322,11 @@ export default function Lineup({ head }: { head?: ReactNode }) {
                   other="Matchups"
                 />
               </div>
-              <div className="stack" style={{ alignItems: 'flex-end', gap: 8 }}>
-                {winP != null && (
-                  <span className="num" style={{ fontSize: 40, fontWeight: 700, lineHeight: 1, color: wpColor }}>
-                    {Math.round(winP * 100)}%
-                  </span>
-                )}
-                {opp && <Btn size="sm" label={sim.busy ? 'Simulating…' : sim.text ?? `Run ${num(settings.sims ?? 1000)} sims`} onClick={runSim} />}
-              </div>
+              {opp && <Btn size="sm" label={sim.busy ? 'Simulating…' : sim.text ?? `Run ${num(settings.sims ?? 1000)} sims`} onClick={runSim} />}
             </div>
             {(best || differs || changed) && (
-            <div className="hero" style={{ background: best || differs ? 'var(--acc-tint)' : 'var(--surf)', justifyContent: 'center', gap: 12 }}>
-              <span style={{ fontSize: 20, fontWeight: 700, lineHeight: 1.3, textWrap: 'pretty' }}>
+            <div className="card stack" style={{ background: best || differs ? 'var(--ink)' : 'var(--surf)', color: best || differs ? 'var(--bg)' : 'var(--ink)', justifyContent: 'center', gap: 10, padding: '14px 18px' }}>
+              <span style={{ fontSize: 17, fontWeight: 700, lineHeight: 1.3, textWrap: 'pretty' }}>
                 {best
                   ? `Start ${name(best.inId)} over ${name(best.outId)} for +${best.gain.toFixed(1)} pts.`
                   : differs
@@ -364,11 +376,13 @@ export default function Lineup({ head }: { head?: ReactNode }) {
             {sel && <Link label="Cancel" onClick={() => setSel(null)} />}
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1.2fr) minmax(0,1fr)', gap: 24, alignItems: 'start' }}>
-            <div className="stack" style={{ gap: 8 }}>
-              <span className="title-l" style={{ paddingBottom: 2 }}>
-                Starters
-              </span>
+          {/* Yours on the left, theirs on the right, facing each other across a rule; starters level with starters, bench with bench. */}
+          <div style={{ display: 'grid', gridTemplateColumns: live.opp ? 'minmax(0,1fr) minmax(0,1fr)' : 'minmax(0,1fr)', alignItems: 'start' }}>
+            <div className="stack" style={{ gap: 8, paddingRight: live.opp ? 20 : 0 }}>
+              <div className="row" style={{ gap: 10, minHeight: 40 }}>
+                {mine && <TeamAvatar rid={mine.roster_id} name="You" size={34} />}
+                <span className="title-l">Your lineup</span>
+              </div>
               {d.slots.map((s, i) => {
                 const p = at(i)
                 const on = !!p && p.id === sel
@@ -379,6 +393,8 @@ export default function Lineup({ head }: { head?: ReactNode }) {
                     badge={s.label}
                     starter
                     p={p}
+                    live={p ? livePlayer.get(p.id) : undefined}
+                    games={live.games}
                     proj={p ? proj(p).toFixed(1) : '—'}
                     out={!!p && !!simOut[p.id]}
                     cue={cand ? (selIsStarter ? 'Swap in' : 'Put here') : ''}
@@ -387,10 +403,8 @@ export default function Lineup({ head }: { head?: ReactNode }) {
                   />
                 )
               })}
-            </div>
-            <div className="stack" style={{ gap: 8 }}>
-              <span className="title-l" style={{ paddingBottom: 2 }}>
-                Bench
+              <span className="title-l" style={{ fontSize: 20, color: 'var(--mute)', padding: '14px 0 2px' }}>
+                Your bench
               </span>
               {bench.map(p => {
                 const on = p.id === sel
@@ -400,6 +414,7 @@ export default function Lineup({ head }: { head?: ReactNode }) {
                     key={p.id}
                     badge={p.flag === 'Taxi' ? 'TX' : p.flag === 'IR' ? 'IR' : p.pos}
                     p={p}
+                    games={live.games}
                     proj={p.startable ? p.proj.toFixed(1) : '—'}
                     out={false}
                     cue={cand ? 'Swap in' : ''}
@@ -409,13 +424,36 @@ export default function Lineup({ head }: { head?: ReactNode }) {
                 )
               })}
             </div>
+            {live.opp && (
+              <div className="stack" style={{ gap: 8, paddingLeft: 20, borderLeft: '2px solid var(--surf2)' }}>
+                <div className="row" style={{ gap: 10, minHeight: 40, flexDirection: 'row-reverse' }}>
+                  <TeamAvatar rid={live.opp.rosterId} name={opp?.name ?? live.opp.team} size={34} src={hide ? null : live.opp.avatar} />
+                  <span className="title-l trunc" style={{ textAlign: 'right' }}>
+                    {opp?.name ?? live.opp.team}
+                  </span>
+                  <span className="label" style={{ flex: 1 }}>
+                    Opponent
+                  </span>
+                </div>
+                {live.opp.starters.map((p, i) => (
+                  <OpponentBlock key={`${p.id}|${i}`} p={p} games={live.games} onOpen={openPlayer} onGame={openGame} />
+                ))}
+                <span className="title-l" style={{ fontSize: 20, color: 'var(--mute)', padding: '14px 0 2px', textAlign: 'right' }}>
+                  Their bench
+                </span>
+                {(live.opp.bench ?? []).map(p => (
+                  <OpponentBlock key={p.id} p={p} games={live.games} onOpen={openPlayer} onGame={openGame} bench />
+                ))}
+              </div>
+            )}
           </div>
+          <AroundLeague others={live.others} hide={hide} />
 
           {waved.length > 0 && (
             <section className="stack" style={{ gap: 6 }}>
               <span className="label">Dismissed this week · {waved.length}</span>
               {waved.map(w => (
-                <div key={w.key} className="row" style={{ gap: 14, padding: '8px 14px', borderRadius: 14, background: 'var(--surf)' }}>
+                <div key={w.key} className="row" style={{ gap: 14, padding: '8px 14px', borderRadius: 6, background: 'var(--surf)' }}>
                   <span className="small mute" style={{ flex: 1, minWidth: 0 }}>
                     {describe(w)}
                   </span>
@@ -438,59 +476,56 @@ export default function Lineup({ head }: { head?: ReactNode }) {
   )
 }
 
-/** A starter (NFL-colour card) or bench player (surf card), with the click-to-swap states. */
-function PlayerCard(props: { badge: string; starter?: boolean; p: SSPlayer | null; proj: string; out: boolean; cue: string; state: 'idle' | 'on' | 'cand' | 'dim'; onClick: () => void }) {
-  const { p, state } = props
+/** A starter or bench player as a portrait block, with the click-to-swap states. Once his game has
+ *  started the big number is his points (starters only: the league's read has no bench) and the
+ *  projection drops to the small figure beside it. */
+function PlayerCard(props: {
+  badge: string
+  starter?: boolean
+  p: SSPlayer | null
+  live?: MatchPlayer
+  games: Record<string, NflScore>
+  proj: string
+  out: boolean
+  cue: string
+  state: 'idle' | 'on' | 'cand' | 'dim'
+  onClick: () => void
+}) {
+  const { openGame } = useApp()
+  const { p } = props
   const tag = p && tagOf(p)
-  const on = state === 'on'
+  const game = gameLine(p?.team, props.games)
+  const played = !!props.live && (props.live.state === 'live' || props.live.state === 'done')
   return (
-    <GradCard
-      color={props.starter && p ? nflColor(p.team) : null}
-      ring={on ? RING : state === 'cand' ? RING_THIN : undefined}
-      dim={state === 'dim'}
-      minHeight={62}
+    <PlayerBlock
+      id={p?.id ?? null}
+      team={p?.team ?? null}
+      badge={props.badge.replace('SUPER_FLEX', 'SF').replace(/^(REC_|WRRB_)?FLEX$/, 'FLX')}
+      height={props.starter ? 58 : 52}
+      state={props.state}
       onClick={props.onClick}
-      style={{ padding: '8px 16px 8px 10px' }}
       title={p ? p.flag || undefined : undefined}
-    >
-      <span
-        style={{
-          width: 46,
-          height: 28,
-          flex: 'none',
-          borderRadius: 9,
-          display: 'grid',
-          placeItems: 'center',
-          background: on ? 'var(--acc)' : 'var(--surf2)',
-          color: on ? 'var(--acc-ink)' : props.starter ? 'var(--ink)' : 'var(--mute)',
-          fontSize: 12,
-          fontWeight: 700,
-        }}
-      >
-        {props.badge.replace('SUPER_FLEX', 'SF')}
-      </span>
-      {p ? <Headshot id={p.id} name={p.name} size={40} /> : <span style={{ width: 40 }} />}
-      <span className="stack" style={{ flex: 1, minWidth: 0 }}>
-        {p ? (
+      name={
+        p ? (
           <>
-            <span className="row" style={{ gap: 6, minWidth: 0 }}>
-              <span className="trunc" style={{ fontWeight: props.starter ? 700 : 600, color: props.starter ? 'var(--ink)' : 'var(--ink2)' }}>
-                {p.name}
-              </span>
-              {props.out ? <Tag label="Sim out" tone="bad" /> : tag && <Tag label={tag.label} tone={tag.tone} />}
+            <span className="trunc" style={{ fontWeight: 700, color: props.starter ? 'var(--ink)' : 'var(--ink2)' }}>
+              {p.name}
             </span>
-            <span className="small trunc" style={{ color: props.starter ? 'var(--ink2)' : 'var(--mute)' }}>
-              {[[p.team, p.matchup].filter(Boolean).join(' '), p.rankLabel].filter(Boolean).join(' · ')}
-            </span>
+            {props.out ? <Tag label="Sim out" tone="bad" /> : tag && tag.label !== 'Locked' && <Tag label={tag.label} tone={tag.tone} />}
           </>
         ) : (
-          <span className="mute">Empty</span>
-        )}
-      </span>
-      {!!props.cue && <span style={{ fontSize: 12, color: 'var(--acc)', fontWeight: 700 }}>{props.cue}</span>}
-      <span className="num" style={{ width: 48, textAlign: 'right', fontSize: props.starter ? 16 : 15, fontWeight: 700, color: props.starter ? 'var(--ink)' : 'var(--ink2)' }}>
-        {props.proj}
-      </span>
-    </GradCard>
+          <span className="mute" style={{ fontWeight: 700 }}>
+            Empty
+          </span>
+        )
+      }
+      line={p ? [game.text || [p.team, p.matchup].filter(Boolean).join(' '), p.rankLabel].filter(Boolean).join(' · ') : 'Click a bench player to fill it'}
+      live={game.live}
+      onLine={game.game ? () => openGame(game.game!.id) : undefined}
+      big={played ? props.live!.points.toFixed(1) : props.proj}
+      dimBig={!played}
+      small={played ? `proj ${props.proj}` : p ? 'proj' : ''}
+      cue={props.cue}
+    />
   )
 }

@@ -325,7 +325,7 @@ function WhatIfSheet() {
                   <Pressable
                     key={rid}
                     onPress={() => pickWinner(rid, i === 0 ? b : a)}
-                    style={{ flex: 1, minWidth: 0, minHeight: 48, paddingHorizontal: 10, borderRadius: 14, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? t.acc : t.surf }}
+                    style={{ flex: 1, minWidth: 0, minHeight: 48, paddingHorizontal: 10, borderRadius: 6, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? t.acc : t.surf }}
                   >
                     <Text numberOfLines={1} style={{ flexShrink: 1, fontFamily: font.sansSemi, fontSize: 14, color: on ? t.accInk : off ? t.mute : t.ink }}>
                       {nameOf.get(rid) ?? `Roster ${rid}`}

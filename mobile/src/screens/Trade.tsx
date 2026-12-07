@@ -90,7 +90,7 @@ export default function Trade() {
 
         {d && tab === 'build' && (
           <>
-            <GradCard color={partner != null ? teamColor(partner) : null} minHeight={72} onPress={() => openSheet(<PartnerSheet />)} style={{ borderRadius: 18, paddingHorizontal: 16 }}>
+            <GradCard color={partner != null ? teamColor(partner) : null} minHeight={72} onPress={() => openSheet(<PartnerSheet />)} style={{ borderRadius: 6, paddingHorizontal: 16 }}>
               {partner != null && <TeamAvatar rid={partner} name={partnerName ?? ''} />}
               <View style={{ flex: 1, minWidth: 0 }}>
                 <T v="small" c="ink2">
@@ -149,7 +149,7 @@ export default function Trade() {
             paddingVertical: 10,
             paddingLeft: 18,
             paddingRight: 10,
-            borderRadius: 22,
+            borderRadius: 6,
             backgroundColor: t.surf2,
             shadowColor: '#000',
             shadowOpacity: 0.4,
@@ -195,7 +195,7 @@ function AssetCard({ a, onOpen, onRemove }: { a: Asset; onOpen?: () => void; onR
       <T v="bold" num>
         {x.num(a, num)}
       </T>
-      <Pressable onPress={onRemove} hitSlop={4} accessibilityLabel={`Remove ${a.name}`} style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' }}>
+      <Pressable onPress={onRemove} hitSlop={4} accessibilityLabel={`Remove ${a.name}`} style={{ width: 40, height: 40, borderRadius: 6, alignItems: 'center', justifyContent: 'center' }}>
         <Text style={{ fontFamily: font.sans, fontSize: 20, color: t.mute }}>×</Text>
       </Pressable>
     </GradCard>
@@ -738,7 +738,7 @@ function VacuumView({ scroll }: { scroll: RefObject<ScrollView | null> }) {
               <AssetFace a={a} />
               <Stack2 title={assetName(a)} sub={where(a)} />
               {vals(a)}
-              <Pressable onPress={() => x.vacRemove(a.id)} hitSlop={4} accessibilityLabel={`Remove ${a.name}`} style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' }}>
+              <Pressable onPress={() => x.vacRemove(a.id)} hitSlop={4} accessibilityLabel={`Remove ${a.name}`} style={{ width: 40, height: 40, borderRadius: 6, alignItems: 'center', justifyContent: 'center' }}>
                 <Text style={{ fontFamily: font.sans, fontSize: 20, color: t.mute }}>×</Text>
               </Pressable>
             </GradCard>

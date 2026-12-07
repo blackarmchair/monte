@@ -2,14 +2,14 @@
 // values, injury overrides (set on a player's Injury tab, listed and cleared here), and Sleeper.
 import { appVersion, useAppUpdate } from '@/lib/appUpdate'
 import TrackRecord from './TrackRecord'
-import { disableOfferAlerts, enableOfferAlerts } from '@/lib/offerWatch'
+import { askBatteryExempt, batteryExempt, disableOfferAlerts, enableOfferAlerts } from '@/lib/offerWatch'
 import { injuryLabel, injurySeason, isAvailableOverride, isCurrentInjury, isExpiredInjury } from '@monte/core/injuries'
-import { useState } from 'react'
-import { Linking, Pressable, ScrollView, View } from 'react-native'
+import { useEffect, useState } from 'react'
+import { AppState, Linking, Pressable, ScrollView, View } from 'react-native'
 import type { Theme } from '@monte/core/types'
 import { monte } from '@/lib/monte'
 import { useApp } from '@/lib/store'
-import { Btn, Card, ErrorBox, Field, Row, Seg, T, Toggle } from '@/ui/kit'
+import { Btn, Card, Choice, ErrorBox, Field, Notice, Row, Seg, T, Toggle } from '@/ui/kit'
 import { R, useTheme } from '@/ui/theme'
 import SleeperConnect from './SleeperConnect'
 
@@ -22,6 +22,12 @@ export default function Settings() {
   const t = useTheme()
   const { settings, setSettings, sheet, sheetError, sheetBusy, pickSheet, setSheetLink, hide, switchUser, disconnectSleeper, context, openPlayer, guest, exitGuest } = useApp()
   const update = useAppUpdate()
+  // Read again on each return to the app: the answer changes in Android's own prompt.
+  const [exempt, setExempt] = useState(batteryExempt)
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', st => st === 'active' && setExempt(batteryExempt()))
+    return () => sub.remove()
+  }, [])
   const [link, setLink] = useState(settings?.sheetLink ?? '')
   const [linkBusy, setLinkBusy] = useState(false)
   const [linkError, setLinkError] = useState<string | null>(null)
@@ -42,7 +48,7 @@ export default function Settings() {
   const expired = injuries.filter(i => isExpiredInjury(i, season, week))
   const sorted = [...injuries].sort((a, b) => (a.returnWeek ?? 99) - (b.returnWeek ?? 99) || a.name.localeCompare(b.name))
   const stale = sheet?.pickedAt ? (Date.now() - Date.parse(sheet.pickedAt)) / 86400000 > 7 : false
-  const line = { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 12, paddingVertical: 12, paddingHorizontal: 16, borderRadius: 18, backgroundColor: t.surf }
+  const line = { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 12, paddingVertical: 12, paddingHorizontal: 16, borderRadius: 6, backgroundColor: t.surf }
   const doImport = async () => {
     const r = await monte.bundledInjuries()
     if (!r.ok) return setMsg(r.error)
@@ -212,7 +218,7 @@ export default function Settings() {
           </T>
         ) : (
           sorted.map(i => (
-            <Row key={i.id} gap={10} style={{ minHeight: 48, paddingHorizontal: 12, borderRadius: 14, backgroundColor: t.surf2 }}>
+            <Row key={i.id} gap={10} style={{ minHeight: 48, paddingHorizontal: 12, borderRadius: 6, backgroundColor: t.surf2 }}>
               <Pressable onPress={() => openPlayer(i.id, i.name)} style={{ flex: 1, minWidth: 0, paddingVertical: 8 }}>
                 <T v="semi" lines={1}>
                   {i.name}{' '}
@@ -279,7 +285,7 @@ export default function Settings() {
             </T>
             <T size={14} c="ink2">
               {settings.notifyOffers
-                ? "Monte alerts you to new trade offers and offers about to end, starters who are hurt or on bye, empty lineup slots, waiver results, claims that will fail and trade deadlines in any league, and to new versions of Monte. Android decides when it checks, usually every 15 minutes or more, and it can't check after a force-stop."
+                ? "Monte alerts you to new trade offers and offers about to end, starters who are hurt or on bye, empty lineup slots, waiver results, claims that will fail and trade deadlines in any league, and to new versions of Monte. It checks every 15 minutes with the app closed, and every half minute while a game with your players is on (Android shows a small “Watching” notification while it does). It can't check after a force-stop."
                 : 'Alerts are off.'}
             </T>
             <Btn
@@ -296,6 +302,34 @@ export default function Settings() {
                 await setSettings({ notifyOffers: true })
               }}
             />
+            {settings.notifyOffers && exempt === false && (
+              <>
+                <Notice message="Android is set to save battery on Monte, so alerts can arrive late or all at once when you open the app. Allow Monte to run in the background to get them on time." />
+                <Btn size="sm" kind="primary" label="Allow background running" style={{ minHeight: 40 }} onPress={askBatteryExempt} />
+              </>
+            )}
+            {settings.notifyOffers && (
+              <View style={{ gap: 4 }}>
+                <Choice
+                  label="Big plays"
+                  value={settings.bigPlays ?? 'starters'}
+                  onChange={bigPlays => void setSettings({ bigPlays })}
+                  options={[
+                    { value: 'starters', label: 'Starters' },
+                    { value: 'roster', label: 'Whole roster' },
+                    { value: 'tds', label: 'TDs only' },
+                    { value: 'off', label: 'Off' },
+                  ]}
+                />
+                <T v="small" c="mute">
+                  {(settings.bigPlays ?? 'starters') === 'off'
+                    ? 'No alerts for plays.'
+                    : (settings.bigPlays ?? 'starters') === 'tds'
+                      ? 'An alert when one of your starters scores a touchdown, as it happens.'
+                      : `An alert as it happens when ${settings.bigPlays === 'roster' ? 'anyone on your rosters' : 'one of your starters'} scores a touchdown, gains 20 yards or more on a catch, run or return (40 for a passer), makes a field goal from 50 or more, or turns the ball over.`}
+                </T>
+              </View>
+            )}
             {settings.notifyOffers && (
               <Pressable
                 onPress={() => setSettings({ notifyMessages: !settings.notifyMessages })}

@@ -20,7 +20,7 @@ export default class CrashGuard extends Component<{ children: ReactNode }, { err
       <View style={{ flex: 1, justifyContent: 'center', gap: 12, padding: 24, backgroundColor: '#141210' }}>
         <Text style={{ fontSize: 22, fontWeight: '700', color: '#F3EFE7' }}>This screen hit a problem.</Text>
         <Text style={{ fontSize: 14, color: '#B8B0A4' }}>{this.state.error.message}</Text>
-        <Pressable accessibilityRole="button" onPress={() => this.setState({ error: null })} style={{ alignSelf: 'flex-start', paddingHorizontal: 18, paddingVertical: 12, borderRadius: 14, backgroundColor: '#E8622C' }}>
+        <Pressable accessibilityRole="button" onPress={() => this.setState({ error: null })} style={{ alignSelf: 'flex-start', paddingHorizontal: 18, paddingVertical: 12, borderRadius: 6, backgroundColor: '#E8622C' }}>
           <Text style={{ fontWeight: '700', color: '#141210' }}>Try again</Text>
         </Pressable>
       </View>

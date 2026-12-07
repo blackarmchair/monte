@@ -10,7 +10,7 @@
 //   messages(parent_id, before) -> 50 a page, newest first, for a DM id or a league id alike.
 //     `text` is HTML-escaped ("can&#39;t"), with Sleeper's stored markup for mentions and links
 //     ("<@name>", "<host.com>"), itself sometimes escaped.
-//   attachment types seen: trade_dm (see sleeperTradeDm.ts), photo { url width height }, reply
+//   attachment types seen: trade_dm (see sleeperTradeDm.ts), photo and gif { url url_original width height }, reply
 //     { displayName messageId text }, and from "sys" in a league chat: transactions (a list of
 //     { type: waiver | free_agent | trade | commissioner, transaction_id, transactions_by_roster:
 //     { <roster>: { adds drops added_picks dropped_picks settings.waiver_bid status user } } },
@@ -242,8 +242,14 @@ function attachmentOf(a: any, authorId: string, time: number, me: string, parent
   if (type === 'trade_block_player' && d?.player?.player_id != null)
     return { kind: 'block', owner: String(d.owner?.display_name ?? ''), rosterId: Number.isFinite(Number(d.roster?.roster_id)) ? Number(d.roster.roster_id) : null, player: asset(d.player) }
   const url = typeof d?.url === 'string' && /^https:\/\//.test(d.url) ? d.url : null
-  if (url && (type === 'photo' || type === 'gif' || type === 'image' || /\.(jpe?g|png|gif|webp)(\?|$)/i.test(url)))
-    return { kind: 'photo', url, width: Number(d.width) || null, height: Number(d.height) || null }
+  if (url && (type === 'photo' || type === 'gif' || type === 'image' || /\.(jpe?g|png|gif|webp)(\?|$)/i.test(url))) {
+    // `url` is a preview: fine for a photo, but a GIF's is only a few dozen pixels wide (it showed as
+    // a blur), so a GIF, or any picture that small, is shown from `url_original`. `width` and `height`
+    // describe the preview, so they give the shape, not the size.
+    const original = typeof d?.url_original === 'string' && /^https:\/\//.test(d.url_original) ? d.url_original : null
+    const small = (Number(d.width) || 0) > 0 && Number(d.width) < 200
+    return { kind: 'photo', url: original && (type === 'gif' || small) ? original : url, width: Number(d.width) || null, height: Number(d.height) || null }
+  }
   if (type === 'league_report') return { kind: 'other', label: 'Weekly report' }
   return { kind: 'other', label: type ? type.replace(/_/g, ' ') : 'Attachment' }
 }

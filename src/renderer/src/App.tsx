@@ -25,8 +25,8 @@ import Chat from './Chat'
 import { UpdateCard } from './Update'
 
 const SECTIONS: Array<{ id: Section; label: string; icon: IconName }> = [
-  { id: 'league', label: 'League', icon: 'league' },
   { id: 'team', label: 'My team', icon: 'lineup' },
+  { id: 'league', label: 'League', icon: 'league' },
   { id: 'trade', label: 'Trade', icon: 'trade' },
   { id: 'players', label: 'Players', icon: 'players' },
   { id: 'picks', label: 'Picks', icon: 'picks' },
@@ -149,7 +149,7 @@ function Shell() {
       <main className="main">
         <header className="topbar">
           {page && (
-            <button onClick={app.back} aria-label="Back" style={{ width: 40, height: 40, borderRadius: 20, background: 'var(--surf)', display: 'grid', placeItems: 'center' }}>
+            <button onClick={app.back} aria-label="Back" style={{ width: 40, height: 40, borderRadius: 6, background: 'var(--surf)', display: 'grid', placeItems: 'center' }}>
               <Icon name="back" stroke={2} />
             </button>
           )}
@@ -168,7 +168,7 @@ function Shell() {
           </label>
         </header>
         {app.guest && (
-          <div className="row" style={{ gap: 12, padding: '10px 18px', margin: '0 24px 8px', borderRadius: 14, background: 'var(--acc-tint)', alignItems: 'center' }}>
+          <div className="row" style={{ gap: 12, padding: '10px 18px', margin: '0 24px 8px', borderRadius: 6, background: 'var(--acc-tint)', alignItems: 'center' }}>
             <Icon name="players" size={18} style={{ color: 'var(--acc)' }} />
             <span style={{ flex: 1, fontSize: 14 }}>
               <b>Guest mode.</b> Monte is reading {app.hide ? 'a friend' : app.guest.name}’s leagues as theirs. Nothing is sent to Sleeper and none of it is saved to your leagues.

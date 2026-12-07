@@ -1,5 +1,7 @@
-// Lineup: this week's lineup off the sheet's weekly boards. A hero with the projection and win odds,
-// the best swap, then starter cards (NFL colour) and bench cards (surf). Tap a player to select
+// Lineup: this week's lineup off the sheet's weekly boards. Your game as the scoreboard (live points
+// once anyone has played, the projection until then), the best swap, then starters and bench as
+// portrait blocks, each with his game's state and his points so far. The sims, the comparison with
+// Matchups and the sheet's notes sit under the bench: the lineup comes first. Tap a player to select
 // him, then tap a highlighted slot or player to swap; tap him again to cancel. Set in Sleeper
 // sends the lineup.
 import { sheetName } from '@monte/core/names'
@@ -16,8 +18,10 @@ import { useApp } from '@/lib/store'
 import { useOverlay } from '@/ui/overlay'
 import SleeperConnect from './SleeperConnect'
 import { ProjCompare } from './ProjCompare'
-import { About, Btn, ErrorBox, GradCard, Headshot, Hero, Loading, NeedsSheet, Note, Notice, Row, Section, T, Tag, num, useTopOnFocus } from '@/ui/kit'
-import { font, nflColor, useTheme } from '@/ui/theme'
+import { About, Btn, Card, ErrorBox, Loading, NeedsSheet, Note, Notice, Row, Section, T, Tag, num, useTopOnFocus } from '@/ui/kit'
+import { useTheme } from '@/ui/theme'
+import { gameLine, openGame, PlayerBlock, Scoreboard, useMyMatchup, type BoardSide } from './Scoreboard'
+import { hasKickedOff, type MatchPlayer } from '@monte/core/leagueWeek'
 import { benchOnly, ELIG, eligible, normCdf, tagOf, WIN_SD, type Swap } from '@monte/core/startSitLogic'
 
 /** Seeded so the same lineup gives the same count when re-run. */
@@ -32,9 +36,12 @@ function simWins(diff: number, n: number): number {
   return wins
 }
 
-export default function Lineup() {
+/** `embedded`: drawn inside My team's Roster (which scrolls and has its own heading), without the scoreboard: Matchup has that. */
+export default function Lineup({ embedded }: { embedded?: boolean }) {
   const t = useTheme()
-  const { context, settings, setSettings, dataVersion, sheet, hide, guest } = useApp()
+  const { context, settings, setSettings, dataVersion, sheet, hide, guest, openPlayer } = useApp()
+  // A tap opens the player; Edit lineup turns taps into picking up and putting down.
+  const [editing, setEditing] = useState(false)
   const leagueId = context?.league.league_id
   const [res, setRes] = useState<Result<StartSitData> | null>(null)
   const [busy, setBusy] = useState(false)
@@ -45,6 +52,13 @@ export default function Lineup() {
   const [sim, setSim] = useState<{ busy: boolean; text: string | null }>({ busy: false, text: null })
   const scroll = useTopOnFocus<ScrollView>()
   const { openSheet, closeSheet, showToast } = useOverlay()
+  // The league's live read of the same game: scores, each starter's points, every NFL game by team.
+  const live = useMyMatchup()
+  const livePlayer = useMemo(() => {
+    const m = new Map<string, MatchPlayer>()
+    for (const p of live.me?.starters ?? []) m.set(p.id, p)
+    return m
+  }, [live.me])
   /** what was last set in Sleeper from here: the baseline until the next load (REST is cached) */
   const [sent, setSent] = useState<{ lineup: Array<string | null>; starters: string[] } | null>(null)
   const [push, setPush] = useState<{ busy: boolean; error: string | null; note: string | null }>({ busy: false, error: null, note: null })
@@ -186,6 +200,7 @@ export default function Lineup() {
 
   const tapStarter = (i: number) => {
     const p = at(i)
+    if (!editing) return void (p && openPlayer(p.id, p.name))
     if (sel && p?.id === sel) return setSel(null)
     if (sel && starterOk(i)) {
       setLineup(L => {
@@ -200,6 +215,7 @@ export default function Lineup() {
     if (p) setSel(p.id)
   }
   const tapBench = (p: SSPlayer) => {
+    if (!editing) return openPlayer(p.id, p.name)
     if (sel === p.id) return setSel(null)
     if (sel && benchOk(p)) {
       setLineup(L => {
@@ -260,46 +276,145 @@ export default function Lineup() {
       : `${name(sel)} is locked for this week.`
     : `Moving ${name(sel)}. Tap a highlighted slot.`
   const setLabel = push.busy ? 'Setting…' : 'Set in Sleeper'
+  // The board: the league's live score once anyone has played; until then this lineup's projection.
+  const started = !!live.me && !!live.opp && hasKickedOff([live.me, live.opp])
+  const mine = context?.rosters.find(r => r.roster_id === context.myRosterId)
+  const theirs = context?.rosters.find(r => r.roster_id === (live.opp?.rosterId ?? opp?.rosterId))
+  const rec = (r: typeof mine) => (r ? `${r.wins}-${r.losses}` : undefined)
+  const board: { you: BoardSide; them: BoardSide | null } =
+    started && live.me && live.opp
+      ? {
+          you: { name: 'You', record: rec(mine), score: live.me.points.toFixed(1), sub: `proj ${live.me.projected.toFixed(1)}`, win: live.me.winPct },
+          them: { name: opp?.name ?? live.opp.team, record: rec(theirs), score: live.opp.points.toFixed(1), sub: `proj ${live.opp.projected.toFixed(1)}`, win: live.opp.winPct },
+        }
+      : {
+          you: { name: 'You', record: rec(mine), score: total.toFixed(1), sub: 'projected', win: winP },
+          them: opp ? { name: opp.name, record: rec(theirs), score: opp.total.toFixed(1), sub: 'projected', win: winP != null ? 1 - winP : null } : null,
+        }
   // Nothing to apply and nothing unsent: the week's status is a line in the hero, not a card.
   const quiet = !best && !differs
 
+  const body = (
+    <>
+      {res && !res.ok && <ErrorBox message={res.error} onRetry={load} />}
+      {!res && <Loading label="Reading this week's boards…" />}
+      {d && content()}
+    </>
+  )
+  if (embedded) return <View style={{ gap: 12 }}>{body}</View>
   return (
     <ScrollView
       ref={scroll}
       style={{ flex: 1, backgroundColor: t.bg }}
       contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 28, gap: 12 }}
-      refreshControl={<RefreshControl refreshing={busy && !!res} onRefresh={load} tintColor={t.mute} colors={[t.acc]} />}
+      refreshControl={
+        <RefreshControl
+          refreshing={busy && !!res}
+          onRefresh={() => {
+            load()
+            live.load()
+          }}
+          tintColor={t.mute}
+          colors={[t.acc]}
+        />
+      }
     >
-      {res && !res.ok && <ErrorBox message={res.error} onRetry={load} />}
-      {!res && <Loading label="Reading this week's boards…" />}
+      {body}
+    </ScrollView>
+  )
 
-      {d && (
+  function content() {
+    if (!d) return null
+    return (
         <>
-          <Hero gap={6}>
-            <T v="small" c="mute">
-              Week {d.week}
-              {opp ? ` · vs ${opp.name}` : ''}
-            </T>
-            <Row style={{ alignItems: 'flex-end', justifyContent: 'space-between' }} gap={12}>
-              <View>
-                <T v="bold" size={44} num style={{ lineHeight: 46, letterSpacing: -0.88 }}>
-                  {total.toFixed(1)}
-                </T>
-                <T v="small" c="ink2">
-                  projected{opp ? ` · opp ${opp.total.toFixed(1)}` : ''}
-                </T>
-              </View>
-              {winP != null && (
-                <View style={{ alignItems: 'flex-end' }}>
-                  <T v="bold" size={32} num color={wpColor} style={{ lineHeight: 34 }}>
-                    {Math.round(winP * 100)}%
-                  </T>
-                  <T v="small" c="ink2">
-                    to win
-                  </T>
-                </View>
-              )}
+          {!embedded && <Scoreboard you={board.you} them={board.them} />}
+
+          {best ? (
+            <Strip text={`Start ${name(best.inId)} over ${name(best.outId)} for +${best.gain.toFixed(1)}`} action="Apply" onPress={() => applySwap(best)} onDismiss={() => dismissSwap(best)} />
+          ) : differs && guest ? (
+            <Notice tone="acc" message="This lineup isn’t the one in Sleeper. Pass it on: Monte only sets your own." />
+          ) : differs ? (
+            <Strip text="Your changes aren't in Sleeper yet." action={setLabel} disabled={push.busy} onPress={sendLineup} />
+          ) : null}
+          {best && differs && !guest && (
+            <Row style={{ paddingHorizontal: 4 }}>
+              <T v="small" c="mute" style={{ flex: 1 }}>
+                Your changes aren't in Sleeper yet.
+              </T>
+              <Btn kind="link" label={setLabel} disabled={push.busy} onPress={sendLineup} />
             </Row>
+          )}
+          {push.error && <ErrorBox message={push.error} onRetry={sendLineup} />}
+          {push.note && <Notice message={push.note} />}
+
+          {/* The Starters heading carries the hint, and the selection's actions once someone is picked up. */}
+          <Row gap={10} style={{ paddingTop: 4, minHeight: 40 }}>
+            {!sel && <T v="title" size={22}>Starters</T>}
+            <T v={sel ? 'semi' : 'small'} size={sel ? 14 : undefined} color={sel ? t.acc : t.mute} style={{ flex: 1, textAlign: sel ? 'left' : 'right' }}>
+              {editing ? hint : ''}
+            </T>
+            {!sel && (
+              <Btn
+                size="sm"
+                kind={editing ? 'primary' : 'secondary'}
+                bg={t.surf}
+                label={editing ? 'Done' : 'Edit lineup'}
+                onPress={() => {
+                  setEditing(e => !e)
+                  setSel(null)
+                }}
+              />
+            )}
+            {sel && selIsStarter && (
+              <Btn kind="link" label={simOut[sel] ? 'Undo sim out' : 'Sim out'} onPress={() => setSimOut(m => ({ ...m, [sel]: !m[sel] }))} />
+            )}
+            {sel && <Btn kind="link" label="Cancel" onPress={() => setSel(null)} />}
+          </Row>
+
+          {d.slots.map((s, i) => {
+            const p = at(i)
+            const on = !!p && p.id === sel
+            const cand = !on && starterOk(i)
+            return (
+              <PlayerCard
+                key={`s${i}`}
+                badge={s.label}
+                starter
+                p={p}
+                live={p ? livePlayer.get(p.id) : undefined}
+                games={live.games}
+                proj={p ? proj(p).toFixed(1) : '—'}
+                out={!!p && !!simOut[p.id]}
+                cue={cand ? (selIsStarter ? 'Swap in' : 'Put here') : ''}
+                state={on ? 'on' : cand ? 'cand' : sel ? 'dim' : 'idle'}
+                onPress={() => tapStarter(i)}
+              />
+            )
+          })}
+          <Section title="Bench" style={{ paddingTop: 12 }} />
+          {bench.map(p => {
+            const on = p.id === sel
+            const cand = !!sel && benchOk(p)
+            return (
+              <PlayerCard
+                key={p.id}
+                badge={p.flag === 'Taxi' ? 'TX' : p.flag === 'IR' ? 'IR' : p.pos}
+                p={p}
+                games={live.games}
+                proj={p.startable ? p.proj.toFixed(1) : '—'}
+                out={false}
+                cue={cand ? 'Swap in' : ''}
+                state={on ? 'on' : cand ? 'cand' : sel ? 'dim' : 'idle'}
+                onPress={() => tapBench(p)}
+              />
+            )
+          })}
+
+          <Card gap={6} pad={14} style={{ marginTop: 12 }}>
+            <T v="label">
+              Week {d.week}
+              {started ? ` · Monte projects ${total.toFixed(1)}${opp ? ` to ${opp.total.toFixed(1)}` : ''}${winP != null ? ` · ${Math.round(winP * 100)}% before kickoff` : ''}` : ' · projected off the sheet'}
+            </T>
             {changed && (
               <T v="small" c="ink2" num>
                 In Sleeper {subTotal.toFixed(1)}
@@ -332,83 +447,12 @@ export default function Lineup() {
             {d.warnings.map(w => (
               <Note key={w} message={w} />
             ))}
-          </Hero>
-
-          {best ? (
-            <Strip text={`Start ${name(best.inId)} over ${name(best.outId)} for +${best.gain.toFixed(1)}`} action="Apply" onPress={() => applySwap(best)} onDismiss={() => dismissSwap(best)} />
-          ) : differs && guest ? (
-            <Notice tone="acc" message="This lineup isn’t the one in Sleeper. Pass it on: Monte only sets your own." />
-          ) : differs ? (
-            <Strip text="Your changes aren't in Sleeper yet." action={setLabel} disabled={push.busy} onPress={sendLineup} />
-          ) : null}
-          {best && differs && !guest && (
-            <Row style={{ paddingHorizontal: 4 }}>
-              <T v="small" c="mute" style={{ flex: 1 }}>
-                Your changes aren't in Sleeper yet.
-              </T>
-              <Btn kind="link" label={setLabel} disabled={push.busy} onPress={sendLineup} />
-            </Row>
-          )}
-          {push.error && <ErrorBox message={push.error} onRetry={sendLineup} />}
-          {push.note && <Notice message={push.note} />}
-
-          {/* The Starters heading carries the hint, and the selection's actions once someone is picked up. */}
-          <Row gap={10} style={{ paddingTop: 4, minHeight: 36 }}>
-            {!sel && (
-              <T v="bold" size={17}>
-                Starters
-              </T>
-            )}
-            <T v={sel ? 'semi' : 'small'} size={sel ? 14 : undefined} color={sel ? t.acc : t.mute} style={{ flex: 1, textAlign: sel ? 'left' : 'right' }}>
-              {hint}
-            </T>
-            {sel && selIsStarter && (
-              <Btn kind="link" label={simOut[sel] ? 'Undo sim out' : 'Sim out'} onPress={() => setSimOut(m => ({ ...m, [sel]: !m[sel] }))} />
-            )}
-            {sel && <Btn kind="link" label="Cancel" onPress={() => setSel(null)} />}
-          </Row>
-
-          {d.slots.map((s, i) => {
-            const p = at(i)
-            const on = !!p && p.id === sel
-            const cand = !on && starterOk(i)
-            return (
-              <PlayerCard
-                key={`s${i}`}
-                badge={s.label}
-                starter
-                p={p}
-                proj={p ? proj(p).toFixed(1) : '—'}
-                out={!!p && !!simOut[p.id]}
-                cue={cand ? (selIsStarter ? 'Swap in' : 'Put here') : ''}
-                state={on ? 'on' : cand ? 'cand' : sel ? 'dim' : 'idle'}
-                onPress={() => tapStarter(i)}
-              />
-            )
-          })}
-          <Section title="Bench" style={{ paddingTop: 12 }} />
-          {bench.map(p => {
-            const on = p.id === sel
-            const cand = !!sel && benchOk(p)
-            return (
-              <PlayerCard
-                key={p.id}
-                badge={p.flag === 'Taxi' ? 'TX' : p.flag === 'IR' ? 'IR' : p.pos}
-                p={p}
-                proj={p.startable ? p.proj.toFixed(1) : '—'}
-                out={false}
-                cue={cand ? 'Swap in' : ''}
-                state={on ? 'on' : cand ? 'cand' : sel ? 'dim' : 'idle'}
-                onPress={() => tapBench(p)}
-              />
-            )
-          })}
-
+          </Card>
           {waved.length > 0 && (
             <View style={{ gap: 6, paddingTop: 12 }}>
               <T v="label">Dismissed this week · {waved.length}</T>
               {waved.map(w => (
-                <Row key={w.key} gap={12} style={{ paddingVertical: 10, paddingHorizontal: 14, borderRadius: 14, backgroundColor: t.surf }}>
+                <Row key={w.key} gap={12} style={{ paddingVertical: 10, paddingHorizontal: 14, borderRadius: 6, backgroundColor: t.surf }}>
                   <T v="small" c="mute" style={{ flex: 1 }}>
                     {describe(w)}
                   </T>
@@ -423,82 +467,79 @@ export default function Lineup() {
             scoring. The order is the signal; totals are approximate. Pull down to refresh.
           </About>
         </>
-      )}
-    </ScrollView>
-  )
+    )
+  }
 }
 
-/** The suggestion strip: an acc-tint card with one line and one action, and maybe a Dismiss. */
+/** The suggestion strip: an ink block with one line and one action, and maybe a Dismiss. */
 function Strip({ text, action, onPress, disabled, onDismiss }: { text: string; action: string; onPress: () => void; disabled?: boolean; onDismiss?: () => void }) {
   const t = useTheme()
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, paddingLeft: 18, paddingRight: 14, borderRadius: 18, backgroundColor: t.accTint }}>
-      <T v="semi" style={{ flex: 1 }}>
-        {text}
-      </T>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingLeft: 14, paddingRight: 12, borderRadius: 6, backgroundColor: t.ink }}>
+      <View style={{ flex: 1, gap: 1 }}>
+        <T v="label" color={t.dark ? '#B23A0C' : t.acc}>
+          Monte says
+        </T>
+        <T v="bold" color={t.bg}>
+          {text}
+        </T>
+      </View>
       {onDismiss && <Btn kind="link" size="sm" label="Dismiss" onPress={onDismiss} />}
       <Btn kind="primary" size="sm" label={action} onPress={onPress} disabled={disabled} style={{ minHeight: 40 }} />
     </View>
   )
 }
 
-/** A starter (NFL-colour card) or bench player (surf card), with the tap-to-swap states. */
+/** A starter or bench player as a portrait block, with the tap-to-swap states. Once his game has
+ *  started the big number is his points (starters only: the league's read has no bench) and the
+ *  projection drops to the small line. */
 function PlayerCard(props: {
   badge: string
   starter?: boolean
   p: SSPlayer | null
+  live?: MatchPlayer
+  games: Record<string, import('@monte/core/nflLive').NflScore>
   proj: string
   out: boolean
   cue: string
   state: 'idle' | 'on' | 'cand' | 'dim'
   onPress: () => void
 }) {
-  const t = useTheme()
-  const { p, state } = props
+  const { p } = props
   const tag = p && tagOf(p)
-  const on = state === 'on'
+  const game = gameLine(p?.team, props.games)
+  const played = !!props.live && (props.live.state === 'live' || props.live.state === 'done')
+  const line = p ? [game.text || [p.team, p.matchup].filter(Boolean).join(' '), p.rankLabel].filter(Boolean).join(' · ') : 'Tap a bench player to fill it'
   return (
-    <GradCard
-      color={props.starter && p ? nflColor(t, p.team) : null}
-      selected={on}
-      candidate={state === 'cand'}
-      dim={state === 'dim'}
-      minHeight={props.starter ? 64 : 60}
+    <PlayerBlock
+      id={p?.id ?? null}
+      team={p?.team ?? null}
+      badge={props.badge.replace('SUPER_FLEX', 'SF').replace(/^(REC_|WRRB_)?FLEX$/, 'FLX')}
+      height={props.starter ? 66 : 60}
+      state={props.state}
       onPress={props.onPress}
-      style={{ paddingVertical: 8, paddingLeft: 10 }}
       accessibilityLabel={p ? p.name : `Empty ${props.badge}`}
-    >
-      <View style={{ width: 44, height: 28, borderRadius: 9, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? t.acc : t.surf2 }}>
-        <Text style={{ fontFamily: font.sansBold, fontSize: 12, color: on ? t.accInk : props.starter ? t.ink : t.mute }}>{props.badge.replace('SUPER_FLEX', 'SF')}</Text>
-      </View>
-      {p ? <Headshot id={p.id} name={p.name} size={40} /> : <View style={{ width: 40 }} />}
-      <View style={{ flex: 1, minWidth: 0 }}>
-        {p ? (
+      name={
+        p ? (
           <>
-            <Row gap={6}>
-              <T v={props.starter ? 'bold' : 'semi'} c={props.starter ? 'ink' : 'ink2'} lines={1} style={{ flexShrink: 1 }}>
-                {p.name}
-              </T>
-              {props.out ? <Tag label="Sim out" tone="bad" /> : tag && <Tag label={tag.label} tone={tag.tone} />}
-            </Row>
-            <T v="small" c={props.starter ? 'ink2' : 'mute'} lines={1}>
-              {[[p.team, p.matchup].filter(Boolean).join(' '), p.rankLabel].filter(Boolean).join(' · ')}
+            <T v="bold" size={16} c={props.starter ? 'ink' : 'ink2'} lines={1} style={{ flexShrink: 1 }}>
+              {p.name}
             </T>
+            {props.out ? <Tag label="Sim out" tone="bad" /> : tag && tag.label !== 'Locked' && <Tag label={tag.label} tone={tag.tone} />}
           </>
         ) : (
-          <T c="mute">Empty</T>
-        )}
-      </View>
-      <View style={{ alignItems: 'flex-end' }}>
-        <T v="bold" size={props.starter ? 16 : 15} c={props.starter ? 'ink' : 'ink2'} num>
-          {props.proj}
-        </T>
-        {!!props.cue && (
-          <T v="bold" size={12} c="acc">
-            {props.cue}
+          <T v="bold" size={16} c="mute">
+            Empty
           </T>
-        )}
-      </View>
-    </GradCard>
+        )
+      }
+      line={line}
+      live={game.live}
+      onLine={game.game ? () => openGame(game.game!) : undefined}
+      big={played ? props.live!.points.toFixed(1) : props.proj}
+      dimBig={!played}
+      small={played ? `proj ${props.proj}` : p ? 'proj' : ''}
+      cue={props.cue}
+    />
   )
 }

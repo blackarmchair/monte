@@ -120,6 +120,13 @@ export type Settings = {
   /** alerts: new trade offers, lineup trouble, waiver results, failing claims, trade deadlines.
    *  Desktop: on unless turned off. Phone: off until turned on, since it needs permission. */
   notifyOffers?: boolean
+  /** the Team page's roster view last picked (lineup, or a sort): it opens on that next time */
+  rosterView?: import('./rosterSort').RosterView
+  /** big plays as they happen (see bigPlays.ts), with alerts on: your starters' (default), everyone
+   *  you roster, starters' touchdowns only, or none. Needs no Sleeper session: the feed is public. */
+  bigPlays?: import('./bigPlays').BigPlayMode
+  /** big plays already announced, by play and player, oldest first */
+  seenBigPlays?: string[]
   /** offers already alerted about, oldest first */
   seenOffers?: string[]
   /** other alerts already sent, by key, oldest first */

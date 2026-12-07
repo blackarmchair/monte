@@ -6,6 +6,7 @@
 // its page is open.
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
+import { Image as ExpoImage } from 'expo-image'
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import Svg, { Circle, ClipPath, Defs, Ellipse, G, Image as SvgImage, Line, LinearGradient, Path, Polygon, Stop, Text as SvgText } from 'react-native-svg'
 import { FIELD_W, fieldArt, fieldCamera, playDuration, playFrame, playLegs } from '@monte/core/fieldView'
@@ -41,11 +42,33 @@ function useFocusPoll(load: () => void, ms: number | null, key: string) {
   )
 }
 
+/** An NFL team: its logo from Sleeper's CDN beside its abbreviation; the old colour badge only if the logo doesn't load. */
 function TeamChip({ team, big }: { team: string; big?: boolean }) {
   const t = useTheme()
+  const [bad, setBad] = useState(false)
+  const size = big ? 44 : 30
+  if (bad)
+    return (
+      <View style={{ minWidth: big ? 60 : 46, paddingHorizontal: big ? 12 : 8, paddingVertical: 3, borderRadius: 6, backgroundColor: nflColor(t, team), alignItems: 'center' }}>
+        <Text style={{ fontFamily: font.sansBold, fontSize: big ? 16 : 13, color: '#fff' }}>{team}</Text>
+      </View>
+    )
   return (
-    <View style={{ minWidth: big ? 60 : 46, paddingHorizontal: big ? 12 : 8, paddingVertical: 3, borderRadius: 10, backgroundColor: nflColor(t, team), alignItems: 'center' }}>
-      <Text style={{ fontFamily: font.sansBold, fontSize: big ? 16 : 13, color: '#fff' }}>{team}</Text>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: big ? 8 : 8 }}>
+      <ExpoImage source={`https://sleepercdn.com/images/team_logos/nfl/${team.toLowerCase()}.png`} style={{ width: size, height: size }} contentFit="contain" cachePolicy="disk" onError={() => setBad(true)} accessibilityLabel={team} />
+      <Text style={{ fontFamily: font.cond, fontSize: big ? 24 : 18, letterSpacing: 0.4, color: t.ink, minWidth: big ? 0 : 38 }}>{team}</Text>
+    </View>
+  )
+}
+
+/** Timeouts left this half: three circles, filled for each one still in hand. */
+function Timeouts({ left }: { left: number }) {
+  const t = useTheme()
+  return (
+    <View style={{ flexDirection: 'row', gap: 4 }} accessibilityLabel={`${left} timeout${left === 1 ? '' : 's'} left`}>
+      {[0, 1, 2].map(i => (
+        <View key={i} style={{ width: 8, height: 8, borderRadius: 4, borderWidth: 1.5, borderColor: t.ink2, backgroundColor: i < left ? t.ink2 : 'transparent' }} />
+      ))}
     </View>
   )
 }
@@ -84,7 +107,7 @@ export default function Games() {
         onPress={() => setWeek(v.week + d)}
         disabled={off}
         accessibilityLabel={title}
-        style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: t.surf, alignItems: 'center', justifyContent: 'center', opacity: off ? 0.4 : 1 }}
+        style={{ width: 44, height: 44, borderRadius: 6, backgroundColor: t.surf, alignItems: 'center', justifyContent: 'center', opacity: off ? 0.4 : 1 }}
       >
         <Text style={{ fontFamily: font.sansBold, fontSize: 20, color: t.ink }}>{label}</Text>
       </Pressable>
@@ -118,13 +141,14 @@ export default function Games() {
       {v.games.map(g => {
         const mine = (mineByTeam.get(g.home) ?? 0) + (mineByTeam.get(g.away) ?? 0)
         const lead = g.state === 'pre' ? '' : g.homeScore > g.awayScore ? g.home : g.awayScore > g.homeScore ? g.away : ''
-        const side = (team: string, score: number, record: string) => (
+        const side = (team: string, score: number, record: string, where: 'home' | 'away') => (
           <Row gap={10}>
             <TeamChip team={team} />
             <T v="small" c="mute" num style={{ flex: 1 }}>
               {record}
               {g.possession === team ? '   ●' : ''}
             </T>
+            {g.state === 'live' && g.timeouts && <Timeouts left={g.timeouts[where]} />}
             {g.state !== 'pre' && (
               <T v="bold" size={20} num c={g.state === 'done' && lead && lead !== team ? 'mute' : 'ink'}>
                 {score}
@@ -143,8 +167,13 @@ export default function Games() {
                 {g.state === 'pre' ? [g.channel, g.line].filter(Boolean).join(' · ') : g.channel}
               </T>
             </Row>
-            {side(g.away, g.awayScore, g.awayRecord)}
-            {side(g.home, g.homeScore, g.homeRecord)}
+            {side(g.away, g.awayScore, g.awayRecord, 'away')}
+            {side(g.home, g.homeScore, g.homeRecord, 'home')}
+            {!!(g.venue || g.weather) && (
+              <T v="small" c="mute" lines={1}>
+                {[g.venue, g.weather].filter(Boolean).join(' · ')}
+              </T>
+            )}
             {(!!g.situation || mine > 0) && (
               <Row style={{ justifyContent: 'space-between' }} gap={8}>
                 <T v="small" c="mute" lines={1} style={{ flex: 1 }}>
@@ -311,9 +340,10 @@ function Scoreboard({ g }: { g: NflScore }) {
   const side = (team: string, score: number, record: string, right: boolean) => (
     <View style={{ flex: 1, alignItems: right ? 'flex-end' : 'flex-start', gap: 4 }}>
       <TeamChip team={team} big />
-      <T v="bold" size={40} num style={{ lineHeight: 44 }}>
+      <T v="num" size={48}>
         {g.state === 'pre' ? '–' : score}
       </T>
+      {g.timeouts && <Timeouts left={g.timeouts[right ? 'home' : 'away']} />}
       <T v="small" c="mute" num>
         {record}
         {g.possession === team ? ' · ball' : ''}
@@ -448,6 +478,16 @@ function Marker({ at, who, tone, size = 1, dim }: { at: { x: number; y: number; 
   const r = Math.max(58, Math.min(80, at.scale * 7.5)) * size
   const cy = at.y - r * 1.5
   const clip = `face-${who.id}-${Math.round(size * 100)}`
+  // Initials only when there is no picture: under a cut-out portrait they showed around the head.
+  const [bad, setBad] = useState(false)
+  useEffect(() => {
+    let on = true
+    setBad(false)
+    void ExpoImage.prefetch(headshotUrl(who.id)).then(ok => on && !ok && setBad(true), () => on && setBad(true))
+    return () => {
+      on = false
+    }
+  }, [who.id])
   const initials = who.name
     .split(/\s+/)
     .map(w => w[0])
@@ -464,9 +504,11 @@ function Marker({ at, who, tone, size = 1, dim }: { at: { x: number; y: number; 
         </ClipPath>
       </Defs>
       <Circle cx={at.x} cy={cy} r={r} fill={t.surf2} />
-      <SvgText x={at.x} y={cy + r * 0.25} fontSize={r * 0.7} fontWeight="700" fontFamily={font.sansBold} fill={t.ink2} textAnchor="middle">
-        {initials}
-      </SvgText>
+      {bad && (
+        <SvgText x={at.x} y={cy + r * 0.25} fontSize={r * 0.7} fontWeight="700" fontFamily={font.sansBold} fill={t.ink2} textAnchor="middle">
+          {initials}
+        </SvgText>
+      )}
       <SvgImage href={{ uri: headshotUrl(who.id) }} x={at.x - r} y={cy - r} width={r * 2} height={r * 2} preserveAspectRatio="xMidYMin slice" clipPath={`url(#${clip})`} />
       <Circle cx={at.x} cy={cy} r={r} fill="none" stroke={tone} strokeWidth={6} />
     </G>
@@ -578,7 +620,7 @@ function PlayRow({ p, g, on, mine, onPick }: { p: NflPlay; g: NflScore; on: bool
           {p.period} {p.clock}
         </T>
         {!!p.team && (
-          <View style={{ paddingHorizontal: 7, paddingVertical: 1, borderRadius: 7, backgroundColor: nflColor(t, p.team) }}>
+          <View style={{ paddingHorizontal: 7, paddingVertical: 1, borderRadius: 4, backgroundColor: nflColor(t, p.team) }}>
             <Text style={{ fontFamily: font.sansBold, fontSize: 11, color: '#fff' }}>{p.team}</Text>
           </View>
         )}
@@ -597,7 +639,7 @@ function PlayRow({ p, g, on, mine, onPick }: { p: NflPlay; g: NflScore; on: bool
       {p.players.length > 0 && (
         <Row gap={6} wrap>
           {p.players.map(x => (
-            <View key={x.id} style={{ paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, backgroundColor: mine(x.id) ? t.accTint : t.surf2 }}>
+            <View key={x.id} style={{ paddingHorizontal: 8, paddingVertical: 2, borderRadius: 4, backgroundColor: mine(x.id) ? t.accTint : t.surf2 }}>
               <Text style={{ fontFamily: font.sansSemi, fontSize: 13, color: mine(x.id) ? t.acc : t.ink2, fontVariant: ['tabular-nums'] }}>
                 {x.name} {signed(x.points)}
               </Text>

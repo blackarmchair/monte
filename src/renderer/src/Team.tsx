@@ -12,6 +12,7 @@ import { ovFigure, type OvPlayer } from '@shared/types'
 import { TeamSchedule } from './Schedule'
 import Scouting from './Scouting'
 import Lineup from './Lineup'
+import { MyMoves } from './LeagueTabs'
 import { useApp } from './store'
 import { Btn, ErrorBox, GradCard, Headshot, HeatChip, HeatTiles, Loading, NeedsSheet, nflColor, num, ORD, Pills, Seg, Stack2, Tag, TeamAvatar, grad, teamColor, useHeat } from './ui'
 import { breakdownOptions, fmtPct, fmtTimes, radarPoint, shareRadar, type Breakdown } from '@shared/shareRadar'
@@ -50,7 +51,7 @@ export function MyTeam() {
   const { res, data, rows, n, load } = useOverview()
   const rid = context?.myRosterId
   const row = rows.find(r => r.team.roster_id === rid)
-  const head = <Seg lg value={top} onChange={setMyTeamTab} options={[{ value: 'lineup' as const, label: 'Lineup' }, ...TEAM_TABS]} />
+  const head = <Seg lg value={top} onChange={setMyTeamTab} options={[{ value: 'lineup' as const, label: 'Matchup' }, ...TEAM_TABS]} />
   if (context && rid == null) return <div className="page mute">You don’t have a team in this league.</div>
   if (top === 'lineup') return <Lineup head={head} />
   if (row && data && sheet) return <TeamBody row={row} rows={rows} n={n} tab={top} setTab={setMyTeamTab} head={head} />
@@ -64,7 +65,7 @@ export function MyTeam() {
 
 /** `tab` / `setTab` / `head`: My team's own tab row, drawn on top; without them the page keeps its tabs under the hero. */
 function TeamBody({ row, rows, n, tab: fixed, setTab: setFixed, head }: { row: TeamRow; rows: TeamRow[]; n: number; tab?: TeamTab; setTab?: (t: TeamTab) => void; head?: ReactNode }) {
-  const { context, findTargets, tradeWith, hide, openPlayer, settings, isWatched, toggleWatch, guest, onBlock } = useApp()
+  const { context, findTargets, tradeWith, hide, openPlayer, settings, setSettings, isWatched, toggleWatch, guest, onBlock } = useApp()
   const { rank } = useHeat()
   const team = row.team
   const mine = team.roster_id === context?.myRosterId
@@ -75,7 +76,12 @@ function TeamBody({ row, rows, n, tab: fixed, setTab: setFixed, head }: { row: T
   const setTop = setFixed ?? setOwn
   const onRoster = top === 'roster'
   const [tab, setTab] = useState<RosterTab>('All')
-  const [view, setView] = useState<RosterView>('lineup')
+  // Opens on the view last picked, on any team.
+  const [view, setViewState] = useState<RosterView>(settings.rosterView ?? 'lineup')
+  const setView = (v: RosterView) => {
+    setViewState(v)
+    void setSettings({ rosterView: v })
+  }
   const notRoster = tab === 'Picks'
   const lineup = onRoster && !notRoster && view === 'lineup'
   const sections = lineup ? lineupSections(team, tab === 'All' ? undefined : tab) : []
@@ -89,7 +95,7 @@ function TeamBody({ row, rows, n, tab: fixed, setTab: setFixed, head }: { row: T
     <div className="page stack" style={{ gap: 28 }}>
       {head}
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1.35fr) minmax(0,1fr)', gap: 24, alignItems: 'stretch' }}>
-        <div style={{ padding: 28, borderRadius: 22, background: grad(teamColor(team.roster_id)), display: 'flex', flexDirection: 'column', gap: 18 }}>
+        <div style={{ padding: 28, borderRadius: 6, background: grad(teamColor(team.roster_id)), display: 'flex', flexDirection: 'column', gap: 18 }}>
           <div className="row" style={{ gap: 18 }}>
             <TeamAvatar rid={team.roster_id} name={team.team_name} size={76} />
             <div style={{ flex: 1, minWidth: 0 }}>
@@ -149,7 +155,7 @@ function TeamBody({ row, rows, n, tab: fixed, setTab: setFixed, head }: { row: T
                     setTop('roster')
                     setTab(p)
                   }}
-                  style={{ gap: 12, padding: '8px 10px', borderRadius: 12, textAlign: 'left', background: onRoster && tab === p ? 'var(--surf2)' : 'transparent' }}
+                  style={{ gap: 12, padding: '8px 10px', borderRadius: 6, textAlign: 'left', background: onRoster && tab === p ? 'var(--surf2)' : 'transparent' }}
                 >
                   <span style={{ width: 44, fontWeight: 700 }}>{p}</span>
                   <Stack2 title={num(isPicks ? row.pickValue : row.pos[p].value)} sub={sub} size={14} />
@@ -219,6 +225,7 @@ function TeamBody({ row, rows, n, tab: fixed, setTab: setFixed, head }: { row: T
               </GradCard>
             ))}
         </div>
+        {onRoster && mine && !guest && <MyMoves />}
         {top === 'schedule' && <TeamSchedule rid={team.roster_id} />}
         {top === 'scouting' && <Scouting rid={team.roster_id} />}
         {onRoster && (
@@ -286,7 +293,7 @@ function SlotCard({ row, starter, block, onOpen }: { row: LineupRow; starter: bo
           width: 46,
           height: 28,
           flex: 'none',
-          borderRadius: 9,
+          borderRadius: 4,
           display: 'grid',
           placeItems: 'center',
           background: 'var(--surf2)',

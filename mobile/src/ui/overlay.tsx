@@ -181,7 +181,7 @@ export function ToastHost() {
         paddingLeft: 16,
         paddingRight: 8,
         backgroundColor: t.ink,
-        borderRadius: 25,
+        borderRadius: 6,
         shadowColor: '#000',
         shadowOpacity: 0.25,
         shadowRadius: 24,
@@ -198,7 +198,7 @@ export function ToastHost() {
             a.onPress()
           }}
           hitSlop={8}
-          style={{ minHeight: 36, paddingHorizontal: 14, borderRadius: 18, justifyContent: 'center', backgroundColor: t.acc }}
+          style={{ minHeight: 36, paddingHorizontal: 14, borderRadius: 6, justifyContent: 'center', backgroundColor: t.acc }}
         >
           <Text style={{ fontFamily: font.sansBold, fontSize: 14, color: t.accInk }}>{toast.action.label}</Text>
         </Pressable>

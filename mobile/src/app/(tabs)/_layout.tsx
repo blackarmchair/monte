@@ -4,7 +4,7 @@ import SwipeTabs from '@/ui/SwipeTabs'
 import TabBar from '@/ui/TabBar'
 import { useTheme } from '@/ui/theme'
 
-// Five tabs (My team is your own team's page, lineup first), plus Team, Player, Messages, Chat, Games, Game and Settings as hidden routes: they push over the current tab with
+// Five tabs (My team first, and where the app opens: your own team's page, lineup first), plus Team, Player, Messages, Chat, Games, Game and Settings as hidden routes: they push over the current tab with
 // a back button, the tab bar stays, and tapping any tab leaves them. Team and Player draw their
 // own header, since the title is the team or player.
 export default function TabsLayout() {
@@ -22,8 +22,8 @@ export default function TabsLayout() {
         </SwipeTabs>
       )}
     >
-      <Tabs.Screen name="index" options={{ title: 'League' }} />
-      <Tabs.Screen name="myteam" options={{ title: 'My team' }} />
+      <Tabs.Screen name="index" options={{ title: 'My team' }} />
+      <Tabs.Screen name="league" options={{ title: 'League' }} />
       <Tabs.Screen name="trade" options={{ title: 'Trade' }} />
       <Tabs.Screen name="players" options={{ title: 'Players' }} />
       <Tabs.Screen name="picks" options={{ title: 'Picks' }} />

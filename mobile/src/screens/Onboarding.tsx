@@ -54,7 +54,7 @@ export default function Onboarding() {
         {!found ? (
           <View style={{ gap: 12 }}>
             <T v="head">Enter your Sleeper username to load your leagues.</T>
-            <Field value={name} onChangeText={setName} onSubmitEditing={go} placeholder="Sleeper username" autoCapitalize="none" returnKeyType="go" boxStyle={{ minHeight: 52, borderRadius: 26 }} />
+            <Field value={name} onChangeText={setName} onSubmitEditing={go} placeholder="Sleeper username" autoCapitalize="none" returnKeyType="go" boxStyle={{ minHeight: 52, borderRadius: 6 }} />
             {error && <ErrorBox message={error} />}
             <Btn full size="lg" kind="primary" label={busy ? 'Looking up…' : 'Continue'} onPress={go} disabled={busy || !name.trim()} />
             <T c="mute" size={14}>

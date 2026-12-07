@@ -25,7 +25,7 @@ export const EMPTY_TRADE: TradeState = { give: [], get: [], partner: null }
 export type PlayersUi = { mode: 'value' | 'usage'; pos: string; q: string; /** 'fa': free agents only */ who: 'all' | 'fa' }
 export const PLAYERS_UI: PlayersUi = { mode: 'value', pos: 'All', q: '', who: 'all' }
 /** the tabs of your own team's page */
-export type MyTeamTab = 'lineup' | 'roster' | 'mix' | 'schedule' | 'scouting'
+export type MyTeamTab = 'lineup' | 'matchup' | 'roster' | 'mix' | 'schedule' | 'scouting'
 export type PicksSeg = 'odds' | 'draft'
 /** Pick odds what-if: NFL week -> roster ids the user picked to win that week. */
 export type Forced = Record<number, number[]>
@@ -374,7 +374,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const dataVersion = `${sheet?.name ?? ''}|${sheet?.pickedAt ?? ''}|${injSig}|${rosters}`
 
   const myRid = rawContext?.myRosterId ?? null
-  const [myTeamTab, setMyTeamTab] = useState<MyTeamTab>('lineup')
+  const [myTeamTab, setMyTeamTab] = useState<MyTeamTab>('matchup')
   const value: App = {
     settings,
     setSettings,
@@ -463,15 +463,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     openTeam(rid) {
       if (rid === myRid) {
         setMyTeamTab('roster')
-        return router.navigate('/myteam')
+        return router.navigate('/')
       }
       router.navigate({ pathname: '/team', params: { rid: String(rid) } })
     },
     myTeamTab,
     setMyTeamTab,
     openLineup() {
-      setMyTeamTab('lineup')
-      router.navigate('/myteam')
+      setMyTeamTab('roster')
+      router.navigate('/')
     },
     onBlock: pid => !!rawContext?.block?.includes(pid),
     async setBlock(pid, on) {
@@ -510,7 +510,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // Looking yourself up is just your own leagues.
       if (g.userId === saved?.userId) return value.exitGuest()
       void monte.setSettings({ recentGuests: rememberGuest(saved?.recentGuests, g) }).then(setSettingsState)
-      router.navigate('/')
+      router.navigate('/league')
       // The same manager again only moves league; anyone else reloads the leagues as theirs.
       if (guest?.userId === g.userId) {
         setGuest(g)

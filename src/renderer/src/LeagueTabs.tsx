@@ -343,7 +343,7 @@ export function Matchups() {
         const isOpen = shownOpen === m.id
         const live = hasKickedOff(m.sides)
         return (
-          <div key={m.id} className="stack" style={{ borderRadius: 20, background: 'var(--card)', overflow: 'hidden', boxShadow: a.rosterId === me ? RING_SOFT : undefined }}>
+          <div key={m.id} className="stack" style={{ borderRadius: 6, background: 'var(--card)', overflow: 'hidden', boxShadow: a.rosterId === me ? RING_SOFT : undefined }}>
             <button
               className="gcard"
               onClick={() => setOpen(isOpen ? -1 : m.id)}
@@ -405,15 +405,17 @@ function WinBar({ a, b }: { a: MatchSide; b: MatchSide }) {
   const pa = Math.round(a.winPct * 100)
   const lead = a.winPct >= b.winPct
   const pct = (x: number, on: boolean, right?: boolean) => (
-    <span className="num" style={{ width: 44, textAlign: right ? 'right' : 'left', fontWeight: 700, color: on ? 'var(--pos)' : 'var(--mute)' }}>
+    <span className="num" style={{ width: 44, textAlign: right ? 'right' : 'left', fontWeight: 700, color: on ? 'var(--pos)' : 'var(--acc)' }}>
       {x}%
     </span>
   )
   return (
     <div className="row" style={{ gap: 10 }}>
       {pct(pa, lead)}
-      <span style={{ flex: 1, height: 8, borderRadius: 4, background: 'var(--surf2)', overflow: 'hidden', display: 'flex' }}>
-        <span style={{ width: `${pa}%`, background: lead ? 'var(--pos)' : 'color-mix(in oklab, var(--ink) 35%, transparent)' }} />
+      {/* Each side's share from its own end: the favourite's in green, the other's in the brand orange. */}
+      <span style={{ flex: 1, height: 10, borderRadius: 3, overflow: 'hidden', display: 'flex' }} role="img" aria-label={`${pa}% to ${100 - pa}%`}>
+        <span style={{ width: `${pa}%`, background: lead ? 'var(--pos)' : 'var(--acc)' }} />
+        <span style={{ flex: 1, background: lead ? 'var(--acc)' : 'var(--pos)' }} />
       </span>
       {pct(100 - pa, !lead, true)}
     </div>
@@ -438,7 +440,7 @@ function StarterRows({ a, b, live }: { a: MatchSide; b: MatchSide; live: boolean
           gap: 12,
           minWidth: 0,
           padding: '8px 10px',
-          borderRadius: 12,
+          borderRadius: 6,
           background: 'var(--surf)',
           border: 0,
           color: 'inherit',
@@ -614,7 +616,7 @@ function MarkControl({ marked, onMark }: { marked?: TradeMark; onMark: (m: Trade
   )
 }
 
-function TradeCard({ t, onAnswered, marked, onMark }: { t: TradeTx; onAnswered?: () => void; marked?: TradeMark; onMark?: (m: TradeMark | null) => void }) {
+export function TradeCard({ t, onAnswered, marked, onMark }: { t: TradeTx; onAnswered?: () => void; marked?: TradeMark; onMark?: (m: TradeMark | null) => void }) {
   const { context, openPlayer } = useApp()
   const { byId, teamName, num } = useTrade()
   const me = context?.myRosterId ?? null
@@ -624,10 +626,15 @@ function TradeCard({ t, onAnswered, marked, onMark }: { t: TradeTx; onAnswered?:
       ? `Week ${t.week} · ${ago(t.created)}`
       : `${t.creator === me ? 'You sent this' : t.creator != null ? `From ${teamName(t.creator)}` : 'Open'} · ${ago(t.created)}`
   return (
-    <div className="stack" style={{ gap: 12, padding: '16px 18px', borderRadius: 20, background: 'var(--card)', opacity: marked ? 0.75 : undefined }}>
+    <div className="stack" style={{ gap: 12, padding: '16px 18px', borderRadius: 6, background: 'var(--card)', opacity: marked ? 0.75 : undefined }}>
       <div className="row" style={{ justifyContent: 'space-between', gap: 10 }}>
         <span className="row" style={{ gap: 8 }}>
           {marked && <Tag label={markLabel(marked)} tone="mid" />}
+          {t.status === 'proposed' && t.seen != null && (
+            <span title={t.seen ? 'They have read your DM with them since this offer went out.' : 'They have not read your DM with them since this offer went out.'}>
+              <Tag label={t.seen ? 'Seen' : 'Not seen'} tone={t.seen ? 'acc' : 'mid'} />
+            </span>
+          )}
           <span className="small mute">{status}</span>
         </span>
         <span className="row" style={{ gap: 14 }}>
@@ -638,9 +645,10 @@ function TradeCard({ t, onAnswered, marked, onMark }: { t: TradeTx; onAnswered?:
       <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(3, sides.length)}, minmax(0,1fr))`, gap: 12 }}>
         {sides.map(s => (
           <div key={s.rosterId} className="stack" style={{ gap: 6, minWidth: 0 }}>
-            <div className="row" style={{ gap: 10, minWidth: 0 }}>
-              <TeamAvatar rid={s.rosterId} name={teamName(s.rosterId)} size={30} />
-              <span className="trunc" style={{ fontWeight: 700 }}>
+            {/* Who gets it: a band of its own, so the team's avatar can't be read as one of the assets. */}
+            <div className="row" style={{ gap: 10, minWidth: 0, padding: '8px 10px', marginBottom: 4, borderRadius: 6, background: 'var(--bg)' }}>
+              <TeamAvatar rid={s.rosterId} name={teamName(s.rosterId)} size={28} />
+              <span className="cap trunc" style={{ fontSize: 17 }}>
                 {s.rosterId === me ? 'You get' : `${teamName(s.rosterId)} gets`}
               </span>
             </div>
@@ -739,6 +747,64 @@ function ClaimCard({ m, desk, onChanged }: { m: WaiverMove; desk: WaiverDesk; on
       {mode === 'bid' && bad && bidText.trim() !== '' && <span className="small" style={{ color: 'var(--neg)' }}>{bad}</span>}
       {mode === 'cancel' && <span className="small mute">Cancel this claim in Sleeper? It can't be undone, but you can claim him again.</span>}
       {error && <ErrorBox message={error} />}
+    </div>
+  )
+}
+
+/** My team › Roster, at the bottom: your open waiver claims and your open trade offers, both ways. */
+export function MyMoves() {
+  const { context, settings, setSettings, showToast } = useApp()
+  const trades = useLoad(id => window.monte.leagueTrades(id))
+  const waivers = useLoad(id => window.monte.waiverDesk(id, settings.userId ?? ''))
+  const me = context?.myRosterId ?? null
+  const lt = trades.res?.ok ? trades.res.value : null
+  const desk = waivers.res?.ok ? waivers.res.value : null
+  // Offers you've marked resolved on League › Trades are settled here too.
+  const leagueId = context?.league.league_id
+  const marks = tradeMarks(settings, leagueId)
+  const all = (lt?.pending ?? []).filter(t => me != null && t.sides.some(s => s.rosterId === me))
+  const offers = all.filter(t => !marks.has(t.id))
+  const resolved = all.length - offers.length
+  const mark = (t: TradeTx, m: TradeMark | null) => {
+    if (!leagueId || !m) return
+    void setSettings({ resolvedTrades: resolveTrade(settings, leagueId, t.id, m) })
+    showToast(`Marked ${markLabel(m).toLowerCase()}. Nothing was sent to Sleeper.`)
+  }
+  const claims = desk?.pending ?? []
+  const reload = () => {
+    trades.load()
+    waivers.load()
+  }
+  return (
+    <div className="stack" style={{ gap: 18, paddingTop: 10 }}>
+      <section className="stack" style={{ gap: 8 }}>
+        <span className="title-l">
+          Waiver claims <span className="mute">{claims.length}</span>
+        </span>
+        {!waivers.res && <Loading label="Reading your claims…" />}
+        {desk && claims.map(m => <ClaimCard key={m.id} m={m} desk={desk} onChanged={reload} />)}
+        {desk && !claims.length && <span className="small mute">{desk.pendingNote ?? 'No open claims.'}</span>}
+        {waivers.res && !waivers.res.ok && <span className="small mute">Couldn’t read your claims: {waivers.res.error}</span>}
+      </section>
+      <section className="stack" style={{ gap: 8 }}>
+        <span className="title-l">
+          Open trades <span className="mute">{offers.length}</span>
+        </span>
+        {!trades.res && <Loading label="Reading your offers…" />}
+        {offers.map(t => (
+          <TradeCard key={t.id} t={t} onAnswered={reload} onMark={m => mark(t, m)} />
+        ))}
+        {lt && !offers.length && <span className="small mute">{lt.pendingNote ?? 'No open offers, sent or received.'}</span>}
+        {resolved > 0 && (
+          <span className="small mute">
+            {resolved} more {resolved === 1 ? 'is' : 'are'} still open in Sleeper but marked resolved by you: see League › Trades to undo.
+          </span>
+        )}
+        {trades.res && !trades.res.ok && <span className="small mute">Couldn’t read your offers: {trades.res.error}</span>}
+        {offers.some(t => t.seen != null) && (
+          <span className="small mute">Seen means they’ve read your DM with them since the offer went out: Sleeper doesn’t say whether an offer itself was opened.</span>
+        )}
+      </section>
     </div>
   )
 }

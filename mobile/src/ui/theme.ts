@@ -5,25 +5,25 @@ import { Platform, useColorScheme, type ViewStyle } from 'react-native'
 import { useApp } from '@/lib/store'
 
 export const dark = {
-  bg: '#141210',
-  surf: '#211E1B',
-  surf2: '#2D2924',
-  card: '#1C1916',
-  ink: '#EEE8DE',
-  ink2: '#C4BCAF',
-  mute: '#8F877B',
-  acc: '#E8622E',
-  accInk: '#141210',
-  accTint: 'rgba(232,98,46,0.15)',
+  bg: '#0A0A0B',
+  surf: '#1B1C1F',
+  surf2: '#292B2F',
+  card: '#1B1C1F',
+  ink: '#F5F2EA',
+  ink2: '#CBCDD1',
+  mute: '#A0A3A9',
+  acc: '#FF5A1F',
+  accInk: '#0A0A0B',
+  accTint: 'rgba(255,90,31,0.18)',
   good: '#D9B95E',
   bad: '#D3735F',
-  mid: '#332E28',
+  mid: '#2F3135',
   pos: '#6DBE7E',
-  neg: '#EC6A57',
+  neg: '#F0705C',
   warn: '#E0A14A',
-  /** gradient strength: how much of the card colour the gradient starts with */
-  gs: 28, // a third lighter than it was: dark rows competed with the value chips
-  /** where a row gradient has faded into the card, % of its width */
+  /** how much of a team's colour a tinted block (a team or player hero) takes */
+  gs: 38,
+  /** unused since the gradients went; kept so old call sites type-check */
   gstop: 72,
   /** heat text turns dark past this distance from the middle */
   heatCut: 0.36,
@@ -31,24 +31,23 @@ export const dark = {
 export type Palette = typeof dark
 
 export const light: Palette = {
-  bg: '#F3EFE7',
-  surf: '#FBF8F2',
-  surf2: '#E8E2D6',
-  card: '#FBF8F2',
-  ink: '#1B1815',
-  ink2: '#4A443C',
-  mute: '#716A5E',
-  acc: '#C2401F',
+  bg: '#EFEDE8',
+  surf: '#FFFFFF',
+  surf2: '#E2E0DA',
+  card: '#FFFFFF',
+  ink: '#0A0A0B',
+  ink2: '#3B3D41',
+  mute: '#63666B',
+  acc: '#D8400C',
   accInk: '#FFFFFF',
-  accTint: 'rgba(194,64,31,0.10)',
+  accTint: 'rgba(216,64,12,0.12)',
   good: '#E5CA72',
   bad: '#E8A491',
-  mid: '#E4DDCF',
+  mid: '#E4E2DC',
   pos: '#2F6B3B',
   neg: '#B4301F',
   warn: '#9A6210',
-  // soft in light: cool team colours running into the warm cream clashed at 26/72
-  gs: 14,
+  gs: 20,
   gstop: 60,
   heatCut: 0.2,
 }
@@ -56,16 +55,20 @@ export const light: Palette = {
 /** Text on a strong heat cell, team avatar or tag, in both themes. */
 export const ON_COLOR = '#16140F'
 
-/** Loaded in the root layout (expo-font). Weight lives in the family name on native. */
+/** Loaded in the root layout (expo-font). Weight lives in the family name on native. Barlow for
+ *  reading; Barlow Condensed, heavy and upper-case, for headings and labels (`cond`), and in italics
+ *  for scores and other big numbers (`num`). */
 export const font = {
-  sans: 'IBMPlexSans_400Regular',
-  sansMed: 'IBMPlexSans_500Medium',
-  sansSemi: 'IBMPlexSans_600SemiBold',
-  sansBold: 'IBMPlexSans_700Bold',
+  sans: 'Barlow_500Medium',
+  sansMed: 'Barlow_500Medium',
+  sansSemi: 'Barlow_600SemiBold',
+  sansBold: 'Barlow_700Bold',
+  cond: 'BarlowCondensed_800ExtraBold',
+  num: 'BarlowCondensed_800ExtraBold_Italic',
 }
 
-/** Cards 16, hero cards 20–22, sheets 24 on top, heat chips 8–10; pills are fully round. */
-export const R = { card: 16, hero: 20, heroLg: 22, sheet: 24, chip: 10 }
+/** Blocks, not pills: cards, heroes and buttons 6, sheets 14 on top, chips and portrait tiles 4. */
+export const R = { card: 6, hero: 6, heroLg: 8, sheet: 14, chip: 4, btn: 6 }
 
 /** Fantasy team colours: avatars, team / pick / draft card gradients. Stable per roster slot. */
 export const TEAM_COLORS = ['#D98B5F', '#6FB08A', '#7E98C9', '#C98585', '#B8AE6A', '#9D86C4', '#64A9B5', '#C9A061', '#8FB06F', '#B97FA6', '#9AA0AE', '#D1A36F']
@@ -130,17 +133,11 @@ const bgImage = (g: string): ViewStyle =>
 export const edgeFade = (c: string, side: 'left' | 'right'): ViewStyle =>
   bgImage(`linear-gradient(${side === 'right' ? 90 : 270}deg, ${alpha(c, 0)} 0%, ${c} 85%)`)
 
-/** The gradient card: the colour fading into the card from the left (by 60% in light, 72% in dark). */
-export const grad = (t: Palette, c: string): ViewStyle => ({
-  backgroundColor: t.card,
-  ...bgImage(`linear-gradient(100deg, ${mix(c, t.card, t.gs)} 0%, ${t.card} ${t.gstop}%)`),
-})
+/** A block in a team's colour (the name is from when it was a gradient): the colour mixed into the card, flat. */
+export const grad = (t: Palette, c: string): ViewStyle => ({ backgroundColor: mix(c, t.card, t.gs) })
 
-/** The player hero: a stronger, steeper NFL-colour gradient. */
-export const heroGrad = (t: Palette, c: string): ViewStyle => ({
-  backgroundColor: t.card,
-  ...bgImage(`linear-gradient(160deg, ${mix(c, t.card, 55)} 0%, ${t.card} 75%)`),
-})
+/** The player hero: the same block, stronger. */
+export const heroGrad = (t: Palette & { dark?: boolean }, c: string): ViewStyle => ({ backgroundColor: mix(c, t.card, t.dark === false ? 34 : 55) })
 
 /** Selected / yours: a 2px accent ring inside the card. `thin` is a candidate's 1px ring. */
 export const ring = (t: Palette, thin = false): ViewStyle => ({ boxShadow: `inset 0 0 0 ${thin ? 1 : 2}px ${t.acc}` })

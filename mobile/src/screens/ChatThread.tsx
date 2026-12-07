@@ -278,7 +278,7 @@ function Body({ thread, hide }: { thread: Thread; hide: boolean }) {
             placeholder={`Message ${title}`}
             placeholderTextColor={t.mute}
             accessibilityLabel={`Message ${title}`}
-            style={{ flex: 1, minHeight: 44, maxHeight: 120, paddingHorizontal: 16, paddingTop: 11, paddingBottom: 11, borderRadius: 22, backgroundColor: t.surf2, color: t.ink, fontFamily: font.sans, fontSize: 16 }}
+            style={{ flex: 1, minHeight: 44, maxHeight: 120, paddingHorizontal: 16, paddingTop: 11, paddingBottom: 11, borderRadius: 6, backgroundColor: t.surf2, color: t.ink, fontFamily: font.sans, fontSize: 16 }}
           />
           <Btn kind="primary" label={sending ? 'Sending…' : 'Send'} disabled={sending || !draft.trim()} onPress={() => void send()} />
         </View>
@@ -313,7 +313,7 @@ function Words({ text, color }: { text: string; color: string }) {
 
 function Bubble({ mine, children }: { mine: boolean; children: ReactNode }) {
   const t = useTheme()
-  return <View style={{ paddingVertical: 8, paddingHorizontal: 12, borderRadius: 16, backgroundColor: mine ? t.acc : t.surf2, maxWidth: '100%' }}>{children}</View>
+  return <View style={{ paddingVertical: 8, paddingHorizontal: 12, borderRadius: 6, backgroundColor: mine ? t.acc : t.surf2, maxWidth: '100%' }}>{children}</View>
 }
 
 function Message(props: { m: ChatMessage; head: boolean; seen: string | null; hide: boolean; picking: boolean; onPick: () => void; onReact: (name: string, on: boolean) => void }) {
@@ -323,7 +323,9 @@ function Message(props: { m: ChatMessage; head: boolean; seen: string | null; hi
   const words = messageWords(m)
   const author = chatPerson(m.author, hide)
   const ink = m.mine ? t.accInk : t.ink
-  const photoW = a?.kind === 'photo' ? Math.min(240, a.width ?? 240) : 0
+  // Sleeper's width and height are the preview's (a GIF's is a few dozen pixels): they give the shape, not the size.
+  const sized = a?.kind === 'photo' && !!a.width && !!a.height
+  const photoW = a?.kind === 'photo' ? 240 : 0
   return (
     <View style={{ flexDirection: 'row', gap: 8, justifyContent: m.mine ? 'flex-end' : 'flex-start', marginTop: head ? 10 : 3 }}>
       {!m.mine && <View style={{ width: 32 }}>{head && <LeagueAvatar label={teamInitials(author)} src={hide ? null : m.avatar} size={32} />}</View>}
@@ -360,8 +362,8 @@ function Message(props: { m: ChatMessage; head: boolean; seen: string | null; hi
           <Pressable onPress={() => void Linking.openURL(a.url)} accessibilityLabel="Open the picture">
             <Image
               source={a.url}
-              style={{ width: photoW, aspectRatio: a.width && a.height ? a.width / a.height : 1, maxHeight: 320, borderRadius: 14, backgroundColor: t.surf2 }}
-              contentFit="cover"
+              style={{ width: photoW, aspectRatio: sized ? a.width! / a.height! : 1.3, maxHeight: 320, borderRadius: 6, backgroundColor: t.surf2 }}
+              contentFit="contain"
               cachePolicy="disk"
             />
           </Pressable>
@@ -382,7 +384,7 @@ function Message(props: { m: ChatMessage; head: boolean; seen: string | null; hi
                 onPress={() => onReact(r.name, !r.mine)}
                 hitSlop={6}
                 accessibilityLabel={`${r.name}, ${r.count}${r.mine ? ', yours' : ''}`}
-                style={{ paddingVertical: 3, paddingHorizontal: 9, borderRadius: 12, backgroundColor: r.mine ? t.accTint : t.surf2, borderWidth: 1, borderColor: r.mine ? t.acc : 'transparent' }}
+                style={{ paddingVertical: 3, paddingHorizontal: 9, borderRadius: 6, backgroundColor: r.mine ? t.accTint : t.surf2, borderWidth: 1, borderColor: r.mine ? t.acc : 'transparent' }}
               >
                 <T size={13}>
                   {reactionLabel(r.name)} {r.count}
@@ -391,7 +393,7 @@ function Message(props: { m: ChatMessage; head: boolean; seen: string | null; hi
             ))}
             {picking &&
               REACTION_CHOICES.filter(n => !m.reactions.some(r => r.name === n)).map(n => (
-                <Pressable key={n} onPress={() => onReact(n, true)} hitSlop={4} accessibilityLabel={`React ${n}`} style={{ paddingVertical: 5, paddingHorizontal: 10, borderRadius: 14, borderWidth: 1, borderColor: t.surf2 }}>
+                <Pressable key={n} onPress={() => onReact(n, true)} hitSlop={4} accessibilityLabel={`React ${n}`} style={{ paddingVertical: 5, paddingHorizontal: 10, borderRadius: 6, borderWidth: 1, borderColor: t.surf2 }}>
                   <T size={16}>{reactionLabel(n)}</T>
                 </Pressable>
               ))}
@@ -420,7 +422,7 @@ function AssetRow({ p, value, sign }: { p: TradeAssetMove; value?: string | null
     <Pressable
       onPress={() => openPlayer(p.id, p.name)}
       accessibilityLabel={`${sign === '+' ? 'Added ' : sign === '−' ? 'Dropped ' : ''}${p.name}`}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 40, paddingVertical: 4, paddingHorizontal: 8, borderRadius: 10, backgroundColor: t.card }}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 40, paddingVertical: 4, paddingHorizontal: 8, borderRadius: 6, backgroundColor: t.card }}
     >
       {!!sign && (
         <T v="bold" size={14} color={sign === '+' ? t.pos : t.mute} style={{ width: 12 }}>
@@ -449,7 +451,7 @@ function AssetRow({ p, value, sign }: { p: TradeAssetMove; value?: string | null
 function CardBox({ label, tone, right, time, wide, children }: { label: string; tone?: string; right?: ReactNode; time?: string; wide?: boolean; children: ReactNode }) {
   const t = useTheme()
   return (
-    <View style={{ width: wide ? '100%' : 300, maxWidth: '100%', gap: 8, padding: 12, borderRadius: 16, backgroundColor: t.surf, borderWidth: 1, borderColor: t.surf2 }}>
+    <View style={{ width: wide ? '100%' : 300, maxWidth: '100%', gap: 8, padding: 12, borderRadius: 6, backgroundColor: t.surf, borderWidth: 1, borderColor: t.surf2 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <T v="label" lines={1} color={tone} style={{ flex: 1 }}>
           {label}
@@ -527,7 +529,7 @@ function TradeCard({ a, seen, time }: { a: ChatTrade; seen?: string | null; time
           {s.picks.map((p, i) => {
             const asset = here ? x.byId.get(pickAssetId(p)) : undefined
             return (
-              <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 40, paddingVertical: 4, paddingHorizontal: 8, borderRadius: 10, backgroundColor: t.card }}>
+              <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 40, paddingVertical: 4, paddingHorizontal: 8, borderRadius: 6, backgroundColor: t.card }}>
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <T v="semi" size={14}>
                     {p.season} {ORD[p.round] ?? `R${p.round}`}

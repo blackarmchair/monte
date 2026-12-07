@@ -31,13 +31,13 @@ export default function AppHeader({ title, sub, right }: { title?: string; /** a
           <Pressable
             onPress={goBack}
             hitSlop={6}
-            style={({ pressed }) => ({ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: t.surf, opacity: pressed ? 0.7 : 1 })}
+            style={({ pressed }) => ({ width: 40, height: 40, borderRadius: 6, alignItems: 'center', justifyContent: 'center', backgroundColor: t.surf, opacity: pressed ? 0.7 : 1 })}
             accessibilityLabel="Back"
           >
             <Icon name="back" size={20} color={t.ink} stroke={2} />
           </Pressable>
           <View style={{ flex: 1, minWidth: 0, paddingLeft: 8 }}>
-            <T v="bold" size={16} lines={1}>
+            <T v="title" size={20} lines={1}>
               {title}
             </T>
             {!!sub && (
@@ -60,11 +60,11 @@ export default function AppHeader({ title, sub, right }: { title?: string; /** a
           style={{ flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6 }}
           accessibilityLabel="Switch league"
         >
-          <Image source={t.dark ? LOGO_DARK : LOGO_LIGHT} style={{ width: 28, height: 28, borderRadius: 7, marginRight: 4 }} accessibilityIgnoresInvertColors />
-          <T v="bold" size={17} lines={1} style={{ flexShrink: 1 }}>
+          <Image source={t.dark ? LOGO_DARK : LOGO_LIGHT} style={{ width: 28, height: 28, borderRadius: 4, marginRight: 4 }} accessibilityIgnoresInvertColors />
+          <T v="title" size={22} lines={1} style={{ flexShrink: 1 }}>
             {league?.name ?? 'Choose a league'}
           </T>
-          <Icon name="chevronDown" size={14} color={t.mute} stroke={2.4} />
+          <Icon name="chevronDown" size={15} color={t.acc} stroke={3} />
         </Pressable>
         <Pressable onPress={() => router.navigate('/games')} hitSlop={4} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }} accessibilityLabel="NFL games">
           <Icon name="games" color={t.ink2} stroke={1.7} />
@@ -78,7 +78,7 @@ export default function AppHeader({ title, sub, right }: { title?: string; /** a
         </Pressable>
       </View>
       {guest && (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 16, marginBottom: 6, paddingVertical: 6, paddingLeft: 12, paddingRight: 4, borderRadius: 12, backgroundColor: t.accTint }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 16, marginBottom: 6, paddingVertical: 6, paddingLeft: 12, paddingRight: 4, borderRadius: 6, backgroundColor: t.accTint }}>
           <T size={13} style={{ flex: 1 }} lines={2}>
             <T v="bold" size={13}>
               Guest:{' '}

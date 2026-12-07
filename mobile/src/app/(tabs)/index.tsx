@@ -1,1 +1,1 @@
-export { default } from '@/screens/League'
+export { MyTeam as default } from '@/screens/Team'

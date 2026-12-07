@@ -191,7 +191,7 @@ export default function DraftPanel() {
         </div>
       )}
       {/* An outlined input with its own label, so it doesn't read as another draft pill. */}
-      <label className="field" style={{ width: 300, minHeight: 40, borderRadius: 12, background: 'transparent', border: '1px solid var(--surf2)', padding: '0 12px' }}>
+      <label className="field" style={{ width: 300, minHeight: 40, borderRadius: 6, background: 'transparent', border: '1px solid var(--surf2)', padding: '0 12px' }}>
         <span className="small mute" style={{ whiteSpace: 'nowrap' }}>
           Mock draft
         </span>
@@ -406,7 +406,7 @@ export default function DraftPanel() {
                   flex: 'none',
                   width: 176,
                   padding: '10px 12px',
-                  borderRadius: 14,
+                  borderRadius: 6,
                   textAlign: 'left',
                   background: p.rosterId != null ? grad(teamColor(p.rosterId)) : 'var(--surf)',
                   boxShadow: p.rosterId === myRid ? RING_SOFT : undefined,
@@ -439,7 +439,7 @@ export default function DraftPanel() {
                   flex: 'none',
                   width: 176,
                   padding: '10px 12px',
-                  borderRadius: 14,
+                  borderRadius: 6,
                   display: 'flex',
                   flexDirection: 'column',
                   gap: 3,

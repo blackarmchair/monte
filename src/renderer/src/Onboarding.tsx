@@ -24,7 +24,7 @@ export default function Onboarding({ onDone }: { onDone: (u: { user_id: string; 
     <div className="onboard">
       <div className="onboard-box hero" style={{ padding: 32, gap: 16 }}>
         <div className="row" style={{ gap: 12, fontSize: 30, fontWeight: 700, letterSpacing: '-.02em' }}>
-          <img src={dark ? logoDark : logoLight} alt="" width={44} height={44} style={{ borderRadius: 11 }} />
+          <img src={dark ? logoDark : logoLight} alt="" width={44} height={44} style={{ borderRadius: 6 }} />
           Monte
         </div>
         <div style={{ fontSize: 24, fontWeight: 700, lineHeight: 1.2 }}>Enter your Sleeper username to load your leagues.</div>

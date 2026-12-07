@@ -190,7 +190,7 @@ function Tiles({ tiles, onOpen }: { tiles: ScoutTile[]; onOpen: (title: string, 
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 8 }}>
       {tiles.map(t =>
         t.ids?.length ? (
-          <button key={t.k} onClick={() => onOpen(`${t.k}: ${t.v}`, t.ids)} title="Show the trades behind this" style={{ textAlign: 'left', padding: 0, borderRadius: 18 }}>
+          <button key={t.k} onClick={() => onOpen(`${t.k}: ${t.v}`, t.ids)} title="Show the trades behind this" style={{ textAlign: 'left', padding: 0, borderRadius: 6 }}>
             <StatTile k={t.k} v={t.v} sub={t.sub} size={26} />
           </button>
         ) : (

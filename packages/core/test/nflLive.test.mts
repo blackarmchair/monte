@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { downText, gamePlayers, slimPlays, slimScore, slimScores, spot, spotText, statLine } from '../src/nflLive.ts'
+import { downText, gameLine, gamePlayers, gameShort, gamesByTeam, slimPlays, slimScore, slimScores, spot, spotText, statLine } from '../src/nflLive.ts'
 
 const score = (over: Record<string, unknown> = {}, meta: Record<string, unknown> = {}) => ({
   game_id: 'g1',
@@ -161,5 +161,24 @@ describe('game players', () => {
     assert.equal(statLine({ fga: 3, fgm: 2, xpa: 1, xpm: 1 }), '2/3 FG, 1/1 XP')
     assert.equal(statLine({ pts_allow: 17, sack: 3, int: 1 }), '17 allowed, 3 sacks, 1 INT')
     assert.equal(statLine(undefined), '')
+  })
+})
+
+describe('the game line under a player', () => {
+  const live = slimScore(score())!
+  const games = gamesByTeam([live])
+  it('gives the score, the clock and the down while the game is on, and the game to open', () => {
+    assert.deepEqual(gameLine('KC', games), { text: 'KC 17, LAR 10 · Q3 4:12 · 3rd & 4 at LAR 32', live: true, game: { id: 'g1', title: 'KC @ LAR' } })
+    assert.equal(gameShort('KC', 'live', games), '17-10 Q3 4:12')
+    assert.equal(gameShort('LAR', 'live', games), '10-17 Q3 4:12')
+  })
+  it('says who won and the score after, and says nothing on a bye', () => {
+    const done = gamesByTeam([slimScore(score({ status: 'complete' }, { quarter: 'F' }))!])
+    assert.equal(gameLine('LAR', done).text, 'L · KC 17, LAR 10')
+    assert.equal(gameLine('KC', done).text, 'W · KC 17, LAR 10')
+    assert.equal(gameShort('LAR', 'done', done), 'L 10-17')
+    assert.equal(gameLine('LAR', done).live, false)
+    assert.deepEqual(gameLine('SEA', games), { text: '', live: false, game: null })
+    assert.equal(gameShort('SEA', 'bye', games), 'Bye')
   })
 })

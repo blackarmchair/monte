@@ -398,7 +398,7 @@ function UsageHelp({ week, player, onClose }: { week: number; player?: Pick<Line
           </button>
         </div>
         {player && (
-          <div className="stack" style={{ gap: 6, padding: '12px 14px', borderRadius: 14, background: 'var(--surf)' }}>
+          <div className="stack" style={{ gap: 6, padding: '12px 14px', borderRadius: 6, background: 'var(--surf)' }}>
             <span style={{ fontWeight: 700, color: player.tagColor }}>{player.tag}</span>
             {player.why?.map(w => (
               <span key={w} style={{ fontSize: 14 }}>

@@ -1,6 +1,7 @@
 // Settings (sidebar): the rankings file, theme, Hide names, simulations, trade values, injury
 // overrides (set on a player's Injury tab, listed and cleared here), the Sleeper account, and the
 // app version with its update check.
+import type { BigPlayMode } from '@shared/bigPlays'
 import { injuryLabel, injurySeason, isAvailableOverride, isCurrentInjury, isExpiredInjury } from '@shared/injuries'
 import TrackRecord from './TrackRecord'
 import { useState } from 'react'
@@ -12,8 +13,8 @@ import { Btn, Link, Seg, Toggle } from './ui'
 
 const daysOld = (iso: string) => (Date.now() - Date.parse(iso)) / 86400000
 const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-const line: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 12, padding: '12px 18px', borderRadius: 18, background: 'var(--surf)' }
-const block: React.CSSProperties = { padding: 18, borderRadius: 18, background: 'var(--surf)', display: 'flex', flexDirection: 'column', gap: 8 }
+const line: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 12, padding: '12px 18px', borderRadius: 6, background: 'var(--surf)' }
+const block: React.CSSProperties = { padding: 18, borderRadius: 6, background: 'var(--surf)', display: 'flex', flexDirection: 'column', gap: 8 }
 
 export default function Settings() {
   const { settings, setSettings, settingsSaved, sheet, sheetError, chooseSheet, setSheetLink, resync, hide, switchUser, context, openPlayer, guest, exitGuest } = useApp()
@@ -112,6 +113,26 @@ export default function Settings() {
         </span>
         <Toggle on={settings.notifyMessages !== false} />
       </button>
+      <div style={line}>
+        <span className="stack" style={{ flex: 1 }}>
+          <span style={{ fontWeight: 600 }}>Big plays</span>
+          <span className="small mute">
+            A notification as it happens when one of yours scores a touchdown, gains 20 yards or more on a catch, run or return (40 for a passer), makes a field goal from 50 or more, or turns the ball over. Checked every half minute while
+            their game is on and Monte runs with notifications on.
+          </span>
+        </span>
+        <Seg<BigPlayMode>
+          onSurf
+          value={settings.bigPlays ?? 'starters'}
+          onChange={bigPlays => void setSettings({ bigPlays })}
+          options={[
+            { value: 'starters', label: 'Starters' },
+            { value: 'roster', label: 'Whole roster' },
+            { value: 'tds', label: 'TDs only' },
+            { value: 'off', label: 'Off' },
+          ]}
+        />
+      </div>
       <button style={{ ...line, padding: '14px 18px', width: '100%' }} onClick={() => void setSettings({ radarAlerts: !settings.radarAlerts })} role="switch" aria-checked={!!settings.radarAlerts}>
         <span className="stack" style={{ flex: 1 }}>
           <span style={{ fontWeight: 600 }}>Radar alerts</span>
@@ -192,7 +213,7 @@ export default function Settings() {
           </span>
         ) : (
           sorted.map(i => (
-            <div key={i.id} className="row" style={{ gap: 10, minHeight: 48, padding: '0 14px', borderRadius: 14, background: 'var(--surf2)' }}>
+            <div key={i.id} className="row" style={{ gap: 10, minHeight: 48, padding: '0 14px', borderRadius: 6, background: 'var(--surf2)' }}>
               <button className="stack" style={{ flex: 1, minWidth: 0, padding: '6px 0' }} onClick={() => openPlayer(i.id, i.name)}>
                 <span className="trunc" style={{ fontWeight: 600 }}>
                   {i.name} <span className="small mute">{i.pos} · {i.team}</span>

@@ -35,7 +35,7 @@ export function ProjCompare({ c, note, here }: { c: Comparison | null; note?: st
     </T>
   )
   return (
-    <View style={{ gap: 12, padding: 14, borderRadius: 14, backgroundColor: t.surf2 }}>
+    <View style={{ gap: 12, padding: 14, borderRadius: 6, backgroundColor: t.surf2 }}>
       {!!note && (
         <T v="small" c="mute">
           {note}

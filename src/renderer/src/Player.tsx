@@ -81,7 +81,7 @@ export default function Player({ id, fallbackName }: { id: string; fallbackName:
 
   return (
     <div className="page stack" style={{ gap: 20 }}>
-      <div style={{ display: 'grid', gridTemplateColumns: '230px minmax(0,1fr)', borderRadius: 22, overflow: 'hidden', background: 'var(--card)' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: '230px minmax(0,1fr)', borderRadius: 6, overflow: 'hidden', background: 'var(--card)' }}>
         <div style={{ position: 'relative', minHeight: 200, background: heroGrad(nflColor(nfl)), display: 'flex', alignItems: 'flex-end', justifyContent: 'center', overflow: 'hidden' }}>
           <span style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', fontSize: 64, fontWeight: 700, opacity: 0.18 }}>{initialsOf(name)}</span>
           {shot && /^\d+$/.test(id) && (
@@ -96,10 +96,10 @@ export default function Player({ id, fallbackName }: { id: string; fallbackName:
         <div style={{ padding: '22px 26px', display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 14, minWidth: 0 }}>
           <div style={{ fontSize: 32, fontWeight: 700, lineHeight: 1.05, letterSpacing: '-.02em', textWrap: 'balance' }}>{name}</div>
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-            {!!nfl && <span style={{ padding: '3px 10px', borderRadius: 12, background: nflColor(nfl), color: '#fff', fontWeight: 700, fontSize: 13 }}>{nfl}</span>}
+            {!!nfl && <span style={{ padding: '3px 10px', borderRadius: 6, background: nflColor(nfl), color: '#fff', fontWeight: 700, fontSize: 13 }}>{nfl}</span>}
             <span style={{ fontWeight: 700 }}>{pos}</span>
             {boardText && (
-              <span className="num" style={{ padding: '3px 10px', borderRadius: 12, fontWeight: 700, fontSize: 13, background: board ? 'var(--acc)' : 'var(--surf2)', color: board ? 'var(--acc-ink)' : 'var(--mute)' }}>
+              <span className="num" style={{ padding: '3px 10px', borderRadius: 6, fontWeight: 700, fontSize: 13, background: board ? 'var(--acc)' : 'var(--surf2)', color: board ? 'var(--acc-ink)' : 'var(--mute)' }}>
                 {boardText}
               </span>
             )}
@@ -126,7 +126,7 @@ export default function Player({ id, fallbackName }: { id: string; fallbackName:
             <ValueTab id={id} usage={usage} ranks={d?.ranks[id]} />
           </Section>
           {latest && Date.now() - latest.published < FRESH_NEWS_MS && (
-            <button className="gcard" onClick={() => setTab('news')} title="All his news" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 2, padding: '12px 16px', borderRadius: 16 }}>
+            <button className="gcard" onClick={() => setTab('news')} title="All his news" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 2, padding: '12px 16px', borderRadius: 6 }}>
               <span className="small mute">Latest news · {newsAge(latest.published)}</span>
               <span style={{ fontWeight: 600, textAlign: 'left' }}>{latest.title}</span>
             </button>
@@ -165,7 +165,7 @@ function NewsTab({ news, name, onRefresh }: { news: Result<NewsItem[]> | null; n
       </div>
       {news.value.length === 0 && <div className="mute">Nothing in Sleeper's feed about {name} lately.</div>}
       {news.value.map(n => (
-        <article key={n.id} className="stack" style={{ gap: 8, padding: '16px 18px', borderRadius: 16, background: 'var(--surf)' }}>
+        <article key={n.id} className="stack" style={{ gap: 8, padding: '16px 18px', borderRadius: 6, background: 'var(--surf)' }}>
           <span className="small mute">{[n.source, newsAge(n.published)].filter(Boolean).join(' · ')}</span>
           <span style={{ fontSize: 17, fontWeight: 700, lineHeight: 1.3, textWrap: 'pretty' }}>{n.title}</span>
           {n.body && <span style={{ lineHeight: 1.5 }}>{n.body}</span>}
@@ -237,7 +237,7 @@ function ValueTab({ id, usage, ranks }: { id: string; usage: Usage | undefined; 
 function UsageCard({ usage }: { usage: Usage }) {
   const gap = usage.delta
   return (
-    <div style={{ padding: 18, borderRadius: 18, background: 'var(--surf)', display: 'flex', flexDirection: 'column', gap: 4 }}>
+    <div style={{ padding: 18, borderRadius: 6, background: 'var(--surf)', display: 'flex', flexDirection: 'column', gap: 4 }}>
       <span className="small mute">Usage vs projection</span>
       <span className="row" style={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
         <span className="num" style={{ fontSize: 20, fontWeight: 700 }}>
@@ -279,7 +279,7 @@ function NflSchedule({ p }: { p: PlayerInfo }) {
               style={{
                 gap: 1,
                 padding: '8px 10px',
-                borderRadius: 12,
+                borderRadius: 6,
                 background: bye ? 'transparent' : w.week === next ? 'var(--surf2)' : 'var(--surf)',
                 boxShadow: bye ? 'inset 0 0 0 1px var(--surf2)' : w.week === next ? RING_SOFT : undefined,
               }}
@@ -313,7 +313,7 @@ function StatsTab({ p }: { p: PlayerInfo }) {
   const log = logs[season]
   const tb = gameTable(p.pos, log?.ok ? log.value : [])
   const cell = (bg: string, fg: string, fw: number, v: string | number, key: string) => (
-    <span key={key} style={{ height: 42, borderRadius: 10, background: bg, color: fg, display: 'grid', placeItems: 'center', fontSize: 15, fontWeight: fw }}>
+    <span key={key} style={{ height: 42, borderRadius: 6, background: bg, color: fg, display: 'grid', placeItems: 'center', fontSize: 15, fontWeight: fw }}>
       {v}
     </span>
   )
@@ -415,7 +415,7 @@ function TradeTab({ id, name, owner }: { id: string; name: string; owner: number
       ? `${first} is yours${blocked ? ', and on your trade block' : ''}. ${a && marketTag(a).label === 'Sell high' ? 'Now is a good time to shop him.' : 'Hold unless the return is clear.'}`
       : `${name} is on ${x.teamName(owner)}${blocked ? ', and on their trade block' : ''}.`
   return (
-    <div className="stack" style={{ gap: 12, padding: '20px 22px 22px', borderRadius: 22, background: 'var(--card)' }}>
+    <div className="stack" style={{ gap: 12, padding: '20px 22px 22px', borderRadius: 6, background: 'var(--card)' }}>
       <span className="label">Trade</span>
       <div style={{ fontSize: 17, fontWeight: 600, lineHeight: 1.35, textWrap: 'pretty' }}>{line}</div>
       <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
@@ -440,7 +440,7 @@ function TradeTab({ id, name, owner }: { id: string; name: string; owner: number
                 setTrade(() => ({ partner: b.rid, give: [a.id], get: [] }))
                 go('trade')
               }}
-              style={{ padding: '10px 14px', borderRadius: 14, flexDirection: 'column', alignItems: 'flex-start', gap: 2 }}
+              style={{ padding: '10px 14px', borderRadius: 6, flexDirection: 'column', alignItems: 'flex-start', gap: 2 }}
             >
               <span style={{ fontWeight: 700 }}>
                 {b.name} <span style={{ color: 'var(--pos)' }}>+{Math.round((b.mult - 1) * 100)}%</span>
@@ -478,7 +478,7 @@ function TradeTab({ id, name, owner }: { id: string; name: string; owner: number
             go('trade')
           }}
           className="gcard"
-          style={{ padding: 16, borderRadius: 16, flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}
+          style={{ padding: 16, borderRadius: 6, flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}
         >
           <span className="small mute">Monte found a deal{yours ? '' : ` with ${x.teamName(deal.partner)}`}</span>
           <span style={{ fontSize: 17, fontWeight: 600 }}>
@@ -510,14 +510,14 @@ function InjuryTab({ id, name, pos, team, sleeperTag }: { id: string; name: stri
   const [editing, setEditing] = useState(false)
   const showControls = !!o || !!sleeperTag || editing
   return (
-    <div className="stack" style={{ gap: 12, padding: '20px 22px 22px', borderRadius: 22, background: 'var(--card)' }}>
+    <div className="stack" style={{ gap: 12, padding: '20px 22px 22px', borderRadius: 6, background: 'var(--card)' }}>
       <div className="stack" style={{ gap: 2 }}>
         <span className="label">Injury status</span>
         <span style={{ fontSize: 18, fontWeight: 700, color: (o && !available) || (!o && sleeperTag) ? 'var(--warn)' : 'var(--pos)' }}>{status}</span>
       </div>
       {showControls ? (
         <>
-          <div className="row" style={{ gap: 10, padding: '6px 6px 6px 16px', borderRadius: 16, background: 'var(--surf)' }}>
+          <div className="row" style={{ gap: 10, padding: '6px 6px 6px 16px', borderRadius: 6, background: 'var(--surf)' }}>
             <span style={{ flex: 1, fontWeight: 600 }}>Back in week</span>
             <Stepper value={wk} onDec={() => setWk(w => Math.max(first, w - 1))} onInc={() => setWk(w => Math.min(18, w + 1))} />
           </div>

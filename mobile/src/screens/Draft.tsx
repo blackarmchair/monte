@@ -157,7 +157,7 @@ export default function DraftPanel() {
               <Pressable
                 key={x?.draft_id ?? 'next'}
                 onPress={() => pickDraft(x?.draft_id, !x)}
-                style={{ minHeight: 36, justifyContent: 'center', borderRadius: 18, paddingHorizontal: 12, backgroundColor: on ? t.ink : t.surf2 }}
+                style={{ minHeight: 36, justifyContent: 'center', borderRadius: 6, paddingHorizontal: 12, backgroundColor: on ? t.ink : t.surf2 }}
               >
                 <T v="semi" size={13} color={on ? t.bg : t.ink2}>
                   {x ? `${x.season}${x.leagueId === leagueId ? '' : ' mock'} · ${STATUS_LABEL[x.status].toLowerCase()}` : `${nextSeason} · provisional`}

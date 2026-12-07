@@ -1,7 +1,8 @@
-// Monte's mobile building blocks, to the hybrid handoff (2b, warm): IBM Plex Sans at 15px, meta at
-// 13px, numbers in tabular figures; rounded cards on surf or tinted by team colour, heat chips,
-// fully round pill controls, and no 1px dividers: items sit 8px apart. Colours only from the theme.
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+// Monte's mobile building blocks, in the broadcast look: Barlow at 15px, meta at 13px; headings,
+// labels and buttons in heavy upper-case Barlow Condensed, scores in its italic; square-cornered
+// blocks on surf, portraits on a tile of the team's colour, heat chips, and no 1px dividers: items
+// sit 6 to 8px apart. Colours only from the theme.
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   ActivityIndicator,
   Keyboard,
@@ -29,7 +30,7 @@ import { useOverlay } from './overlay'
 export type Tone = 'ink' | 'ink2' | 'mute' | 'acc' | 'pos' | 'neg' | 'warn'
 
 // ---- text ---------------------------------------------------------------------------------
-type Variant = 'body' | 'medium' | 'semi' | 'bold' | 'small' | 'smallSemi' | 'label' | 'title' | 'head'
+type Variant = 'body' | 'medium' | 'semi' | 'bold' | 'small' | 'smallSemi' | 'label' | 'title' | 'head' | 'cap' | 'num'
 const VARIANT: Record<Variant, TextStyle> = {
   body: { fontFamily: font.sans, fontSize: 15, lineHeight: 21 },
   medium: { fontFamily: font.sansMed, fontSize: 15, lineHeight: 21 },
@@ -38,11 +39,15 @@ const VARIANT: Record<Variant, TextStyle> = {
   small: { fontFamily: font.sans, fontSize: 13, lineHeight: 18 },
   smallSemi: { fontFamily: font.sansSemi, fontSize: 13, lineHeight: 18 },
   /** bio keys and table heads: small uppercase */
-  label: { fontFamily: font.sansSemi, fontSize: 11, letterSpacing: 0.88, textTransform: 'uppercase' },
+  label: { fontFamily: font.cond, fontSize: 13, letterSpacing: 0.5, textTransform: 'uppercase' },
   /** verdicts and hero lines */
   head: { fontFamily: font.sansBold, fontSize: 24, lineHeight: 29, letterSpacing: -0.24 },
   /** page and sheet titles */
-  title: { fontFamily: font.sansBold, fontSize: 20, lineHeight: 25 },
+  title: { fontFamily: font.cond, fontSize: 24, lineHeight: 27, letterSpacing: 0.4, textTransform: 'uppercase' },
+  /** button and tab words, slot tags */
+  cap: { fontFamily: font.cond, fontSize: 16, lineHeight: 19, letterSpacing: 0.4, textTransform: 'uppercase' },
+  /** scores and other big numbers */
+  num: { fontFamily: font.num, fontSize: 30, lineHeight: 30 },
 }
 
 export function T(props: {
@@ -67,7 +72,7 @@ export function T(props: {
       style={[
         VARIANT[v],
         { color },
-        props.size ? { fontSize: props.size, lineHeight: Math.round(props.size * (props.size >= 24 ? 1.15 : 1.35)) } : null,
+        props.size ? { fontSize: props.size, lineHeight: Math.round(props.size * (v === 'num' ? 0.95 : v === 'title' || v === 'cap' || v === 'label' ? 1.12 : props.size >= 24 ? 1.15 : 1.35)) } : null,
         props.num ? { fontVariant: ['tabular-nums'] } : null,
         props.style,
       ]}
@@ -77,11 +82,11 @@ export function T(props: {
   )
 }
 
-/** A section heading over a list: 17px bold, with an optional right-hand slot. */
+/** A section heading over a list: condensed capitals, with an optional right-hand slot. */
 export function Section(props: { title: string; right?: ReactNode; style?: StyleProp<ViewStyle> }) {
   return (
     <View style={[{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingTop: 4 }, props.style]}>
-      <T v="bold" size={17}>
+      <T v="title" size={22}>
         {props.title}
       </T>
       {props.right}
@@ -170,9 +175,12 @@ export const Hero = (props: { children: ReactNode; style?: StyleProp<ViewStyle>;
   </Card>
 )
 
+/** The colour of the card a portrait sits in: its tile takes it. */
+const TileColor = createContext<string | null>(null)
+
 /**
- * A list card: a row tinted by `color` (team or NFL colour) fading into the card, or plain surf
- * when `color` is null. `selected` rings it in the accent (yours / picked), `candidate` thinly.
+ * A list card: a block on surf. `color` (team or NFL colour) goes to the portrait tile inside it
+ * (see Headshot), not to the card. `selected` rings it in the accent (yours / picked), `candidate` thinly.
  */
 export function GradCard(props: {
   children: ReactNode
@@ -198,12 +206,18 @@ export function GradCard(props: {
       borderRadius: R.card,
       opacity: props.dim ? 0.35 : 1,
     },
-    props.color ? grad(t, props.color) : { backgroundColor: t.surf },
+    { backgroundColor: t.surf },
     props.selected ? ring(t) : props.candidate ? ring(t, true) : null,
     props.style,
   ]
-  if (!props.onPress && !props.onLongPress) return <View style={base}>{props.children}</View>
+  if (!props.onPress && !props.onLongPress)
+    return (
+      <TileColor.Provider value={props.color}>
+        <View style={base}>{props.children}</View>
+      </TileColor.Provider>
+    )
   return (
+    <TileColor.Provider value={props.color}>
     <Pressable
       onPress={props.onPress}
       onLongPress={props.onLongPress}
@@ -213,6 +227,7 @@ export function GradCard(props: {
     >
       {props.children}
     </Pressable>
+    </TileColor.Provider>
   )
 }
 
@@ -240,7 +255,7 @@ export function Stack2(props: { title: ReactNode; sub?: ReactNode; size?: number
 }
 
 // ---- controls -----------------------------------------------------------------------------
-/** Segmented control on a round surf track; the chosen segment is ink. `fill` spreads it out. */
+/** Segmented control: a row of blocks, the chosen one ink. `fill` spreads it out. */
 export function Seg<V extends string | number>(props: {
   value: V
   options: Array<{ value: V; label: string }>
@@ -254,7 +269,7 @@ export function Seg<V extends string | number>(props: {
 }) {
   const t = useTheme()
   return (
-    <View style={[{ flexDirection: 'row', padding: 3, borderRadius: 22, backgroundColor: props.track ?? t.surf, alignSelf: props.fill ? 'stretch' : 'flex-start' }, props.style]}>
+    <View style={[{ flexDirection: 'row', gap: 4, alignSelf: props.fill ? 'stretch' : 'flex-start' }, props.style]}>
       {props.options.map(o => {
         const on = o.value === props.value
         return (
@@ -266,15 +281,15 @@ export function Seg<V extends string | number>(props: {
             style={{
               flex: props.fill && !props.fit ? 1 : undefined,
               flexGrow: props.fit ? 1 : undefined,
-              minHeight: props.fill ? 38 : 34,
+              minHeight: props.fill ? 40 : 36,
               paddingHorizontal: props.fit ? 8 : 12,
               alignItems: 'center',
               justifyContent: 'center',
-              borderRadius: 19,
-              backgroundColor: on ? t.ink : 'transparent',
+              borderRadius: R.btn,
+              backgroundColor: on ? t.ink : props.track ?? t.surf,
             }}
           >
-            <Text numberOfLines={1} style={{ fontFamily: font.sansSemi, fontSize: props.fill ? 14 : 13, color: on ? t.bg : t.ink2 }}>
+            <Text numberOfLines={1} style={{ fontFamily: font.cond, textTransform: 'uppercase', letterSpacing: 0.4, fontSize: props.fill ? 16 : 15, color: on ? t.bg : t.mute }}>
               {o.label}
             </Text>
           </Pressable>
@@ -313,7 +328,7 @@ export function Pills<V extends string>(props: {
           paddingHorizontal: props.small ? 8 : 14,
           alignItems: 'center',
           justifyContent: 'center',
-          borderRadius: 19,
+          borderRadius: 6,
           backgroundColor: on ? t.ink : t.surf,
         }}
       >
@@ -399,7 +414,7 @@ export function Choice<V extends string>(props: { label: string; value: V; optio
   )
 }
 
-/** Pill buttons: primary is accent, secondary sits on surf2, link is accent text. */
+/** Block buttons, worded in condensed capitals: primary is accent, secondary sits on surf2, link is accent text. */
 export function Btn(props: {
   label: string
   onPress: () => void
@@ -431,7 +446,7 @@ export function Btn(props: {
           paddingHorizontal: props.size === 'sm' ? 14 : 18,
           alignItems: 'center',
           justifyContent: 'center',
-          borderRadius: h / 2,
+          borderRadius: R.btn,
           backgroundColor: primary ? t.acc : props.bg ?? t.surf2,
           alignSelf: props.full ? 'stretch' : 'flex-start',
           opacity: props.disabled ? 0.45 : pressed ? 0.8 : 1,
@@ -439,7 +454,7 @@ export function Btn(props: {
         props.style,
       ]}
     >
-      <Text numberOfLines={1} style={{ fontFamily: primary ? font.sansBold : font.sansSemi, fontSize: props.size === 'lg' ? 16 : props.size === 'sm' ? 14 : 15, color: primary ? t.accInk : t.ink }}>
+      <Text numberOfLines={1} style={{ fontFamily: font.cond, textTransform: 'uppercase', letterSpacing: 0.4, fontSize: props.size === 'lg' ? 19 : props.size === 'sm' ? 16 : 17, color: primary ? t.accInk : t.ink }}>
         {props.label}
       </Text>
     </Pressable>
@@ -450,8 +465,8 @@ export function Btn(props: {
 export function Toggle({ on }: { on: boolean }) {
   const t = useTheme()
   return (
-    <View style={{ width: 46, height: 28, borderRadius: 14, backgroundColor: on ? t.acc : t.surf2 }}>
-      <View style={{ position: 'absolute', top: 3, left: on ? 21 : 3, width: 22, height: 22, borderRadius: 11, backgroundColor: '#fff' }} />
+    <View style={{ width: 46, height: 28, borderRadius: 6, backgroundColor: on ? t.acc : t.surf2 }}>
+      <View style={{ position: 'absolute', top: 3, left: on ? 21 : 3, width: 22, height: 22, borderRadius: 4, backgroundColor: on ? t.accInk : t.mute }} />
     </View>
   )
 }
@@ -479,7 +494,7 @@ export function Field(props: TextInputProps & { icon?: ReactNode; boxStyle?: Sty
   const t = useTheme()
   const { icon, boxStyle, style, ...rest } = props
   return (
-    <View style={[{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 16, borderRadius: 24, backgroundColor: t.surf }, boxStyle]}>
+    <View style={[{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 16, borderRadius: 6, backgroundColor: t.surf }, boxStyle]}>
       {icon}
       <TextInput
         placeholderTextColor={t.mute}
@@ -499,7 +514,7 @@ export function Stepper(props: { value: number; onDec: () => void; onInc: () => 
       onPress={onPress}
       hitSlop={4}
       accessibilityLabel={label === '−' ? 'Earlier' : 'Later'}
-      style={({ pressed }) => ({ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: t.surf2, opacity: pressed ? 0.7 : 1 })}
+      style={({ pressed }) => ({ width: 40, height: 40, borderRadius: 6, alignItems: 'center', justifyContent: 'center', backgroundColor: t.surf2, opacity: pressed ? 0.7 : 1 })}
     >
       <Text style={{ fontFamily: font.sans, fontSize: 18, color: t.ink }}>{label}</Text>
     </Pressable>
@@ -519,7 +534,7 @@ export function Stepper(props: { value: number; onDec: () => void; onInc: () => 
 export function Check({ on, off }: { on: boolean; off?: string }) {
   const t = useTheme()
   return (
-    <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: on ? t.acc : off ?? 'transparent', alignItems: 'center', justifyContent: 'center' }}>
+    <View style={{ width: 28, height: 28, borderRadius: 6, backgroundColor: on ? t.acc : off ?? 'transparent', alignItems: 'center', justifyContent: 'center' }}>
       {on && <Icon name="check" size={16} stroke={2.6} color={t.accInk} />}
     </View>
   )
@@ -560,7 +575,7 @@ export function HeatTiles({ items, size = 21 }: { items: Array<{ k: string; v: s
   return (
     <View style={{ flexDirection: 'row', gap: 8 }}>
       {items.map(x => (
-        <View key={x.k} style={{ flex: 1, minWidth: 0, paddingVertical: 10, paddingHorizontal: 4, borderRadius: 14, backgroundColor: x.colors.bg, alignItems: 'center', gap: 2 }}>
+        <View key={x.k} style={{ flex: 1, minWidth: 0, paddingVertical: 10, paddingHorizontal: 4, borderRadius: 6, backgroundColor: x.colors.bg, alignItems: 'center', gap: 2 }}>
           <Text numberOfLines={1} style={{ fontFamily: font.sansSemi, fontSize: 12, color: x.colors.fg, opacity: 0.8 }}>
             {x.k}
           </Text>
@@ -578,8 +593,8 @@ export function Tag({ label, tone }: { label: string; tone: 'bad' | 'warn' | 'mi
   const t = useTheme()
   const bg = tone === 'bad' ? t.bad : tone === 'warn' ? t.warn : tone === 'acc' ? t.acc : t.mid
   return (
-    <View style={{ paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, backgroundColor: bg, alignSelf: 'center' }}>
-      <Text style={{ fontFamily: font.sansBold, fontSize: 12, color: tone === 'mid' ? t.ink2 : tone === 'acc' ? t.accInk : ON_COLOR }}>{label}</Text>
+    <View style={{ paddingHorizontal: 8, paddingVertical: 2, borderRadius: 4, backgroundColor: bg, alignSelf: 'center' }}>
+      <Text style={{ fontFamily: font.cond, textTransform: 'uppercase', letterSpacing: 0.3, fontSize: 13, color: tone === 'mid' ? t.ink2 : tone === 'acc' ? t.accInk : ON_COLOR }}>{label}</Text>
     </View>
   )
 }
@@ -612,10 +627,11 @@ export function teamInitials(name: string): string {
   return ((words[0]?.[0] ?? '?') + (numeric ?? words[1]?.[0] ?? '')).toUpperCase()
 }
 
-/** An image over its fallback; a 403 or a missing image just leaves the fallback showing. */
-function Over({ src, radius, top }: { src: string | null | undefined; radius: number; top?: boolean }) {
+/** A picture, or `children` (initials) only when there is none or it failed to load. A cut-out
+ *  portrait is see-through around the head, so initials left underneath showed behind it. */
+function Over({ src, radius, top, children }: { src: string | null | undefined; radius: number; top?: boolean; children: ReactNode }) {
   const [failed, setFailed] = useState<string | null>(null)
-  if (!src || failed === src) return null
+  if (!src || failed === src) return <>{children}</>
   return (
     <Image
       source={src}
@@ -629,16 +645,17 @@ function Over({ src, radius, top }: { src: string | null | undefined; radius: nu
 }
 
 /**
- * A team: a circle in its colour with two dark initials, and its Sleeper avatar on top when it
+ * A team: a square tile in its colour with two dark initials, and its Sleeper avatar on top when it
  * has one (Hide names strips avatars, so the initials show).
  */
 export function TeamAvatar({ rid, name, size = 44, src }: { rid: number; name: string; size?: number; src?: string | null }) {
   const { context } = useApp()
   const avatar = src !== undefined ? src : context?.rosters.find(r => r.roster_id === rid)?.avatar
   return (
-    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: teamColor(rid), alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
-      <Text style={{ fontFamily: font.sansBold, fontSize: size >= 56 ? 18 : size >= 40 ? 13 : 11, color: ON_COLOR }}>{teamInitials(name)}</Text>
-      <Over src={avatar} radius={size / 2} />
+    <View style={{ width: size, height: size, borderRadius: R.chip, backgroundColor: teamColor(rid), alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+      <Over src={avatar} radius={R.chip}>
+        <Text style={{ fontFamily: font.sansBold, fontSize: size >= 56 ? 18 : size >= 40 ? 13 : 11, color: ON_COLOR }}>{teamInitials(name)}</Text>
+      </Over>
     </View>
   )
 }
@@ -653,13 +670,19 @@ export const headshotUrl = (id: string, full = false) =>
     ? `https://sleepercdn.com/content/nfl/players/${full ? '' : 'thumb/'}${id}.jpg`
     : `https://sleepercdn.com/images/team_logos/nfl/${id.toLowerCase()}.png`
 
-/** A player's Sleeper headshot in a circle, over his initials (fresh rookies have none). */
-export function Headshot({ id, name, size = 46 }: { id: string | null | undefined; name: string; size?: number }) {
+/**
+ * A player's Sleeper headshot on a square tile; his initials only when there is no picture. The
+ * tile is `color`, else the colour of the card it sits in (his NFL team's on a player card), else surf2.
+ */
+export function Headshot({ id, name, size = 46, color }: { id: string | null | undefined; name: string; size?: number; color?: string | null }) {
   const t = useTheme()
+  const inherited = useContext(TileColor)
+  const bg = color ?? inherited
   return (
-    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: t.surf2, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ fontFamily: font.sansBold, fontSize: size >= 44 ? 13 : 12, color: t.ink2 }}>{initialsOf(name)}</Text>
-      {!!id && <Over src={headshotUrl(id)} radius={size / 2} top />}
+    <View style={{ width: size, height: size, borderRadius: R.chip, backgroundColor: bg ?? t.surf2, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
+      <Over src={id ? headshotUrl(id) : null} radius={R.chip} top>
+        <Text style={{ fontFamily: font.sansBold, fontSize: size >= 44 ? 13 : 12, color: bg ? '#FFFFFF' : t.ink2 }}>{initialsOf(name)}</Text>
+      </Over>
     </View>
   )
 }
@@ -668,9 +691,10 @@ export function Headshot({ id, name, size = 46 }: { id: string | null | undefine
 export function LeagueAvatar({ label, src, size = 42 }: { label: string; src?: string | null; size?: number }) {
   const t = useTheme()
   return (
-    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: t.surf2, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
-      <Text style={{ fontFamily: font.sansBold, fontSize: 12, color: t.ink }}>{label}</Text>
-      <Over src={src} radius={size / 2} />
+    <View style={{ width: size, height: size, borderRadius: R.chip, backgroundColor: t.surf2, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+      <Over src={src} radius={R.chip}>
+        <Text style={{ fontFamily: font.sansBold, fontSize: 12, color: t.ink }}>{label}</Text>
+      </Over>
     </View>
   )
 }
@@ -705,7 +729,7 @@ export function ErrorBox({ message, onRetry }: { message: string; onRetry?: () =
 export function Notice({ message, tone = 'warn', style }: { message: string; tone?: 'warn' | 'mute' | 'pos' | 'acc'; style?: StyleProp<ViewStyle> }) {
   const t = useTheme()
   return (
-    <View style={[{ backgroundColor: tone === 'acc' ? t.accTint : t.surf, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12 }, style]}>
+    <View style={[{ backgroundColor: tone === 'acc' ? t.accTint : t.surf, borderRadius: 6, paddingHorizontal: 14, paddingVertical: 12 }, style]}>
       <T v="smallSemi" size={14} color={tone === 'mute' ? t.ink2 : t[tone]}>
         {message}
       </T>

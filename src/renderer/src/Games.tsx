@@ -42,7 +42,8 @@ function useOwners() {
 }
 
 export default function Games() {
-  const [gameId, setGameId] = useState<string | null>(null)
+  // Which game is open lives in the store, so a player's game line elsewhere can open one.
+  const { gameId, setGameId } = useApp()
   const [week, setWeek] = useState<number | null>(null)
   return gameId ? <Game key={gameId} id={gameId} onBack={() => setGameId(null)} /> : <Week week={week} setWeek={setWeek} open={setGameId} />
 }
@@ -67,7 +68,7 @@ function Week({ week, setWeek, open }: { week: number | null; setWeek: (w: numbe
   if (!v || (week != null && v.week !== week)) return <Loading label="Reading the scores…" />
   const step = (d: number) => setWeek(Math.max(1, Math.min(18, v.week + d)))
   const arrow = (label: string, d: number, title: string) => (
-    <button onClick={() => step(d)} title={title} aria-label={title} disabled={v.week + d < 1 || v.week + d > 18} style={{ width: 40, height: 40, borderRadius: 20, background: 'var(--surf)', fontSize: 18, textAlign: 'center' }}>
+    <button onClick={() => step(d)} title={title} aria-label={title} disabled={v.week + d < 1 || v.week + d > 18} style={{ width: 40, height: 40, borderRadius: 6, background: 'var(--surf)', fontSize: 18, textAlign: 'center' }}>
       {label}
     </button>
   )
@@ -84,7 +85,8 @@ function Week({ week, setWeek, open }: { week: number | null; setWeek: (w: numbe
         <span className="small mute">{anyLive ? 'Live scores, updating as they play' : v.season}</span>
       </div>
       {v.games.length === 0 && <div className="mute">No games this week.</div>}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 12 }}>
+      {/* One game a row: the room goes to where it's played, the line and what's happening. */}
+      <div className="stack" style={{ gap: 8, maxWidth: 1100 }}>
         {v.games.map(g => (
           <GameCard key={g.id} g={g} mine={(mineByTeam.get(g.home) ?? 0) + (mineByTeam.get(g.away) ?? 0)} onClick={() => open(g.id)} />
         ))}
@@ -96,36 +98,95 @@ function Week({ week, setWeek, open }: { week: number | null; setWeek: (w: numbe
 /** "Q3 4:12" while it's on, "Final", or the kickoff. */
 const statusText = (g: NflScore) => (g.state === 'pre' ? kickoffText(g.kickoff) : [g.period, g.clock].filter(Boolean).join(' '))
 
-function GameCard({ g, mine, onClick }: { g: NflScore; mine: number; onClick: () => void }) {
-  const lead = g.state === 'pre' ? '' : g.homeScore > g.awayScore ? g.home : g.awayScore > g.homeScore ? g.away : ''
-  const side = (team: string, score: number, record: string) => (
-    <span className="row" style={{ gap: 10 }}>
-      <span style={{ width: 48, padding: '3px 0', borderRadius: 10, background: nflColor(team), color: '#fff', fontWeight: 700, fontSize: 13, textAlign: 'center' }}>{team}</span>
-      <span className="small mute num" style={{ flex: 1 }}>
-        {record}
-        {g.possession === team && <span title="Has the ball" style={{ marginLeft: 8, color: 'var(--acc)' }}>●</span>}
-      </span>
-      {g.state !== 'pre' && (
-        <span className="num" style={{ fontSize: 22, fontWeight: 700, color: g.state === 'done' && lead && lead !== team ? 'var(--mute)' : 'var(--ink)' }}>
-          {score}
-        </span>
-      )}
+/** An NFL team's logo from Sleeper's CDN; the old colour badge only if it doesn't load. */
+function TeamLogo({ team, size }: { team: string; size: number }) {
+  const [bad, setBad] = useState(false)
+  if (bad)
+    return (
+      <span style={{ width: size, padding: '3px 0', borderRadius: 4, background: nflColor(team), color: '#fff', fontWeight: 700, fontSize: Math.max(11, size * 0.3), textAlign: 'center', flex: 'none' }}>{team}</span>
+    )
+  return <img src={`https://sleepercdn.com/images/team_logos/nfl/${team.toLowerCase()}.png`} alt={team} width={size} height={size} draggable={false} onError={() => setBad(true)} style={{ flex: 'none', objectFit: 'contain' }} />
+}
+
+/** Timeouts left this half: three circles, filled for each one still in hand. */
+function Timeouts({ left, right }: { left: number; right?: boolean }) {
+  return (
+    <span className="row" style={{ gap: 4, justifyContent: right ? 'flex-end' : 'flex-start' }} role="img" aria-label={`${left} timeout${left === 1 ? '' : 's'} left`} title={`${left} timeout${left === 1 ? '' : 's'} left`}>
+      {[0, 1, 2].map(i => (
+        <span key={i} style={{ width: 8, height: 8, borderRadius: '50%', boxSizing: 'border-box', border: '1.5px solid var(--ink2)', background: i < left ? 'var(--ink2)' : 'transparent' }} />
+      ))}
     </span>
   )
+}
+
+function GameCard({ g, mine, onClick }: { g: NflScore; mine: number; onClick: () => void }) {
+  const lead = g.state === 'pre' ? '' : g.homeScore > g.awayScore ? g.home : g.awayScore > g.homeScore ? g.away : ''
+  const live = g.state === 'live'
+  const side = (team: string, score: number, record: string, where: 'home' | 'away') => {
+    const behind = g.state !== 'pre' && !!lead && lead !== team
+    return (
+      <span className="row" style={{ gap: 12, minHeight: 40 }}>
+        <TeamLogo team={team} size={36} />
+        <span className="cap" style={{ fontSize: 20, width: 46, color: behind ? 'var(--mute)' : 'var(--ink)' }}>
+          {team}
+        </span>
+        <span className="small mute num" style={{ flex: 1 }}>
+          {record}
+          {g.possession === team && (
+            <span title="Has the ball" style={{ marginLeft: 8, color: 'var(--acc)', fontWeight: 700 }}>
+              ● ball
+            </span>
+          )}
+        </span>
+        {live && g.timeouts && <Timeouts left={g.timeouts[where]} right />}
+        {g.state !== 'pre' && (
+          <span className="numx" style={{ width: 54, textAlign: 'right', fontSize: behind ? 24 : 32, color: behind ? 'var(--mute)' : 'var(--ink)' }}>
+            {score}
+          </span>
+        )}
+      </span>
+    )
+  }
+  const detail = (k: string, v: string) =>
+    v ? (
+      <span className="row small" style={{ gap: 8, minWidth: 0 }}>
+        <span className="label" style={{ width: 58, flex: 'none' }}>
+          {k}
+        </span>
+        <span className="trunc" style={{ color: 'var(--ink2)' }}>
+          {v}
+        </span>
+      </span>
+    ) : null
   return (
-    <button className="gcard" onClick={onClick} style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10, padding: 16, borderRadius: 18, textAlign: 'left', boxShadow: g.state === 'live' ? RING_SOFT : undefined }}>
-      <span className="row" style={{ gap: 8, justifyContent: 'space-between' }}>
-        <span className="small num" style={{ fontWeight: 700, color: g.state === 'live' ? 'var(--pos)' : 'var(--ink2)' }}>
-          {g.state === 'live' && '● '}
+    <button className="pblock" onClick={onClick} style={{ minHeight: 104, boxShadow: live ? RING_SOFT : undefined }}>
+      <span className="stack" style={{ flex: 'none', width: 132, justifyContent: 'center', gap: 4, padding: '0 16px', background: live ? 'var(--acc)' : 'var(--surf2)', color: live ? 'var(--acc-ink)' : 'var(--ink)' }}>
+        {live && (
+          <span className="cap" style={{ fontSize: 13 }}>
+            Live
+          </span>
+        )}
+        <span className="cap num" style={{ fontSize: g.state === 'pre' ? 17 : 22, lineHeight: 1.1 }}>
           {statusText(g)}
         </span>
-        <span className="small mute">{g.state === 'pre' ? [g.channel, g.line].filter(Boolean).join(' · ') : g.channel}</span>
+        <span className="small" style={{ fontWeight: 600, opacity: 0.8 }}>
+          {g.channel}
+        </span>
       </span>
-      {side(g.away, g.awayScore, g.awayRecord)}
-      {side(g.home, g.homeScore, g.homeRecord)}
-      <span className="row small" style={{ gap: 8, minHeight: 20, justifyContent: 'space-between' }}>
-        <span className="mute trunc">{g.situation}</span>
-        {mine > 0 && <span style={{ fontWeight: 700, color: 'var(--acc)', flex: 'none' }}>{mine} of yours</span>}
+      <span className="stack" style={{ flex: '1 1 360px', minWidth: 0, justifyContent: 'center', gap: 4, padding: '10px 18px' }}>
+        {side(g.away, g.awayScore, g.awayRecord, 'away')}
+        {side(g.home, g.homeScore, g.homeRecord, 'home')}
+      </span>
+      <span className="stack" style={{ flex: '1 1 300px', minWidth: 0, justifyContent: 'center', gap: 4, padding: '10px 18px', borderLeft: '2px solid var(--bg)' }}>
+        {live && detail('Now', [g.situation, g.redZone ? 'red zone' : ''].filter(Boolean).join(' · '))}
+        {detail('Where', g.venue)}
+        {detail('Weather', g.weather)}
+        {detail('Line', g.line)}
+        {mine > 0 && (
+          <span className="cap" style={{ fontSize: 15, color: 'var(--acc)' }}>
+            {mine} of yours playing
+          </span>
+        )}
       </span>
     </button>
   )
@@ -198,7 +259,7 @@ function Game({ id, onBack }: { id: string; onBack: () => void }) {
                   key={p.id}
                   className="gcard"
                   onClick={() => openPlayer(p.id, p.name)}
-                  style={{ minHeight: 56, padding: '8px 14px', borderRadius: 14, gap: 12, textAlign: 'left', boxShadow: own.mine(p.id) ? RING_SOFT : undefined }}
+                  style={{ minHeight: 56, padding: '8px 14px', borderRadius: 6, gap: 12, textAlign: 'left', boxShadow: own.mine(p.id) ? RING_SOFT : undefined }}
                 >
                   <Headshot id={p.id} name={p.name} size={36} />
                   <span className="stack" style={{ flex: 1, minWidth: 0, gap: 1 }}>
@@ -230,20 +291,28 @@ function Scoreboard({ g }: { g: NflScore }) {
   const side = (team: string, score: number, record: string, right: boolean) => (
     <div className="row" style={{ gap: 16, flex: 1, flexDirection: right ? 'row-reverse' : 'row', minWidth: 0 }}>
       <div className="stack" style={{ gap: 4, alignItems: right ? 'flex-end' : 'flex-start' }}>
-        <span style={{ padding: '4px 14px', borderRadius: 12, background: nflColor(team), color: '#fff', fontWeight: 700, fontSize: 18 }}>{team}</span>
+        <span className="row" style={{ gap: 10, flexDirection: right ? 'row-reverse' : 'row' }}>
+          <TeamLogo team={team} size={52} />
+          <span className="cap" style={{ fontSize: 26 }}>
+            {team}
+          </span>
+        </span>
         <span className="small mute num">
           {record}
           {g.possession === team && <span style={{ color: 'var(--acc)', marginLeft: 6 }}>● ball</span>}
         </span>
       </div>
-      <span className="num" style={{ fontSize: 48, fontWeight: 700, lineHeight: 1 }}>
-        {g.state === 'pre' ? '–' : score}
+      <span className="stack" style={{ gap: 6, alignItems: right ? 'flex-start' : 'flex-end' }}>
+        <span className="numx" style={{ fontSize: 60 }}>
+          {g.state === 'pre' ? '–' : score}
+        </span>
+        {g.timeouts && <Timeouts left={g.timeouts[right ? 'home' : 'away']} right={!right} />}
       </span>
     </div>
   )
   const qs = Math.max(g.quarters.home.length, g.quarters.away.length)
   return (
-    <div className="stack" style={{ gap: 14, padding: '22px 26px', borderRadius: 22, background: 'var(--card)' }}>
+    <div className="stack" style={{ gap: 14, padding: '22px 26px', borderRadius: 6, background: 'var(--card)' }}>
       <div className="row" style={{ gap: 20 }}>
         {side(g.away, g.awayScore, g.awayRecord, false)}
         <div className="stack" style={{ gap: 2, alignItems: 'center', flex: 'none', minWidth: 160 }}>
@@ -348,6 +417,8 @@ function Marker({ at, who, tone, size = 1, dim }: { at: { x: number; y: number; 
   const r = Math.max(17, Math.min(34, at.scale * 3.3)) * size
   const cy = at.y - r * 1.55
   const clip = `face-${who.id}-${Math.round(size * 100)}`
+  // Initials only when there is no picture: under a cut-out portrait they showed around the head.
+  const [bad, setBad] = useState(false)
   const initials = who.name
     .split(/\s+/)
     .map(w => w[0])
@@ -362,10 +433,13 @@ function Marker({ at, who, tone, size = 1, dim }: { at: { x: number; y: number; 
         <circle cx={at.x} cy={cy} r={r} />
       </clipPath>
       <circle cx={at.x} cy={cy} r={r} fill="var(--surf2)" />
-      <text x={at.x} y={cy} fontSize={r * 0.7} fontWeight={700} fill="var(--ink2)" textAnchor="middle" dominantBaseline="central">
-        {initials}
-      </text>
-      <image href={headshotUrl(who.id)} x={at.x - r} y={cy - r} width={r * 2} height={r * 2} preserveAspectRatio="xMidYMin slice" clipPath={`url(#${clip})`} />
+      {bad ? (
+        <text x={at.x} y={cy} fontSize={r * 0.7} fontWeight={700} fill="var(--ink2)" textAnchor="middle" dominantBaseline="central">
+          {initials}
+        </text>
+      ) : (
+        <image href={headshotUrl(who.id)} x={at.x - r} y={cy - r} width={r * 2} height={r * 2} preserveAspectRatio="xMidYMin slice" clipPath={`url(#${clip})`} onError={() => setBad(true)} />
+      )}
       <circle cx={at.x} cy={cy} r={r} fill="none" stroke={tone} strokeWidth={3.5} />
     </g>
   )
@@ -391,7 +465,7 @@ function Field({ g, play, following, onFollow }: { g: NflScore; play: NflPlay | 
   const cap = play ? [play.period, play.clock, downText(play), from != null ? `at ${spotText(from, g.home, g.away)}` : ''].filter(Boolean).join(' · ') : ''
   return (
     <section className="stack" style={{ gap: 10, minWidth: 0 }}>
-      <svg viewBox={`0 0 ${CAM.width} ${CAM.height}`} style={{ width: '100%', height: 'auto', borderRadius: 18, background: 'var(--card)', display: 'block' }} role="img" aria-label={play ? play.text : 'The field'}>
+      <svg viewBox={`0 0 ${CAM.width} ${CAM.height}`} style={{ width: '100%', height: 'auto', borderRadius: 6, background: 'var(--card)', display: 'block' }} role="img" aria-label={play ? play.text : 'The field'}>
         <defs>
           <linearGradient id="turf-light" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0" stopColor="#000" stopOpacity={dark ? 0.38 : 0.22} />
@@ -451,7 +525,7 @@ function PlayRow({ p, g, on, mine, onPick }: { p: NflPlay; g: NflScore; on: bool
         <span className="mute" style={{ width: 70, flex: 'none' }}>
           {p.period} {p.clock}
         </span>
-        {p.team && <span style={{ padding: '1px 8px', borderRadius: 8, background: nflColor(p.team), color: '#fff', fontWeight: 700, fontSize: 11 }}>{p.team}</span>}
+        {p.team && <span style={{ padding: '1px 8px', borderRadius: 4, background: nflColor(p.team), color: '#fff', fontWeight: 700, fontSize: 11 }}>{p.team}</span>}
         <span className="mute trunc" style={{ flex: 1 }}>
           {where}
         </span>
@@ -465,7 +539,7 @@ function PlayRow({ p, g, on, mine, onPick }: { p: NflPlay; g: NflScore; on: bool
       {p.players.length > 0 && (
         <span className="row small num" style={{ gap: 6, flexWrap: 'wrap' }}>
           {p.players.map(x => (
-            <span key={x.id} style={{ padding: '2px 8px', borderRadius: 8, background: mine(x.id) ? 'var(--acc-tint)' : 'var(--surf2)', color: mine(x.id) ? 'var(--acc)' : 'var(--ink2)', fontWeight: 600 }}>
+            <span key={x.id} style={{ padding: '2px 8px', borderRadius: 4, background: mine(x.id) ? 'var(--acc-tint)' : 'var(--surf2)', color: mine(x.id) ? 'var(--acc)' : 'var(--ink2)', fontWeight: 600 }}>
               {x.name} {signed(x.points)}
             </span>
           ))}
@@ -473,7 +547,7 @@ function PlayRow({ p, g, on, mine, onPick }: { p: NflPlay; g: NflScore; on: bool
       )}
     </>
   )
-  const style = { flexDirection: 'column' as const, alignItems: 'flex-start' as const, gap: 6, padding: '10px 14px', borderRadius: 14, minHeight: 0, boxShadow: on ? RING_SOFT : undefined }
+  const style = { flexDirection: 'column' as const, alignItems: 'flex-start' as const, gap: 6, padding: '10px 14px', borderRadius: 6, minHeight: 0, boxShadow: on ? RING_SOFT : undefined }
   return onPick ? (
     <button className="gcard" onClick={onPick} title="Show this play on the field" style={style}>
       {body}

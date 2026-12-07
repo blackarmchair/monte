@@ -432,8 +432,10 @@ function WinBar({ a, b }: { a: MatchSide; b: MatchSide }) {
   const pa = Math.round(a.winPct * 100)
   const lead = a.winPct >= b.winPct
   return (
-    <View style={{ height: 8, borderRadius: 4, backgroundColor: t.surf2, overflow: 'hidden', flexDirection: 'row' }}>
-      <View style={{ width: `${pa}%`, backgroundColor: lead ? t.pos : t.mute }} />
+    // Each side's share from its own end: the favourite's in green, the other's in the brand orange.
+    <View style={{ height: 10, borderRadius: 3, overflow: 'hidden', flexDirection: 'row' }} accessibilityLabel={`${pa}% to ${100 - pa}%`}>
+      <View style={{ width: `${pa}%`, backgroundColor: lead ? t.pos : t.acc }} />
+      <View style={{ flex: 1, backgroundColor: lead ? t.acc : t.pos }} />
     </View>
   )
 }
@@ -470,7 +472,7 @@ function StarterRows({ a, b, live }: { a: MatchSide; b: MatchSide; live: boolean
         disabled={empty}
         onPress={() => openPlayer(p.id, p.name)}
         style={({ pressed }) => [
-          { flex: 1, minWidth: 0, flexDirection: right ? 'row-reverse' : 'row', alignItems: 'center', gap: 6, paddingVertical: 7, paddingHorizontal: 8, borderRadius: 10, backgroundColor: t.bg },
+          { flex: 1, minWidth: 0, flexDirection: right ? 'row-reverse' : 'row', alignItems: 'center', gap: 6, paddingVertical: 7, paddingHorizontal: 8, borderRadius: 6, backgroundColor: t.bg },
           pressed && { opacity: 0.8 },
         ]}
       >
@@ -700,9 +702,10 @@ function TradeCard({ t: tx, onAnswered, marked, onMark }: { t: TradeTx; onAnswer
       {marking && onMark && <MarkRow onMark={onMark} onClose={() => setMarking(false)} />}
       {sides.map(s => (
         <View key={s.rosterId} style={{ gap: 6 }}>
-          <Row gap={10}>
-            <TeamAvatar rid={s.rosterId} name={teamName(s.rosterId)} size={28} />
-            <T v="bold" size={15} lines={1} style={{ flexShrink: 1 }}>
+          {/* Who gets it: a band of its own, so the team's avatar can't be read as one of the assets. */}
+          <Row gap={10} style={{ paddingVertical: 7, paddingHorizontal: 9, marginBottom: 2, borderRadius: 6, backgroundColor: t.bg }}>
+            <TeamAvatar rid={s.rosterId} name={teamName(s.rosterId)} size={26} />
+            <T v="cap" size={16} lines={1} style={{ flexShrink: 1 }}>
               {s.rosterId === me ? 'You get' : `${teamName(s.rosterId)} gets`}
             </T>
           </Row>

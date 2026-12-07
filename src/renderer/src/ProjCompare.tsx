@@ -24,7 +24,7 @@ export function ProjCompare({ c, note, here }: { c: Comparison | null; note?: st
   )
   const diff = (a: number | null, b: number | null) => (a == null || b == null ? null : a - b)
   return (
-    <div className="stack" style={{ gap: 14, padding: 16, borderRadius: 16, background: 'var(--surf)' }}>
+    <div className="stack" style={{ gap: 14, padding: 16, borderRadius: 6, background: 'var(--surf)' }}>
       {note && <span className="small mute">{note}</span>}
       <div style={{ display: 'grid', gridTemplateColumns: 'auto minmax(0,1fr) minmax(0,1fr)', columnGap: 16, rowGap: 6, alignItems: 'baseline' }}>
         <span />

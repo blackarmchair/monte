@@ -35,6 +35,12 @@ export type NflScore = {
   line: string
   /** points by quarter, overtime last when there was one */
   quarters: { home: number[]; away: number[] }
+  /** timeouts left this half, 0 to 3; null outside a live game or when the feed doesn't say */
+  timeouts: { home: number; away: number } | null
+  /** "Gillette Stadium, Foxborough"; '' when the feed has none */
+  venue: string
+  /** "Light rain, 41°" for a game not yet played outdoors; '' otherwise */
+  weather: string
 }
 
 export type PlayPlayer = { id: string; name: string; points: number }
@@ -130,6 +136,9 @@ export function slimScore(raw: any): NflScore | null {
   const spread = m.spread && typeof m.spread === 'object' ? m.spread : null
   const fav = spread ? [home, away].find(t => (n(spread[t]) ?? 0) < 0) : undefined
   const live = state === 'live'
+  const used = (v: unknown) => (n(v) == null ? null : Math.max(0, Math.min(3, 3 - n(v)!)))
+  const stadium = m.stadium_details && typeof m.stadium_details === 'object' ? m.stadium_details : null
+  const temp = n(m.forecast_temp_high)
   const clock = s(m.time_remaining).replace(/^0(\d:)/, '$1')
   return {
     id: String(raw.game_id),
@@ -150,6 +159,9 @@ export function slimScore(raw: any): NflScore | null {
     channel: s(m.channel),
     line: fav ? `${fav} ${spread[fav]}` : '',
     quarters: { home: quarters('home'), away: quarters('away') },
+    timeouts: live && used(m.home_used_timeouts) != null && used(m.away_used_timeouts) != null ? { home: used(m.home_used_timeouts)!, away: used(m.away_used_timeouts)! } : null,
+    venue: stadium ? [s(stadium.name), s(stadium.city)].filter(Boolean).join(', ') : '',
+    weather: state === 'pre' && stadium && s(stadium.type) !== 'dome' ? [s(m.forecast_description), temp != null ? `${Math.round(temp)}°` : ''].filter(Boolean).join(', ') : '',
   }
 }
 
@@ -227,6 +239,13 @@ export function slimPlays(raw: unknown, o: { home: string; away: string; scoring
     .sort((a, b) => b.seq - a.seq)
 }
 
+/** Just a game's plays, for the big-play watch: it polls, so it asks for nothing else. */
+export const playsQuery = (season: string, gameId: string) => ({
+  operationName: 'plays',
+  variables: {},
+  query: `query plays { plays(sport: "nfl", season_type: "regular", season: ${q(season)}, game_id: ${q(gameId)}) { play_id sequence metadata play_stats { player_id stats } } }`,
+})
+
 const DOWNS = ['1st', '2nd', '3rd', '4th']
 /** "3rd & 4"; '' for a kickoff, a try and anything else without a down. */
 export const downText = (p: Pick<NflPlay, 'down' | 'distance'>) => (p.down && DOWNS[p.down - 1] && p.distance != null ? `${DOWNS[p.down - 1]} & ${p.distance}` : '')
@@ -271,4 +290,45 @@ export function kickoffText(ms: number): string {
   if (!ms) return ''
   const d = new Date(ms)
   return `${d.toLocaleDateString([], { weekday: 'short' })} ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+}
+
+/** A team's game as one line under a player: while it's on, the score, the clock and the down
+ *  ("NE 23, BUF 20 · Q4 1:52 · 1st & 10 at BUF 30"); then how it went for his team and the
+ *  score ("W · WAS 27, TEN 20"); before it,
+ *  "Sun 1:00 PM · at SEA". '' on a bye or when the game wasn't read. `games` is the week by team;
+ *  `game` is what a tap on the line should open. */
+export function gameLine(team: string | null | undefined, games: Record<string, NflScore>): { text: string; live: boolean; game: { id: string; title: string } | null } {
+  const g = team ? games[team] : undefined
+  if (!g || !team) return { text: '', live: false, game: null }
+  const game = { id: g.id, title: `${g.away} @ ${g.home}` }
+  if (g.state === 'pre') return { text: `${kickoffText(g.kickoff)} · ${g.home === team ? `vs ${g.away}` : `at ${g.home}`}`, live: false, game }
+  const score = `${g.away} ${g.awayScore}, ${g.home} ${g.homeScore}`
+  if (g.state === 'live') return { text: [score, [g.period, g.clock].filter(Boolean).join(' '), g.situation].filter(Boolean).join(' · '), live: true, game }
+  // The letter says it's over: no "Final" beside it.
+  return { text: `${wonOrLost(g, team)} · ${score}`, live: false, game }
+}
+
+/** How a finished game went for `team`: W, L, or T. */
+const wonOrLost = (g: NflScore, team: string) => {
+  const [us, them] = g.home === team ? [g.homeScore, g.awayScore] : [g.awayScore, g.homeScore]
+  return us > them ? 'W' : us < them ? 'L' : 'T'
+}
+
+/** The same in a few characters, for half a matchup row: while it's on his team's score first, then
+ *  the clock ("23-20 Q4 1:52"); after it how it went for his team, "W 23-20" (the letter says it's over); else "Sun 1:00 PM", "Bye". */
+export function gameShort(team: string, state: 'pre' | 'live' | 'done' | 'bye' | 'empty', games: Record<string, NflScore>): string {
+  const g = games[team]
+  if (state === 'bye') return 'Bye'
+  if (!g) return state === 'live' ? 'Live' : state === 'done' ? 'Final' : ''
+  if (g.state === 'pre') return kickoffText(g.kickoff)
+  const [us, them] = g.home === team ? [g.homeScore, g.awayScore] : [g.awayScore, g.homeScore]
+  // No separator: half a phone row is about thirteen characters wide.
+  return g.state === 'live' ? `${us}-${them} ${[g.period, g.clock].filter(Boolean).join(' ')}` : `${wonOrLost(g, team)} ${us}-${them}`
+}
+
+/** A week's games by team, home and away alike. */
+export function gamesByTeam(games: NflScore[]): Record<string, NflScore> {
+  const out: Record<string, NflScore> = {}
+  for (const g of games) out[g.home] = out[g.away] = g
+  return out
 }

@@ -12,7 +12,7 @@ import { readTradeBlock } from './sleeperBlock'
 import { ownedPicks, pickOwners } from './picks'
 import { buildRanks, boardIndex } from './ranks'
 import { rosterSig, simCacheKey, simResultFresh } from './simCache'
-import { findDms, readMarkers, type Chat, type Read, type WatchedUser } from './presence'
+import { findDms, readMarkers, snowflakeAfter, type Chat, type Read, type WatchedUser } from './presence'
 import { buildTradeDm, postTradeDm } from './sleeperTradeDm'
 import { fetchDms, fetchLeagueThreads, fetchThread, markRead, sendMessage, setReaction, sortThreads, withOfferStates, type ChatInbox, type ChatMessage, type ChatPage, type ChatRef, type ChatThread, type LeagueOffers } from './chat'
 import { addFreeAgent, bidProblem, cancelClaim, claimProblem, irProblem, isOnWaivers, liveRosters, moveIr, submitClaim, updateClaimBid, type AddResult, type ClaimRef, type IrMove, type WaiverClaim } from './sleeperWaivers'
@@ -24,10 +24,11 @@ import { buildTrades, fromFantasyCalc, type FcRow, type Market } from './trades'
 import { ktcTier, parseKtc, type KtcRow } from './ktc'
 import { buildSchedule, regularWeeks, type LeagueSchedule } from './schedule'
 import { teamWeeks, type NflGame } from './nflSchedule'
-import { buildLeagueWeek, fetchPending, normaliseTrade, type LeagueTrades, type LeagueWeek } from './leagueWeek'
-import { SLEEPER_GRAPHQL, SleeperAuthError, type TradeProposal } from './sleeperTrade'
+import { buildLeagueWeek, fetchPending, normaliseTrade, type LeagueTrades, type LeagueWeek, type TradeTx } from './leagueWeek'
+import { readToken, SLEEPER_GRAPHQL, SleeperAuthError, type TradeProposal } from './sleeperTrade'
 import { playerNewsQuery, slimNews, type NewsItem } from './playerNews'
-import { gamePlayers, gameQuery, scoresQuery, slimPlays, slimScore, slimScores, type NflGameView, type NflWeekView } from './nflLive'
+import { bigPlaysIn, type BigPlay, type BigPlayMode, type WatchedLeague } from './bigPlays'
+import { gamePlayers, gameQuery, playsQuery, scoresQuery, slimPlays, slimScore, slimScores, type NflGameView, type NflWeekView } from './nflLive'
 import { FC_SCORING } from './tradeMath'
 import { crawlManager, createLimiter, type ScoutHost } from './scout/crawl'
 import { buildEvents } from './scout/events'
@@ -488,7 +489,7 @@ export function createMonteService(host: Host) {
       const id = String(r.player_id)
       if (r.stats) lines[id] = r.stats
       const p = r.player ?? {}
-      players[id] = { name: `${p.first_name ?? ''} ${p.last_name ?? ''}`.trim() || id, team: p.team ?? r.team ?? null, injury: p.injury_status ?? null }
+      players[id] = { name: `${p.first_name ?? ''} ${p.last_name ?? ''}`.trim() || id, team: p.team ?? r.team ?? null, injury: p.injury_status ?? null, pos: p.position ?? null }
     }
     const entry = { at: Date.now(), lines, players }
     projMem.set(key, entry)
@@ -543,6 +544,36 @@ export function createMonteService(host: Host) {
     const [leagues, settings] = await Promise.all([sleeper<any[]>(`/user/${userId}/leagues/nfl/${season}`), host.settings()])
     const hidden = new Set(settings.hiddenLeagues ?? [])
     return (leagues ?? []).filter(l => !hidden.has(String(l.league_id)))
+  }
+
+  // The big-play watch polls every half minute through a slate, so what moves slowly is kept: the
+  // NFL week for ten minutes, and each league's lineup for five (a starter locks at his kickoff).
+  let watchState: { at: number; season: string; week: number } | null = null
+  let watchLeagues: { at: number; key: string; leagues: WatchedLeague[] } | null = null
+  /** games that were live at the last look: read once more after the whistle, for a last-play score */
+  let watchLive = new Set<string>()
+  async function watchedLeagues(userId: string, season: string, week: number, whole: boolean): Promise<WatchedLeague[]> {
+    const key = `${userId}|${season}|${week}|${whole}|${((await host.settings()).hiddenLeagues ?? []).join(',')}`
+    if (watchLeagues && watchLeagues.key === key && Date.now() - watchLeagues.at < 5 * 60 * 1000) return watchLeagues.leagues
+    const leagues = (await shownLeagues(userId, season)).filter(l => l.status === 'in_season' || l.status === 'post_season')
+    const out: WatchedLeague[] = []
+    let failed = false
+    for (const league of leagues) {
+      try {
+        const [rosters, matchups] = await Promise.all([sleeper<any[]>(`/league/${league.league_id}/rosters`), sleeper<any[]>(`/league/${league.league_id}/matchups/${week}`)])
+        const mine = (rosters ?? []).find(r => r.owner_id === userId || (r.co_owners ?? []).includes(userId))
+        const side = mine && (matchups ?? []).find(m => m.roster_id === mine.roster_id)
+        // No matchup row (a bye week in the playoffs, a league that's finished): nobody is playing for you there.
+        if (!side) continue
+        const ids = ((whole ? side.players : side.starters) ?? []).map(String).filter((id: string) => id && id !== '0')
+        out.push({ leagueId: String(league.league_id), leagueName: String(league.name ?? 'your league'), scoring: league.scoring_settings ?? {}, ids })
+      } catch {
+        failed = true
+      }
+    }
+    // A league that failed to load is asked again at the next look, not in five minutes.
+    if (!failed) watchLeagues = { at: Date.now(), key, leagues: out }
+    return out
   }
 
   async function league4(leagueId: string, traded = true) {
@@ -651,6 +682,42 @@ export function createMonteService(host: Host) {
         players: gamePlayers(rows, gameId, scoring, meta),
         asOf: new Date().toISOString(),
       }
+    },
+
+    /**
+     * Big plays in the games on now by players you start (or roster), for notifications, with
+     * whether a game of theirs is live (`watching`: look again in half a minute) and when the next
+     * one kicks off. All public reads: the week's scores, then one plays read per live game of yours.
+     */
+    async bigPlays(userId: string, mode: BigPlayMode, hideNames: boolean): Promise<{ plays: BigPlay[]; watching: boolean; nextKickoff: number | null }> {
+      if (mode === 'off') return { plays: [], watching: false, nextKickoff: null }
+      if (!watchState || Date.now() - watchState.at > 10 * 60 * 1000) {
+        const state = await sleeper<any>('/state/nfl')
+        watchState = { at: Date.now(), season: String(state.league_season || state.season), week: Math.max(1, Math.min(18, Number(state.display_week || state.week) || 1)) }
+      }
+      const { season, week } = watchState
+      const games = slimScores((await sleeperPublic(scoresQuery(season, week), 'scores')).scores)
+      const upcoming = games.filter(g => g.state !== 'done')
+      if (!upcoming.length && !watchLive.size) return { plays: [], watching: false, nextKickoff: null }
+      const [leagues, { players }] = await Promise.all([watchedLeagues(userId, season, week, mode === 'roster'), projectionsFor(season, week)])
+      const teams = new Set<string>()
+      // A team defense's id is its team.
+      for (const l of leagues) for (const id of l.ids) teams.add(players[id]?.team ?? (/^[A-Z]{2,3}$/.test(id) ? id : ''))
+      const mine = games.filter(g => teams.has(g.home) || teams.has(g.away))
+      const live = mine.filter(g => g.state === 'live')
+      const read = mine.filter(g => g.state === 'live' || watchLive.has(g.id))
+      watchLive = new Set(live.map(g => g.id))
+      const now = Date.now()
+      const found = await Promise.all(
+        read.map(g =>
+          sleeperPublic(playsQuery(season, g.id), 'play-by-play').then(
+            d => bigPlaysIn(d.plays, { leagues, players, mode, now, hideNames }),
+            () => [] as BigPlay[],
+          ),
+        ),
+      )
+      const next = mine.filter(g => g.state === 'pre' && g.kickoff > 0).map(g => g.kickoff)
+      return { plays: found.flat(), watching: live.length > 0, nextKickoff: next.length ? Math.min(...next) : null }
     },
 
     async findUser(username: string) {
@@ -979,6 +1046,25 @@ export function createMonteService(host: Host) {
       if (!token) return { pending: null, pendingNote: 'Connect Sleeper in Settings to see your open offers.', recent }
       try {
         const pending = (await fetchPending(leagueId, legs, token)).map(norm).sort((a, b) => b.created - a.created)
+        // Seen: on offers you sent, has each partner read your DM with them since? Best effort.
+        const me = readToken(token)?.userId ?? null
+        const mine = me ? rosterOf.get(me) ?? null : null
+        const sent = pending.filter(t => mine != null && t.creator === mine)
+        if (me && sent.length) {
+          const ownerOf = new Map<number, string>(rosters.filter((r: any) => r.owner_id).map((r: any) => [r.roster_id, String(r.owner_id)]))
+          const partners = (t: TradeTx) => t.sides.map(x => x.rosterId).filter(r => r !== mine).map(r => ownerOf.get(r)).filter((u): u is string => !!u)
+          try {
+            const ids = [...new Set(sent.flatMap(partners))]
+            const dms = await findDms(me, ids, token)
+            const reads = await readMarkers(Object.values(dms).map(id => ({ type: 'dm' as const, id, label: '', leagueId: null })), new Set(ids), token)
+            const lastRead = new Map(reads.map(r => [r.userId, r.lastRead]))
+            // A transaction's id and a message's are both Sleeper snowflakes, so they order in time.
+            for (const t of sent) t.seen = partners(t).length > 0 && partners(t).every(u => !!lastRead.get(u) && snowflakeAfter(lastRead.get(u)!, t.id))
+          } catch (e) {
+            if (e instanceof SleeperAuthError) throw e
+            for (const t of sent) t.seen = null
+          }
+        }
         return { pending, pendingNote: null, recent }
       } catch (e) {
         const note = e instanceof SleeperAuthError ? 'Sleeper refused the saved token, so open offers are hidden. Connect Sleeper again in Settings.' : `Couldn’t read open offers: ${e instanceof Error ? e.message : String(e)}`

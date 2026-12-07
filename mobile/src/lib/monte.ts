@@ -4,6 +4,7 @@
 import { ENGINE_DEADLINE_MS, ENGINE_TIMEOUT_MESSAGE, withDeadline } from '@monte/core/deadline'
 import { runEngineJob, type EngineJob } from '@monte/core/engine'
 import { alertMessages, diffAlerts, offerExpiryAlerts, type Message } from '@monte/core/alerts'
+import { diffBigPlays } from '@monte/core/bigPlays'
 import { diffOffers, type FoundOffer } from '@monte/core/offerWatch'
 import { diffPresence, presenceMessage } from '@monte/core/presence'
 import { createMonteService, DEFAULT_SETTINGS, toResult } from '@monte/core/service'
@@ -290,6 +291,21 @@ export const monte = {
     const { fresh, seen } = diffAlerts(all, s.seenAlerts ?? [])
     if (fresh.length) await saveSettings({ seenAlerts: seen })
     return alertMessages(fresh)
+  },
+
+  /**
+   * Big plays by your starters not yet announced, as messages, with whether a game of theirs is on
+   * (`watching`) and when the next kicks off. Rides the alerts switch, but needs no Sleeper session:
+   * the play feed is public. Throws when Sleeper can't be reached.
+   */
+  async newBigPlays(): Promise<{ messages: Message[]; watching: boolean; nextKickoff: number | null }> {
+    const s = await loadSettings()
+    const mode = s.bigPlays ?? 'starters'
+    if (!s.notifyOffers || !s.userId || mode === 'off') return { messages: [], watching: false, nextKickoff: null }
+    const found = await service.bigPlays(s.userId, mode, !!s.hideNames)
+    const { fresh, seen } = diffBigPlays(found.plays, (await loadSettings()).seenBigPlays ?? [])
+    if (fresh.length) await saveSettings({ seenBigPlays: seen })
+    return { messages: fresh.map(b => ({ title: b.title, body: b.body, leagueId: b.leagueId })), watching: found.watching, nextKickoff: found.nextKickoff }
   },
 
   /**

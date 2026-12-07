@@ -21,7 +21,7 @@ export type Alert = {
 export type Message = { title: string; body: string; leagueId: string }
 
 /** What a check needs to know about a player: from the week's projections, which carry fresh injury tags. */
-export type WeekPlayer = { name: string; team: string | null; injury: string | null }
+export type WeekPlayer = { name: string; team: string | null; injury: string | null; pos?: string | null }
 
 /** By team, then week: the game's status. A team with no entry for a week is on bye. */
 export type Games = Record<string, Record<number, string>>

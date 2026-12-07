@@ -192,9 +192,9 @@ function DropRow({ label, sub, on, onPress }: { label: string; sub: string; on: 
       onPress={onPress}
       accessibilityRole="radio"
       accessibilityState={{ checked: on }}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, paddingHorizontal: 14, borderRadius: 14, backgroundColor: on ? t.accTint : t.surf2 }}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, paddingHorizontal: 14, borderRadius: 6, backgroundColor: on ? t.accTint : t.surf2 }}
     >
-      <View style={{ width: 18, height: 18, borderRadius: 9, borderWidth: 2, borderColor: on ? t.acc : t.mute, alignItems: 'center', justifyContent: 'center' }}>{on && <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: t.acc }} />}</View>
+      <View style={{ width: 18, height: 18, borderRadius: 4, borderWidth: 2, borderColor: on ? t.acc : t.mute, alignItems: 'center', justifyContent: 'center' }}>{on && <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: t.acc }} />}</View>
       <View style={{ flex: 1 }}>
         <T v="bold" size={15}>
           {label}

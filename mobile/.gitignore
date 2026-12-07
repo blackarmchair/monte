@@ -40,3 +40,6 @@ yarn-error.*
 /ios
 /android
 *.keystore
+
+# local native modules: Gradle output
+/modules/*/android/build/

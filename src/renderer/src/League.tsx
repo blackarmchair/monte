@@ -17,7 +17,7 @@ const SORTS: Array<{ value: Sort; label: string }> = [
   { value: 'record', label: 'Record' },
 ]
 
-type Tab = 'week' | 'standings' | 'matchups' | 'schedule' | 'trades'
+type Tab = 'week' | 'standings' | 'matchups' | 'trades'
 
 // The tab last shown, so Back from a team (or a trip to another section) lands where you left.
 let lastTab: Tab = 'week'
@@ -35,11 +35,10 @@ export default function League() {
           { value: 'week', label: 'This week' },
           { value: 'standings', label: 'Standings' },
           { value: 'matchups', label: 'Matchups' },
-          { value: 'schedule', label: 'Schedule' },
           { value: 'trades', label: 'Trades' },
         ]}
       />
-      {tab === 'week' ? <ThisWeek onTrades={() => setTab('trades')} /> : tab === 'standings' ? <Standings /> : tab === 'matchups' ? <Matchups /> : tab === 'schedule' ? <Schedule onMatchups={() => setTab('matchups')} /> : <Trades />}
+      {tab === 'week' ? <ThisWeek onTrades={() => setTab('trades')} /> : tab === 'standings' ? <Standings /> : tab === 'matchups' ? <Schedule /> : <Trades />}
     </div>
   )
 }

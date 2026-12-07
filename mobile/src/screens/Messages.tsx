@@ -121,7 +121,7 @@ function ThreadRow({ t: th, unread, hide, onPress }: { t: ChatThread; unread: nu
           )}
           {unread > 0 &&
             (th.type === 'league' ? (
-              <View style={{ minWidth: 20, height: 20, paddingHorizontal: 6, borderRadius: 10, backgroundColor: t.acc, alignItems: 'center', justifyContent: 'center' }}>
+              <View style={{ minWidth: 20, height: 20, paddingHorizontal: 6, borderRadius: 6, backgroundColor: t.acc, alignItems: 'center', justifyContent: 'center' }}>
                 <T v="bold" size={11} color={t.accInk}>
                   {unread}
                 </T>

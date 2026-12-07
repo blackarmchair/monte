@@ -95,7 +95,7 @@ function PlayerBody({ id, fallbackName }: { id: string; fallbackName: string }) 
           </T>
           <Row gap={8} wrap>
             {!!nfl && (
-              <View style={{ paddingHorizontal: 10, paddingVertical: 3, borderRadius: 12, backgroundColor: nflColor(t, nfl) }}>
+              <View style={{ paddingHorizontal: 10, paddingVertical: 3, borderRadius: 6, backgroundColor: nflColor(t, nfl) }}>
                 <Text style={{ fontFamily: font.sansBold, fontSize: 13, color: '#fff' }}>{nfl}</Text>
               </View>
             )}
@@ -103,7 +103,7 @@ function PlayerBody({ id, fallbackName }: { id: string; fallbackName: string }) 
             {!!hurt && <Tag label={hurt} tone="warn" />}
           </Row>
           {!!boardText && (
-            <View style={{ alignSelf: 'flex-start', paddingHorizontal: 12, paddingVertical: 5, borderRadius: 12, backgroundColor: board ? t.acc : t.surf2 }}>
+            <View style={{ alignSelf: 'flex-start', paddingHorizontal: 12, paddingVertical: 5, borderRadius: 6, backgroundColor: board ? t.acc : t.surf2 }}>
               <Text style={{ fontFamily: font.sansBold, fontSize: 15, color: board ? t.accInk : t.mute }}>{boardText}</Text>
             </View>
           )}
@@ -363,7 +363,7 @@ function NflSchedule({ p }: { p: PlayerInfo }) {
             <View
               key={w.week}
               style={[
-                { width: CW, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 12, gap: 1 },
+                { width: CW, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 6, gap: 1 },
                 bye ? { borderWidth: 1, borderColor: t.surf2 } : { backgroundColor: w.week === next ? t.surf2 : t.surf },
                 w.week === next ? ring(t, true) : null,
               ]}
@@ -400,7 +400,7 @@ function StatsTab({ p }: { p: PlayerInfo }) {
   }, [p.id, season]) // eslint-disable-line react-hooks/exhaustive-deps
   const log = logs[season]
   const tb = gameTable(p.pos, log?.ok ? log.value : [])
-  const cell = { height: 36, borderRadius: 8, alignItems: 'center' as const, justifyContent: 'center' as const }
+  const cell = { height: 36, borderRadius: 4, alignItems: 'center' as const, justifyContent: 'center' as const }
   const CW = 46 // each stat column; the block scrolls sideways past the screen edge
   const gap = 5
   const label = { textAlign: 'center' as const, fontFamily: font.sansSemi, fontSize: 11, letterSpacing: 0.66, color: t.mute }

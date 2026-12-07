@@ -26,6 +26,8 @@ export type MatchSide = {
   /** 0..1 */
   winPct: number
   starters: MatchPlayer[]
+  /** everyone else on the roster this week (bench, IR, taxi), best projection first; absent on older data */
+  bench?: MatchPlayer[]
 }
 
 export type Matchup = { id: number; sides: [MatchSide, MatchSide] }
@@ -53,6 +55,10 @@ export type TradeTx = {
   consenters: number[]
   /** what each roster receives */
   sides: Array<{ rosterId: number; players: TradeAssetMove[]; picks: TradePickMove[] }>
+  /** on an open offer you sent: whether every other manager in it has read your DM with them since it
+   *  went out (Sleeper has no "viewed" flag on an offer; its DM about the offer is the nearest sign).
+   *  null when that couldn't be read; absent on anything else. */
+  seen?: boolean | null
 }
 
 export type LeagueTrades = {
@@ -128,7 +134,7 @@ export function buildLeagueWeek(o: {
     return s == null ? 'bye' : s === 'complete' ? 'done' : s === 'in_game' ? 'live' : 'pre'
   }
   const side = (m: any) => {
-    const starters: MatchPlayer[] = (m.starters ?? []).map((raw: any) => {
+    const player = (raw: any): MatchPlayer => {
       const id = String(raw ?? '0')
       if (id === '0') return { id, name: 'Empty', pos: '', team: '', points: 0, proj: 0, state: 'empty' as const }
       const p = o.meta[id]
@@ -136,7 +142,13 @@ export function buildLeagueWeek(o: {
       const points = Number(m.players_points?.[id] ?? 0)
       const state = o.pregame ? 'pre' : team ? stateOf(team) : 'bye'
       return { id, name: nameOf(id, p), pos: p?.position ?? '', team, points, proj: leagueScore(o.projections[id], scoring), state }
-    })
+    }
+    const starters: MatchPlayer[] = (m.starters ?? []).map(player)
+    const starting = new Set(starters.map(s => s.id))
+    const bench: MatchPlayer[] = (m.players ?? [])
+      .filter((id: any) => id != null && !starting.has(String(id)))
+      .map(player)
+      .sort((a: MatchPlayer, b: MatchPlayer) => b.proj - a.proj || b.points - a.points)
     let mean = 0
     let v = 0
     for (const s of starters) {
@@ -146,7 +158,7 @@ export function buildLeagueWeek(o: {
     }
     const n = names.get(m.roster_id)
     return {
-      side: { rosterId: m.roster_id, team: n?.name ?? `Roster ${m.roster_id}`, avatar: n?.avatar ?? null, points: Number(m.points ?? 0), projected: Math.round(mean * 10) / 10, winPct: 0.5, starters },
+      side: { rosterId: m.roster_id, team: n?.name ?? `Roster ${m.roster_id}`, avatar: n?.avatar ?? null, points: Number(m.points ?? 0), projected: Math.round(mean * 10) / 10, winPct: 0.5, starters, bench },
       v,
     }
   }

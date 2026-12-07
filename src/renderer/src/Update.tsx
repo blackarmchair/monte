@@ -35,7 +35,7 @@ export function UpdateCard() {
   if (!u?.version || !['available', 'downloading', 'ready', 'error'].includes(u.status)) return null
   const go = action(u)
   return (
-    <div className="stack" style={{ gap: 8, padding: 12, marginBottom: 6, borderRadius: 14, background: 'var(--surf2)' }}>
+    <div className="stack" style={{ gap: 8, padding: 12, marginBottom: 6, borderRadius: 6, background: 'var(--surf2)' }}>
       <span style={{ fontWeight: 700, fontSize: 14 }}>
         {u.status === 'ready' ? `Monte ${u.version} is ready` : u.status === 'downloading' ? `Downloading ${u.version}` : `Monte ${u.version} is out`}
       </span>
@@ -61,7 +61,7 @@ export function UpdateRow() {
     : 'Monte checks for updates when it opens.'
   const go = action(u)
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '14px 18px', borderRadius: 18, background: 'var(--surf)' }}>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '14px 18px', borderRadius: 6, background: 'var(--surf)' }}>
       <span className="stack" style={{ flex: 1 }}>
         <span style={{ fontWeight: 600 }}>Version {u.current}</span>
         <span className="small mute">{sub}</span>

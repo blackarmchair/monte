@@ -312,7 +312,7 @@ export default function PickOdds() {
                         key={rid}
                         onClick={() => pickWinner(rid, i === 0 ? b : a)}
                         title={pct != null ? `${Math.round(pct * 100)}% to win (${pctSource})` : undefined}
-                        style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, minWidth: 0, minHeight: 42, padding: '0 10px', borderRadius: 12, background: won ? 'var(--acc)' : 'var(--surf2)', color: won ? 'var(--acc-ink)' : lost ? 'var(--mute)' : 'var(--ink)', fontSize: 13, fontWeight: 600 }}
+                        style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, minWidth: 0, minHeight: 42, padding: '0 10px', borderRadius: 6, background: won ? 'var(--acc)' : 'var(--surf2)', color: won ? 'var(--acc-ink)' : lost ? 'var(--mute)' : 'var(--ink)', fontSize: 13, fontWeight: 600 }}
                       >
                         <span className="trunc">{nameOf.get(rid) ?? `Roster ${rid}`}</span>
                         {pct != null && (
