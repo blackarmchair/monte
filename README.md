@@ -34,7 +34,9 @@ sections: League, My team, Trade, Players and Picks, plus a page for every playe
 - **Player.** Three tabs. Overview: sheet against market, trade actions, and his injury override.
   Stats: his schedule and games from Sleeper. News: recent stories about him from Sleeper's feed.
 - **Picks.** A Monte Carlo of the rest of the season projects the draft order and where each of
-  your picks lands, with what-if picks for next week's matchups; and the rookie draft: a live
+  your picks lands, with what-if picks for next week's matchups. Each league sets how its draft is
+  ordered (Draft order › Change): max points for, record, or playoff elimination, in which case
+  the bracket is simulated too. And the rookie draft: a live
   board, pick grades against the sheet, and team grades.
 - **Games.** The NFL week with live scores (the sidebar on desktop, the field icon in the phone's
   header). A game's page has the scoreboard, a field in perspective that plays back each of the last

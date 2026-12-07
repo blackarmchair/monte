@@ -12,6 +12,7 @@ import { readTradeBlock } from './sleeperBlock'
 import { ownedPicks, pickOwners } from './picks'
 import { buildRanks, boardIndex } from './ranks'
 import { rosterSig, simCacheKey, simResultFresh } from './simCache'
+import { draftOrderFor } from './draftOrder'
 import { findDms, readMarkers, snowflakeAfter, type Chat, type Read, type WatchedUser } from './presence'
 import { buildTradeDm, postTradeDm } from './sleeperTradeDm'
 import { fetchDms, fetchLeagueThreads, fetchThread, markRead, sendMessage, setReaction, sortThreads, withOfferStates, type ChatInbox, type ChatMessage, type ChatPage, type ChatRef, type ChatThread, type LeagueOffers } from './chat'
@@ -777,16 +778,17 @@ export function createMonteService(host: Host) {
       const seed = opts.seed ?? settings.seed
       const model = opts.model ?? settings.model ?? 'B'
       const forced = opts.forced ?? {}
+      const draftOrder = opts.draftOrder ?? draftOrderFor(settings, leagueId)
       // Screens start this sim on their own, and on a phone it holds the UI thread. A recent result
       // for the same inputs serves them; only a run asked for by hand or a what-if always simulates.
       const baseline = !Object.values(forced).some(w => w.length)
-      const key = simCacheKey({ leagueId, sims: opts.sims, strengthCV: opts.strengthCV, seed, model, overrides, rosters: rosters ? rosterSig(rosters) : 'unknown' })
+      const key = simCacheKey({ leagueId, sims: opts.sims, strengthCV: opts.strengthCV, seed, model, overrides, rosters: rosters ? rosterSig(rosters) : 'unknown', draftOrder })
       if (opts.cached && baseline) {
         const saved = await cachedJson<BBResult & { ranAt?: string }>(key)
         // weekWinPct: a run saved before the schedule's per-game odds existed is re-run once.
         if (saved && simResultFresh(saved.ranAt) && saved.weekWinPct) return saved
       }
-      const result = (await host.runEngine({ kind: 'bb', leagueId, sims: opts.sims, strengthCV: opts.strengthCV, forced, seed, model, playersMeta: meta, overrides })) as BBResult
+      const result = (await host.runEngine({ kind: 'bb', leagueId, sims: opts.sims, strengthCV: opts.strengthCV, forced, seed, model, draftOrder, playersMeta: meta, overrides })) as BBResult
       if (baseline) await host.cacheWrite(key, JSON.stringify(result)).catch(() => undefined)
       return result
     },

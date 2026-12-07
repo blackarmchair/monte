@@ -10,9 +10,15 @@ describe('simCacheKey', () => {
   it('is the same for the same inputs, whatever order overrides arrive in', () => {
     assert.equal(simCacheKey(BASE), simCacheKey({ ...BASE, overrides: { b: 99, a: 9 } }))
   })
-  for (const [name, change] of Object.entries({ league: { leagueId: 'L2' }, sims: { sims: 3000 }, spread: { strengthCV: 0.08 }, seed: { seed: 2 }, model: { model: 'A' }, injury: { overrides: { a: 9 } }, rosters: { rosters: 'x1' } }))
+  for (const [name, change] of Object.entries({ league: { leagueId: 'L2' }, sims: { sims: 3000 }, spread: { strengthCV: 0.08 }, seed: { seed: 2 }, model: { model: 'A' }, injury: { overrides: { a: 9 } }, rosters: { rosters: 'x1' }, 'draft order': { draftOrder: { playoff: 'bracket' as const } } }))
     it(`changes with ${name}`, () => assert.notEqual(simCacheKey(BASE), simCacheKey({ ...BASE, ...change })))
-  it('is safe as a file name', () => assert.match(simCacheKey(BASE), /^[\w.-]+$/))
+  it('is safe as a file name', () => assert.match(simCacheKey({ ...BASE, draftOrder: { playoff: 'bracket', sameRound: 'games' } }), /^[\w.-]+$/))
+  it('reads the default draft order as none at all, so older saved results are still found', () =>
+    assert.equal(simCacheKey(BASE), simCacheKey({ ...BASE, draftOrder: { nonPlayoff: 'maxpf', playoff: 'maxpf', sameRound: 'games' } })))
+  it('ignores the same-round rule unless playoff teams pick in order of elimination', () => {
+    assert.equal(simCacheKey({ ...BASE, draftOrder: { playoff: 'record', sameRound: 'seed' } }), simCacheKey({ ...BASE, draftOrder: { playoff: 'record' } }))
+    assert.notEqual(simCacheKey({ ...BASE, draftOrder: { playoff: 'bracket', sameRound: 'seed' } }), simCacheKey({ ...BASE, draftOrder: { playoff: 'bracket' } }))
+  })
 })
 
 describe('rosterSig', () => {

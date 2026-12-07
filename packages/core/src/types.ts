@@ -88,6 +88,8 @@ export type Settings = {
   seed: number
   /** pick-odds model: 'B' fitted availability (default); 'A' everyone projected plays every week */
   model?: 'A' | 'B'
+  /** per league: how its next draft is ordered (see draftOrder.ts); unset = max points for throughout */
+  draftOrder?: Record<string, DraftOrderRule>
   /** per league: how much its managers trade like the market (0–1); 1 = fully */
   marketBeta?: Record<string, number>
   /** manual injury overrides, applied in Pick Odds, PWOPR and Start/Sit */
@@ -209,6 +211,16 @@ export type LeagueContext = {
   fetchedAt: string
 }
 
+/** How a league orders its next draft: non-playoff teams first, then playoff teams, each by its own rule. */
+export type DraftOrderRule = {
+  /** teams that miss the playoffs: lowest max points for first, or worst record first */
+  nonPlayoff: 'maxpf' | 'record'
+  /** playoff teams: lowest max points for first, lowest seed first, or in order of elimination */
+  playoff: 'maxpf' | 'record' | 'bracket'
+  /** 'bracket' only, teams out in the same round: by max points for, by seed, or by a placement game */
+  sameRound: 'maxpf' | 'seed' | 'games'
+}
+
 export type BBTeam = {
   roster_id: number
   team: string
@@ -247,6 +259,8 @@ export type BBResult = {
   seed: number
   /** added by Monte: the model the run used */
   model: 'A' | 'B'
+  /** the draft-order rule the run used; absent on runs from before leagues could set one (max points for throughout) */
+  draftOrder?: DraftOrderRule
   /** added by Monte: the what-if results the run assumed (week -> forced winners) */
   forced: Record<number, number[]>
   /** added by Monte: the next unfinished week's head-to-head pairs, for what-if toggles */
@@ -263,6 +277,8 @@ export type PickOddsOpts = {
   forced?: Record<number, number[]>
   seed?: number
   model?: 'A' | 'B'
+  /** defaults to the league's saved rule; pass it when the rule is being changed in the same step */
+  draftOrder?: DraftOrderRule
   /** a run nobody asked for by hand: a recent saved result with the same inputs will do */
   cached?: boolean
 }

@@ -1,10 +1,12 @@
 // Pick odds: on the left your 1st, a card per pick you own, and the projected order with a heat
 // strip per team; on the right (sticky) the selected team's distribution above the what-ifs (pick
-// a week, click winners; any number of weeks at once), projection error, model and seed. Every control reruns the sim (what-if
+// a week, click winners; any number of weeks at once), the league's draft-order rule (a popup), projection error, model and
+// seed. Every control reruns the sim (what-if
 // clicks debounced); the old result stays on screen, dimmed, while a new one computes.
 import { useEffect, useState } from 'react'
 import type { LeagueWeek } from '@shared/leagueWeek'
-import type { BBResult, LeagueContext } from '@shared/types'
+import type { BBResult, DraftOrderRule, LeagueContext } from '@shared/types'
+import { describeDraftOrder, draftOrderFor, draftOrderKey, draftOrderSummary, NON_PLAYOFF_OPTIONS, PLAYOFF_OPTIONS, sameDraftOrder, SAME_ROUND_OPTIONS } from '@shared/draftOrder'
 import { newSeed, sameRunParams } from '@shared/seed'
 import { projectedSlots } from '@shared/slots'
 import { clearWeek, forcedCount, pruneForced, toggleWinner, whatIfWeeks } from '@shared/whatIf'
@@ -27,7 +29,7 @@ export function quantileSlot(d: number[], q: number): number {
 const slotsOf = (r: BBResult | undefined) => projectedSlots(r?.teams ?? [])
 const top3 = (d: number[] | undefined) => (d ? (d[0] ?? 0) + (d[1] ?? 0) + (d[2] ?? 0) : 0)
 
-type RunOpts = { err?: number; forced?: Forced; seed?: number; model?: 'A' | 'B' }
+type RunOpts = { err?: number; forced?: Forced; seed?: number; model?: 'A' | 'B'; order?: DraftOrderRule }
 let timer: number | undefined
 
 /** Your own 1st if you have it, else your best 1st: what the headline and the live readout track. */
@@ -55,10 +57,19 @@ export default function PickOdds() {
   const [week, setWeek] = useState<LeagueWeek | null>(null)
   /** the what-if week on show; unset = the first one still open */
   const [wiWeek, setWiWeek] = useState<number | null>(null)
+  /** how this league orders its draft, and whether its options popup is open */
+  const leagueId = context?.league.league_id
+  const rule = draftOrderFor(settings, leagueId)
+  const [ruleOpen, setRuleOpen] = useState(false)
 
   const runNow = (o: RunOpts) => {
     window.clearTimeout(timer)
-    runBB({ sims, strengthCV: o.err ?? cur.err, forced: o.forced ?? forced, seed: o.seed ?? cur.seed, model: o.model ?? cur.model })
+    runBB({ sims, strengthCV: o.err ?? cur.err, forced: o.forced ?? forced, seed: o.seed ?? cur.seed, model: o.model ?? cur.model, draftOrder: o.order ?? rule })
+  }
+  const setRule = (next: DraftOrderRule) => {
+    if (!leagueId) return
+    void setSettings({ draftOrder: { ...(settings.draftOrder ?? {}), [leagueId]: next } })
+    runNow({ order: next })
   }
   const runSoon = (o: RunOpts) => {
     window.clearTimeout(timer)
@@ -93,6 +104,10 @@ export default function PickOdds() {
   useEffect(() => {
     if (result && result.simulations !== sims && !run.busy) runNow({})
   }, [sims]) // eslint-disable-line react-hooks/exhaustive-deps
+  // So does a run on screen made under another draft order (one saved before the rule was set).
+  useEffect(() => {
+    if (result && !sameDraftOrder(result.draftOrder, rule) && !run.busy) runNow({})
+  }, [leagueId, draftOrderKey(rule)]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!context) return <Loading label="Loading league…" />
 
@@ -236,8 +251,8 @@ export default function PickOdds() {
                 )
               })}
               <div className="small mute" style={{ paddingTop: 4 }}>
-                The strip shows how often each team lands at picks 1–{context.rosters.length} across sims; the number is the average slot. Teams are listed in the most likely order of the sims as a whole, which is where the projected picks come from. Draft order: non-playoff
-                teams by reverse max points for, then playoff teams the same way. {num(result.simulations)} sims{result.model === 'B' ? ' · availability' : ''} · seed{' '}
+                The strip shows how often each team lands at picks 1–{context.rosters.length} across sims; the number is the average slot. Teams are listed in the most likely order of the sims as a whole, which is where the projected picks come from.{' '}
+                {describeDraftOrder(result.draftOrder)} {num(result.simulations)} sims{result.model === 'B' ? ' · availability' : ''} · seed{' '}
                 {result.seed} · {result.inProgressWeek ? `week ${result.inProgressWeek} in progress` : `through week ${result.lastScoredWeek}`}.
                 {result.zeroed.length > 0 ? ` ${result.zeroed.length} injured players are held out of projections.` : ''}
               </div>
@@ -329,7 +344,16 @@ export default function PickOdds() {
           ) : (
             <span style={{ fontWeight: 700, fontSize: 18 }}>Simulation</span>
           )}
-          <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr 40px', gap: 10, alignItems: 'center', paddingTop: 4 }}>
+          <div className="row" style={{ gap: 10, paddingTop: 4 }}>
+            <span className="sub" style={{ fontSize: 14, flex: 'none' }}>
+              Draft order
+            </span>
+            <span className="trunc" style={{ flex: 1, fontSize: 14, fontWeight: 700, textAlign: 'right' }}>
+              {draftOrderSummary(rule)}
+            </span>
+            <Btn size="sm" label="Change" title="How this league orders its draft" onClick={() => setRuleOpen(true)} />
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr 40px', gap: 10, alignItems: 'center' }}>
             <span className="sub" style={{ fontSize: 14 }}>
               Projection error
             </span>
@@ -387,6 +411,45 @@ export default function PickOdds() {
             />
           </div>
         </div>
+      </div>
+      {ruleOpen && <DraftOrderModal rule={rule} playoffTeams={result?.playoffTeams} onChange={setRule} onClose={() => setRuleOpen(false)} />}
+    </div>
+  )
+}
+
+/** The league's draft-order rule: each choice saves for this league and reruns the sim behind the popup. */
+function DraftOrderModal(props: { rule: DraftOrderRule; playoffTeams?: number; onChange: (r: DraftOrderRule) => void; onClose: () => void }) {
+  const { rule } = props
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && props.onClose()
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const group = <V extends string>(title: string, value: V, options: Array<{ value: V; label: string; hint: string }>, onPick: (v: V) => void) => (
+    <div className="stack" style={{ gap: 8, padding: '12px 14px', borderRadius: 6, background: 'var(--surf)' }}>
+      <span style={{ fontWeight: 700 }}>{title}</span>
+      <Seg onSurf value={value} options={options} onChange={onPick} />
+      <span className="small mute" style={{ textWrap: 'pretty' }}>
+        {options.find(o => o.value === value)?.hint}
+      </span>
+    </div>
+  )
+  return (
+    <div className="scrim" onMouseDown={e => e.target === e.currentTarget && props.onClose()}>
+      <div className="modal wide" role="dialog" aria-label="Draft order" style={{ gap: 12 }}>
+        <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+          <div className="stack" style={{ gap: 4, minWidth: 0 }}>
+            <div className="modal-title">Draft order</div>
+            <div className="sub" style={{ fontSize: 14, textWrap: 'pretty' }}>
+              How this league sets its rookie draft. Sleeper doesn't say, so Monte keeps it per league. Non-playoff teams pick first, then the{' '}
+              {props.playoffTeams ? `${props.playoffTeams} ` : ''}playoff teams.
+            </div>
+          </div>
+          <Btn size="sm" label="Done" onClick={props.onClose} />
+        </div>
+        {group('Teams that miss the playoffs', rule.nonPlayoff, NON_PLAYOFF_OPTIONS, v => props.onChange({ ...rule, nonPlayoff: v }))}
+        {group('Playoff teams', rule.playoff, PLAYOFF_OPTIONS, v => props.onChange({ ...rule, playoff: v }))}
+        {rule.playoff === 'bracket' && group('Out in the same round', rule.sameRound, SAME_ROUND_OPTIONS, v => props.onChange({ ...rule, sameRound: v }))}
       </div>
     </div>
   )

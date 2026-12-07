@@ -1,5 +1,8 @@
 // A saved pick-odds result is good for screens that start the sim on their own, as long as the
 // inputs match and it's recent: games and injury news move the odds.
+import { draftOrderKey, sameDraftOrder } from './draftOrder'
+import type { DraftOrderRule } from './types'
+
 const FRESH_MS = 6 * 3600 * 1000
 
 /** A flat, file-safe cache key. Any input that changes the odds changes the key. */
@@ -23,9 +26,11 @@ export function rosterSig(rosters: Array<{ roster_id: number; players?: string[]
 }
 
 /** `rosters`: rosterSig of the league now, so a result from before a trade isn't served after it. */
-export function simCacheKey(o: { leagueId: string; sims: number; strengthCV: number; seed: number; model: string; overrides: Record<string, number>; rosters?: string }): string {
+export function simCacheKey(o: { leagueId: string; sims: number; strengthCV: number; seed: number; model: string; overrides: Record<string, number>; rosters?: string; draftOrder?: Partial<DraftOrderRule> }): string {
   const overrides = djb2(JSON.stringify(Object.entries(o.overrides).sort(([a], [b]) => a.localeCompare(b))))
-  return `sim_${o.leagueId}_${o.sims}_${o.strengthCV}_${o.seed}_${o.model}_${overrides}${o.rosters ? `_${o.rosters}` : ''}.json`
+  // The default order adds nothing, so results saved before leagues could set one are still found.
+  const order = sameDraftOrder(o.draftOrder, undefined) ? '' : `_${draftOrderKey(o.draftOrder)}`
+  return `sim_${o.leagueId}_${o.sims}_${o.strengthCV}_${o.seed}_${o.model}_${overrides}${o.rosters ? `_${o.rosters}` : ''}${order}.json`
 }
 
 export function simResultFresh(ranAt: string | undefined, now = Date.now()): boolean {

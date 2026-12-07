@@ -6,6 +6,8 @@ import { Config } from 'sleeper-standings/dist/config.js'
 import { getBBProjections, type BBSnapshot } from 'sleeper-standings/dist/bbProjections.js'
 import { getPWOPRProjections } from 'sleeper-standings/dist/pwoprProjections.js'
 import { getLeague, getRosters, getUsers, getNFLState, getWeekMatchups } from 'sleeper-standings/dist/fetchers.js'
+import { DEFAULT_DRAFT_ORDER } from './draftOrder'
+import type { DraftOrderRule } from './types'
 
 /** Manual injury overrides by Sleeper id: return week, 99 = out for the season, 0 = available
  *  (any return week at or before the projected week means healthy, Sleeper tag ignored). */
@@ -22,6 +24,8 @@ export type EngineJob =
       /** RNG seed: same inputs + seed = same odds */
       seed: number
       model: 'A' | 'B'
+      /** how the league orders its draft; absent = max points for throughout */
+      draftOrder?: DraftOrderRule
       /** return what the run knew as `snapshot`, for the desktop's backtest archive */
       archive?: boolean
       playersMeta: unknown
@@ -47,6 +51,7 @@ export async function runEngineJob(job: EngineJob): Promise<unknown> {
     Config.bb.forcedWinners = job.forced
     Config.bb.seed = job.seed
     Config.bb.model = job.model
+    Config.bb.draftOrder = { ...DEFAULT_DRAFT_ORDER, ...job.draftOrder }
     const [users, rosters] = await Promise.all([getUsers(job.leagueId), getRosters(job.leagueId)])
     let snapshot: BBSnapshot | undefined
     const res = await getBBProjections(league, rosters, users, job.playersMeta, job.leagueId, nflState, {

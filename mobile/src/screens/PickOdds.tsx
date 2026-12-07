@@ -1,11 +1,12 @@
 // Pick odds: where your picks land. A hero with your 1st and the what-if sheet (tap next week's
-// winners, projection error, model, seed), cards for each pick you own, then the projected order
+// winners, the league's draft-order rule, projection error, model, seed), cards for each pick you own, then the projected order
 // with a heat strip per team. Every control reruns the sim (what-if taps debounced); the sim runs
 // in-process, so the old result stays on screen, dimmed, while a new one computes.
 import { useEffect, useState } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
 import type { LeagueWeek } from '@monte/core/leagueWeek'
-import type { BBResult, BBTeam, LeagueContext } from '@monte/core/types'
+import type { BBResult, BBTeam, DraftOrderRule, LeagueContext } from '@monte/core/types'
+import { describeDraftOrder, draftOrderFor, draftOrderKey, draftOrderSummary, NON_PLAYOFF_OPTIONS, PLAYOFF_OPTIONS, sameDraftOrder, SAME_ROUND_OPTIONS } from '@monte/core/draftOrder'
 import { newSeed, sameRunParams } from '@monte/core/seed'
 import { projectedSlots } from '@monte/core/slots'
 import { clearWeek, forcedCount, forcedWeeks, pruneForced, toggleWinner, whatIfWeeks } from '@monte/core/whatIf'
@@ -31,24 +32,31 @@ export function quantileSlot(d: number[], q: number): number {
 const slotsOf = (r: BBResult | undefined) => projectedSlots(r?.teams ?? [])
 const top3 = (d: number[] | undefined) => (d ? (d[0] ?? 0) + (d[1] ?? 0) + (d[2] ?? 0) : 0)
 
-type RunOpts = { err?: number; forced?: Forced; seed?: number; model?: 'A' | 'B' }
+type RunOpts = { err?: number; forced?: Forced; seed?: number; model?: 'A' | 'B'; order?: DraftOrderRule }
 let timer: ReturnType<typeof setTimeout> | undefined
 
-/** The sim's controls, shared by the tab and its what-if sheet: settings hold error, seed and
- *  model; the store holds the what-if results. */
+/** The sim's controls, shared by the tab and its sheets: settings hold error, seed, model and the
+ *  league's draft-order rule; the store holds the what-if results. */
 function useOddsRun() {
-  const { settings, setSettings, runBB, forced, setForced } = useApp()
+  const { context, settings, setSettings, runBB, forced, setForced } = useApp()
+  const leagueId = context?.league.league_id
+  const rule = draftOrderFor(settings, leagueId)
   const sims = settings?.sims ?? 1000
   const cur = { err: Math.max(0.02, settings?.strengthCV ?? 0.04), seed: settings?.seed ?? 1, model: settings?.model ?? ('B' as const) }
   const runNow = (o: RunOpts) => {
     clearTimeout(timer)
-    runBB({ sims, strengthCV: o.err ?? cur.err, forced: o.forced ?? forced, seed: o.seed ?? cur.seed, model: o.model ?? cur.model })
+    runBB({ sims, strengthCV: o.err ?? cur.err, forced: o.forced ?? forced, seed: o.seed ?? cur.seed, model: o.model ?? cur.model, draftOrder: o.order ?? rule })
+  }
+  const setRule = (next: DraftOrderRule) => {
+    if (!leagueId) return
+    void setSettings({ draftOrder: { ...(settings?.draftOrder ?? {}), [leagueId]: next } })
+    runNow({ order: next })
   }
   const runSoon = (o: RunOpts) => {
     clearTimeout(timer)
     timer = setTimeout(() => runNow(o), DEBOUNCE_MS)
   }
-  return { sims, ...cur, forced, setForced, setSettings, runNow, runSoon }
+  return { sims, ...cur, rule, setRule, forced, setForced, setSettings, runNow, runSoon }
 }
 
 /** Your own 1st if you have it, else your best 1st: what the headline and the what-if readout track. */
@@ -80,6 +88,10 @@ export default function PickOdds() {
   useEffect(() => {
     if (result && result.simulations !== o.sims && !run.busy) o.runNow({})
   }, [o.sims]) // eslint-disable-line react-hooks/exhaustive-deps
+  // So does a run on screen made under another draft order (one saved before the rule was set).
+  useEffect(() => {
+    if (result && !sameDraftOrder(result.draftOrder, o.rule) && !run.busy) o.runNow({})
+  }, [context?.league.league_id, draftOrderKey(o.rule)]) // eslint-disable-line react-hooks/exhaustive-deps
   // Picks for a week that has since been played come off, and the run follows.
   const openWeeks = whatIfWeeks(result)
   useEffect(() => {
@@ -219,8 +231,8 @@ export default function PickOdds() {
               )
             })}
             <T v="small" c="mute" style={{ paddingTop: 4 }}>
-              The strip shows how often each team lands at picks 1–{context.rosters.length} across sims; the number is the average slot. Teams are listed in the most likely order of the sims as a whole, which is where the projected picks come from. Draft order: non-playoff teams by
-              reverse max points for, then playoff teams the same way. {num(result.simulations)} sims{result.model === 'B' ? ' · availability' : ''} · seed{' '}
+              The strip shows how often each team lands at picks 1–{context.rosters.length} across sims; the number is the average slot. Teams are listed in the most likely order of the sims as a whole, which is where the projected picks come from.{' '}
+              {describeDraftOrder(result.draftOrder)} {num(result.simulations)} sims{result.model === 'B' ? ' · availability' : ''} · seed{' '}
               {result.seed} · {result.inProgressWeek ? `week ${result.inProgressWeek} in progress` : `through week ${result.lastScoredWeek}`}.
               {result.zeroed.length > 0 ? ` ${result.zeroed.length} injured players are held out of projections.` : ''}
             </T>
@@ -231,10 +243,11 @@ export default function PickOdds() {
   )
 }
 
-/** Next week's matchups to call, plus projection error, model and seed. Your 1st updates live. */
+/** Next week's matchups to call, plus the draft-order rule, projection error, model and seed. Your 1st updates live. */
 function WhatIfSheet() {
   const t = useTheme()
   const { context, bb: run } = useApp()
+  const { openSheet } = useOverlay()
   const o = useOddsRun()
   const [err, setErr] = useState(o.err)
   /** Matchups' win chances for this week, shown on the buttons when it's the what-if week */
@@ -348,6 +361,15 @@ function WhatIfSheet() {
       )}
       <Row gap={10} style={{ paddingTop: 6 }}>
         <T size={14} c="ink2">
+          Draft order
+        </T>
+        <T v="bold" size={14} lines={1} style={{ flex: 1, textAlign: 'right' }}>
+          {draftOrderSummary(o.rule)}
+        </T>
+        <Btn kind="link" label="Change" onPress={() => openSheet(<DraftOrderSheet />)} />
+      </Row>
+      <Row gap={10}>
+        <T size={14} c="ink2">
           Projection error
         </T>
         <Slider
@@ -399,6 +421,44 @@ function WhatIfSheet() {
           }}
         />
       </Row>
+    </View>
+  )
+}
+
+/** The league's draft-order rule: each choice saves for this league and reruns the sim. */
+function DraftOrderSheet() {
+  const { context, bb: run } = useApp()
+  const { openSheet } = useOverlay()
+  const o = useOddsRun()
+  if (!context) return null
+  const { rule } = o
+  const teams = run.result?.playoffTeams
+  const group = <V extends string>(title: string, value: V, options: { value: V; label: string; hint: string }[], onPick: (v: V) => void) => (
+    <View style={{ gap: 8 }}>
+      <T v="bold">{title}</T>
+      <Seg fill fit value={value} options={options} onChange={onPick} />
+      <T v="small" c="mute">
+        {options.find(x => x.value === value)?.hint}
+      </T>
+    </View>
+  )
+  return (
+    <View style={{ gap: 16 }}>
+      <View style={{ gap: 4 }}>
+        <Row style={{ justifyContent: 'space-between' }}>
+          <T v="bold" size={20}>
+            Draft order
+          </T>
+          <Btn kind="link" label="Back to what-ifs" onPress={() => openSheet(<WhatIfSheet />)} />
+        </Row>
+        <T size={14} c="ink2">
+          How this league sets its rookie draft. Sleeper doesn't say, so Monte keeps it per league. Non-playoff teams pick first, then the {teams ? `${teams} ` : ''}playoff teams.
+          {run.busy ? ' Simulating…' : ''}
+        </T>
+      </View>
+      {group('Teams that miss the playoffs', rule.nonPlayoff, NON_PLAYOFF_OPTIONS, v => o.setRule({ ...rule, nonPlayoff: v }))}
+      {group('Playoff teams', rule.playoff, PLAYOFF_OPTIONS, v => o.setRule({ ...rule, playoff: v }))}
+      {rule.playoff === 'bracket' && group('Out in the same round', rule.sameRound, SAME_ROUND_OPTIONS, v => o.setRule({ ...rule, sameRound: v }))}
     </View>
   )
 }
