@@ -1007,11 +1007,14 @@ export function createMonteService(host: Host) {
       return buildSchedule({ league, rosters, users, season: String(league.season ?? season), currentWeek, matchups })
     },
 
-    /** This week's head-to-head pairs: scores so far, starters, and Monte's win chance. */
-    async leagueWeek(leagueId: string): Promise<LeagueWeek> {
+    /** A week's head-to-head pairs (this week unless `pick` says another): scores so far, starters and
+     *  benches, and Monte's win chance. A week already played reads back as it finished; one to come
+     *  shows the lineups as they are set now, on Sleeper's projections. */
+    async leagueWeek(leagueId: string, pick?: number): Promise<LeagueWeek> {
       const state = await sleeper<any>('/state/nfl')
       const season = String(state.league_season || state.season)
-      const week = Number(state.display_week || state.week) || 1
+      const currentWeek = Number(state.display_week || state.week) || 1
+      const week = pick != null && Number.isFinite(pick) ? Math.max(1, Math.min(18, Math.floor(pick))) : currentWeek
       const [[league, rosters, users], matchups, projections, schedule, meta] = await Promise.all([
         league4(leagueId, false),
         sleeper<any[]>(`/league/${leagueId}/matchups/${week}`),
@@ -1019,7 +1022,7 @@ export function createMonteService(host: Host) {
         nflSchedule(season),
         playersMeta(),
       ])
-      return buildLeagueWeek({ league, rosters, users, matchups: matchups ?? [], projections, schedule, meta, season, week })
+      return buildLeagueWeek({ league, rosters, users, matchups: matchups ?? [], projections, schedule, meta, season, week, currentWeek })
     },
 
     /**

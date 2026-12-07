@@ -7,7 +7,7 @@ import { router, useFocusEffect } from 'expo-router'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { AppState, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 import { Image } from 'expo-image'
-import { hasKickedOff, matchupPollMs, type LeagueWeek, type MatchPlayer, type MatchSide } from '@monte/core/leagueWeek'
+import { canPlace, hasKickedOff, matchupPollMs, place, type LeagueWeek, type MatchPlayer, type MatchSide } from '@monte/core/leagueWeek'
 import { teamLabel } from '@monte/core/names'
 import { gameLine, gameShort, gamesByTeam, type NflScore } from '@monte/core/nflLive'
 
@@ -18,11 +18,13 @@ export const openGame = (game: { id: string; title: string }) => router.navigate
 import type { Result } from '@monte/core/types'
 import { monte } from '@/lib/monte'
 import { useApp } from '@/lib/store'
-import { ErrorBox, headshotUrl, Loading, Section, T, useTopOnFocus } from '@/ui/kit'
+import { Btn, ErrorBox, headshotUrl, Loading, Notice, Section, T, useTopOnFocus } from '@/ui/kit'
+import { Icon } from '@/ui/icons'
+import { useOverlay } from '@/ui/overlay'
 import { font, nflColor, R, ring, useTheme } from '@/ui/theme'
 
-/** Your game this week, re-read while it is live: both sides, and every NFL game by team. */
-export function useMyMatchup() {
+/** Your game in a week (this week unless `week` says another), re-read while it is live: both sides, and every NFL game by team. */
+export function useMyMatchup(week?: number) {
   const { context } = useApp()
   const leagueId = context?.league.league_id
   const rid = context?.myRosterId ?? null
@@ -32,14 +34,14 @@ export function useMyMatchup() {
   const load = useCallback(() => {
     if (!leagueId) return
     setBusy(true)
-    void monte.leagueWeek(leagueId).then(r => {
+    void monte.leagueWeek(leagueId, week).then(r => {
       setRes(r)
       setBusy(false)
     })
-    void monte.nflWeek().then(r => {
+    void monte.nflWeek(week).then(r => {
       if (r.ok) setGames(gamesByTeam(r.value.games))
     })
-  }, [leagueId])
+  }, [leagueId, week])
   useEffect(() => {
     setRes(null)
     load()
@@ -70,7 +72,8 @@ export function Scoreboard({ you, them, big = 58 }: { you: BoardSide; them: Boar
   const t = useTheme()
   const win = you.win
   const share = them && win != null ? Math.max(0.38, Math.min(0.62, win)) : them ? 0.5 : 1
-  const youLead = win == null || win >= 0.5
+  // With no win chance to go by (a week already played), whoever has more points leads.
+  const youLead = win != null ? win >= 0.5 : !them || Number(you.score) >= Number(them.score)
   const slab = (s: BoardSide, lead: boolean, flex: number, right: boolean) => (
     <View style={{ flex, minWidth: 0, backgroundColor: lead ? t.acc : t.surf, paddingVertical: 12, paddingHorizontal: 12, gap: 1, alignItems: right ? 'flex-end' : 'flex-start' }}>
       <Text numberOfLines={1} style={{ fontFamily: font.cond, fontSize: 15, letterSpacing: 0.4, textTransform: 'uppercase', color: lead ? t.accInk : t.mute }}>
@@ -102,7 +105,7 @@ export function boardSides(me: MatchSide, opp: MatchSide, names: { me: string; o
     name,
     record,
     score: (started ? s.points : s.projected).toFixed(1),
-    sub: started ? `proj ${s.projected.toFixed(1)}` : 'projected',
+    sub: started ? `proj ${s.projected.toFixed(1)}` : 'proj',
     win,
   })
   return { you: side(me, names.me, records.me, me.winPct), them: side(opp, names.opp, records.opp, opp.winPct) }
@@ -236,17 +239,162 @@ function Half({ p, right, games }: { p: MatchPlayer | undefined; right?: boolean
 }
 
 /** My team › Matchup: the league's games, yours as the board, then starter against starter. */
+const SLOT_SHORT: Record<string, string> = { SUPER_FLEX: 'SF', FLEX: 'FLX', REC_FLEX: 'FLX', WRRB_FLEX: 'FLX', IDP_FLEX: 'IDP' }
+
+/** "‹ Week 13 ›": step Matchup through the season. `week` null is the current one. */
+function WeekNav({ week, current, last = 18, onChange }: { week: number | null; current: number; last?: number; onChange: (w: number | null) => void }) {
+  const t = useTheme()
+  const shown = week ?? current
+  const go = (d: number) => {
+    const next = Math.max(1, Math.min(last, shown + d))
+    onChange(next === current ? null : next)
+  }
+  const arrow = (d: number, label: string) => {
+    const off = shown + d < 1 || shown + d > last
+    return (
+      <Pressable onPress={() => go(d)} disabled={off} accessibilityLabel={label} style={{ width: 44, height: 44, borderRadius: R.card, backgroundColor: t.surf, alignItems: 'center', justifyContent: 'center', opacity: off ? 0.4 : 1 }}>
+        <View style={d < 0 ? undefined : { transform: [{ rotate: '180deg' }] }}>
+          <Icon name="back" size={18} color={t.ink} stroke={2.2} />
+        </View>
+      </Pressable>
+    )
+  }
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16 }}>
+      {arrow(-1, 'Earlier week')}
+      <T v="title" size={22} style={{ minWidth: 96, textAlign: 'center' }}>
+        Week {shown}
+      </T>
+      {arrow(1, 'Later week')}
+      <View style={{ flex: 1 }} />
+      {week != null && (
+        <T v="smallSemi" c="acc" onPress={() => onChange(null)}>
+          This week
+        </T>
+      )}
+    </View>
+  )
+}
+
+/**
+ * A week to come, being set: your starters in their slots and your bench, as blocks. Tap a player,
+ * then where he goes; Set in Sleeper sends that week's lineup. On Sleeper's projections: the sheet's
+ * boards only cover the current week.
+ */
+function FutureLineup({ lw, me, games, week, onDone }: { lw: LeagueWeek; me: MatchSide; games: Record<string, NflScore>; week: number; onDone: (sent: boolean) => void }) {
+  const { context } = useApp()
+  const { showToast } = useOverlay()
+  const slots = lw.slots ?? []
+  const players = useMemo(() => new Map([...me.starters, ...(me.bench ?? [])].map(p => [p.id, p] as const)), [me])
+  const read = useMemo(() => me.starters.map(p => p.id), [me])
+  const [lineup, setLineup] = useState<string[]>(read)
+  const [sel, setSel] = useState<string | null>(null)
+  const [push, setPush] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null })
+  const changed = lineup.some((id, i) => id !== read[i])
+  const rule = { slots, lineup, players }
+  const selP = sel ? players.get(sel) : undefined
+  const from = sel ? lineup.indexOf(sel) : -1
+  const bench = [...players.values()].filter(p => !lineup.includes(p.id)).sort((a, b) => b.proj - a.proj)
+  const tapSlot = (i: number) => {
+    if (selP && canPlace(rule, selP, i)) {
+      setLineup(place(lineup, selP, i))
+      return setSel(null)
+    }
+    setSel(lineup[i] !== '0' && lineup[i] !== sel ? lineup[i] : null)
+  }
+  const tapBench = (p: MatchPlayer) => {
+    if (from >= 0 && canPlace(rule, p, from)) {
+      setLineup(place(lineup, p, from))
+      return setSel(null)
+    }
+    setSel(p.id === sel ? null : p.id)
+  }
+  const send = async () => {
+    const leagueId = context?.league.league_id
+    if (!leagueId || push.busy) return
+    setPush({ busy: true, error: null })
+    const r = await monte.setLineup({ leagueId, rosterId: me.rosterId, week, expected: read, starters: lineup })
+    if (!r.ok) return setPush({ busy: false, error: r.needsConnect ? 'Connect Sleeper in Settings to set a lineup from Monte.' : r.error })
+    showToast(r.value.mismatch ?? `Week ${week} lineup set in Sleeper`)
+    onDone(true)
+  }
+  const block = (p: MatchPlayer | undefined, badge: string, onPress: () => void, state: 'idle' | 'on' | 'cand' | 'dim', benchRow?: boolean) => {
+    const empty = !p || p.state === 'empty'
+    const game = gameLine(p?.team, games)
+    return (
+      <PlayerBlock
+        id={empty ? null : p!.id}
+        team={p?.team ?? null}
+        badge={badge}
+        height={benchRow ? 60 : 66}
+        state={state}
+        onPress={onPress}
+        accessibilityLabel={empty ? `Empty ${badge}` : p!.name}
+        name={
+          <T v="bold" size={16} c={empty ? 'mute' : benchRow ? 'ink2' : 'ink'} lines={1} style={{ flexShrink: 1 }}>
+            {empty ? 'Empty' : p!.name}
+          </T>
+        }
+        line={empty ? 'Tap a bench player to fill it' : p!.state === 'bye' ? 'Bye week' : [game.text, p!.off].filter(Boolean).join(' · ')}
+        big={empty ? '—' : p!.proj.toFixed(1)}
+        dimBig
+        small={empty ? '' : 'proj'}
+        cue={state === 'cand' ? (benchRow ? 'Swap in' : 'Put here') : ''}
+      />
+    )
+  }
+  return (
+    <View style={{ paddingHorizontal: 16, gap: 6 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 }}>
+        <T v="title" size={22} style={{ flex: 1 }}>
+          Week {week} lineup
+        </T>
+        <Btn size="sm" label={changed ? 'Discard' : 'Done'} onPress={() => onDone(false)} />
+        {changed && <Btn size="sm" kind="primary" label={push.busy ? 'Setting…' : 'Set in Sleeper'} disabled={push.busy} onPress={send} />}
+      </View>
+      <T v="small" c={sel ? 'acc' : 'mute'}>
+        {sel ? `Moving ${selP?.name ?? 'him'}. Tap a highlighted ${from >= 0 ? 'player' : 'slot'}.` : 'Tap a player, then where he should go. Projections are Sleeper’s.'}
+      </T>
+      {push.error && <ErrorBox message={push.error} onRetry={send} />}
+      {lineup.map((id, i) => {
+        const p = players.get(id)
+        const on = !!sel && id === sel
+        const cand = !on && !!selP && canPlace(rule, selP, i)
+        return <View key={`s${i}`}>{block(p, SLOT_SHORT[slots[i]] ?? slots[i] ?? p?.pos ?? '', () => tapSlot(i), on ? 'on' : cand ? 'cand' : sel ? 'dim' : 'idle')}</View>
+      })}
+      <Section title="Bench" style={{ paddingTop: 10, paddingBottom: 2 }} />
+      {bench.map(p => {
+        const on = p.id === sel
+        const cand = !on && from >= 0 && canPlace(rule, p, from)
+        return <View key={p.id}>{block(p, p.off === 'Taxi' ? 'TX' : p.off ?? p.pos, () => tapBench(p), on ? 'on' : cand ? 'cand' : sel ? 'dim' : 'idle', true)}</View>
+      })}
+    </View>
+  )
+}
+
 export default function MatchupView() {
   const t = useTheme()
-  const { context, hide } = useApp()
-  const { res, lw, me, opp, games, busy, load, rid } = useMyMatchup()
+  const { context, hide, guest } = useApp()
+  // null is this week; any other week is read off Sleeper as it was played or as it is set now.
+  const [week, setWeek] = useState<number | null>(null)
+  const [editing, setEditing] = useState(false)
+  useEffect(() => {
+    setWeek(null)
+    setEditing(false)
+  }, [context?.league.league_id])
+  const { res, lw, me, opp, games, busy, load, rid } = useMyMatchup(week ?? undefined)
+  const future = !!lw && lw.week > (lw.currentWeek ?? lw.week)
+  const canEdit = future && !guest && !!me && (lw?.slots?.length ?? 0) === me.starters.length
   const scroll = useTopOnFocus<ScrollView>()
   const label = useCallback((s: MatchSide) => (hide ? teamLabel(s.rosterId) : s.team), [hide])
   const record = (r: number) => {
     const x = context?.rosters.find(q => q.roster_id === r)
     return x ? `${x.wins}-${x.losses}` : undefined
   }
-  const board = me && opp ? boardSides(me, opp, { me: 'You', opp: label(opp) }, { me: record(me.rosterId), opp: record(opp.rosterId) }) : null
+  const board = me && opp ? boardSides(me, opp, { me: 'You', opp: label(opp) }, week == null ? { me: record(me.rosterId), opp: record(opp.rosterId) } : {}) : null
+  // A week already played has no chance left to show: the scores say it.
+  if (board && lw && lw.week < (lw.currentWeek ?? lw.week)) board.you.win = board.them.win = null
+  if (board && lw && lw.week < (lw.currentWeek ?? lw.week)) board.you.sub = board.them.sub = ''
   const others = useMemo(() => (lw?.matchups ?? []).filter(m => !m.sides.some(s => s.rosterId === rid)), [lw, rid])
   // The matchup read carries players, not slots: the row is tagged with who is in it.
   const slotLabel = (i: number) => me?.starters[i]?.pos || opp?.starters[i]?.pos || ''
@@ -259,6 +407,16 @@ export default function MatchupView() {
       contentContainerStyle={{ paddingTop: 4, paddingBottom: 28, gap: 12 }}
       refreshControl={<RefreshControl refreshing={busy && !!res} onRefresh={load} tintColor={t.mute} colors={[t.acc]} />}
     >
+      {context && (
+        <WeekNav
+          week={week}
+          current={context.week}
+          onChange={w => {
+            setWeek(w)
+            setEditing(false)
+          }}
+        />
+      )}
       {res && !res.ok && (
         <View style={{ paddingHorizontal: 16 }}>
           <ErrorBox message={res.error} onRetry={load} />
@@ -299,9 +457,28 @@ export default function MatchupView() {
           <Scoreboard you={board.you} them={board.them} />
         </View>
       )}
-      {me && opp && (
+      {editing && canEdit && lw && me && (
+        <FutureLineup
+          key={`${lw.week}|${lw.builtAt}`}
+          lw={lw}
+          me={me}
+          games={games}
+          week={lw.week}
+          onDone={sent => {
+            setEditing(false)
+            if (sent) load()
+          }}
+        />
+      )}
+      {me && opp && !(editing && canEdit) && (
         <View style={{ paddingHorizontal: 16, gap: 6 }}>
-          <Section title="Starters" style={{ paddingBottom: 2 }} />
+          {week != null && (
+            <Notice
+              tone="mute"
+              message={future ? `Week ${lw?.week} as the lineups are set now, on Sleeper’s projections.` : `Week ${lw?.week}, as it was played.`}
+            />
+          )}
+          <Section title="Starters" style={{ paddingBottom: 2 }} right={canEdit ? <Btn size="sm" label="Edit lineup" bg={t.surf} onPress={() => setEditing(true)} /> : undefined} />
           {Array.from({ length: rows }, (_, i) => (
             <View key={i} style={{ flexDirection: 'row', alignItems: 'stretch', height: 56, borderRadius: R.card, backgroundColor: t.surf, overflow: 'hidden' }}>
               <Half p={me.starters[i]} games={games} />

@@ -13,7 +13,17 @@ import { userAvatar } from './values'
 
 export type GameState = 'pre' | 'live' | 'done' | 'bye' | 'empty'
 
-export type MatchPlayer = { id: string; name: string; pos: string; team: string; points: number; proj: number; state: GameState }
+export type MatchPlayer = {
+  id: string
+  name: string
+  pos: string
+  team: string
+  points: number
+  proj: number
+  state: GameState
+  /** on the roster's IR or taxi squad today, so he can't be started; absent otherwise */
+  off?: 'IR' | 'Taxi'
+}
 
 export type MatchSide = {
   rosterId: number
@@ -38,7 +48,18 @@ export const hasKickedOff = (sides: readonly MatchSide[]): boolean =>
   sides.some(s => s.points > 0 || s.starters.some(p => p.state === 'live' || p.state === 'done'))
 
 /** `playoffs`: the week is at or past the league's playoff start, where only bracket games pair up. */
-export type LeagueWeek = { season: string; week: number; playoffs: boolean; matchups: Matchup[]; builtAt: string }
+export type LeagueWeek = {
+  season: string
+  week: number
+  playoffs: boolean
+  matchups: Matchup[]
+  builtAt: string
+  /** the league's starting slots in Sleeper's order (QB, RB, FLEX, SUPER_FLEX…), as `starters` are; absent on older data */
+  slots?: string[]
+  /** the week Sleeper is showing now, and the last one the league scores: what a week picker can offer */
+  currentWeek?: number
+  lastWeek?: number
+}
 
 export type TradeAssetMove = { id: string; name: string; pos: string; team: string }
 export type TradePickMove = { season: string; round: number; /** roster the pick originally belonged to */ orig: number }
@@ -126,6 +147,8 @@ export function buildLeagueWeek(o: {
   week: number
   /** forecast as of before kickoff, ignoring every result: for scoring the model afterwards */
   pregame?: boolean
+  /** the week Sleeper is showing now, when `week` is another one */
+  currentWeek?: number
 }): LeagueWeek {
   const scoring: Record<string, number> = o.league.scoring_settings ?? {}
   const names = teamNames(o.rosters, o.users)
@@ -134,6 +157,9 @@ export function buildLeagueWeek(o: {
     return s == null ? 'bye' : s === 'complete' ? 'done' : s === 'in_game' ? 'live' : 'pre'
   }
   const side = (m: any) => {
+    const roster = o.rosters.find(r => r.roster_id === m.roster_id)
+    const reserve = new Set<string>((roster?.reserve ?? []).map(String))
+    const taxi = new Set<string>((roster?.taxi ?? []).map(String))
     const player = (raw: any): MatchPlayer => {
       const id = String(raw ?? '0')
       if (id === '0') return { id, name: 'Empty', pos: '', team: '', points: 0, proj: 0, state: 'empty' as const }
@@ -141,7 +167,8 @@ export function buildLeagueWeek(o: {
       const team = p?.position === 'DEF' ? id : p?.team ?? ''
       const points = Number(m.players_points?.[id] ?? 0)
       const state = o.pregame ? 'pre' : team ? stateOf(team) : 'bye'
-      return { id, name: nameOf(id, p), pos: p?.position ?? '', team, points, proj: leagueScore(o.projections[id], scoring), state }
+      const off = reserve.has(id) ? ('IR' as const) : taxi.has(id) ? ('Taxi' as const) : undefined
+      return { id, name: nameOf(id, p), pos: p?.position ?? '', team, points, proj: leagueScore(o.projections[id], scoring), state, ...(off ? { off } : null) }
     }
     const starters: MatchPlayer[] = (m.starters ?? []).map(player)
     const starting = new Set(starters.map(s => s.id))
@@ -176,7 +203,9 @@ export function buildLeagueWeek(o: {
     matchups.push({ id, sides: [a.side, b.side] })
   }
   const poStart = Number(o.league.settings?.playoff_week_start) || 0
-  return { season: o.season, week: o.week, playoffs: poStart > 0 && o.week >= poStart, matchups, builtAt: new Date().toISOString() }
+  const slots = ((o.league.roster_positions ?? []) as string[]).filter(s => !['BN', 'IR', 'TAXI'].includes(s))
+  const lastWeek = Math.max(o.week, Math.min(18, Number(o.league.settings?.last_scored_leg) || 17))
+  return { season: o.season, week: o.week, playoffs: poStart > 0 && o.week >= poStart, matchups, builtAt: new Date().toISOString(), slots, currentWeek: o.currentWeek ?? o.week, lastWeek }
 }
 
 /** How often to re-read an open Matchups screen: fast with a game on, slowly until kickoff, not at all once the week is done. */
@@ -233,4 +262,29 @@ export async function fetchPending(leagueId: string, legs: number[], token: stri
   )
   const seen = new Set<string>()
   return out.flat().filter(t => t?.type === 'trade' && !seen.has(String(t.transaction_id)) && seen.add(String(t.transaction_id)))
+}
+
+// ---- setting a lineup straight off a week's matchup (any week, with or without the sheet) ----------
+/** Positions a starting slot takes; a slot not listed (K, DEF, an IDP slot) takes only its own. */
+const SLOT_TAKES: Record<string, string[]> = { FLEX: ['RB', 'WR', 'TE'], WRRB_FLEX: ['RB', 'WR'], REC_FLEX: ['WR', 'TE'], SUPER_FLEX: ['QB', 'RB', 'WR', 'TE'], IDP_FLEX: ['DL', 'LB', 'DB'] }
+export const slotTakes = (slot: string | undefined, pos: string) => !!slot && (SLOT_TAKES[slot] ?? [slot]).includes(pos)
+
+/** Whether `p` may go into starting slot `i` of `lineup` (ids, "0" = empty), given where he is now:
+ *  a bench player needs a slot that takes him and can't be on IR or the taxi squad; a starter
+ *  swapping slots also needs his own slot to take whoever he displaces. */
+export function canPlace(o: { slots: string[]; lineup: string[]; players: Map<string, MatchPlayer> }, p: MatchPlayer, i: number): boolean {
+  if (p.off || !slotTakes(o.slots[i], p.pos) || o.lineup[i] === p.id) return false
+  const from = o.lineup.indexOf(p.id)
+  if (from < 0) return true
+  const other = o.players.get(o.lineup[i])
+  return !other || slotTakes(o.slots[from], other.pos)
+}
+
+/** `lineup` with `p` in slot `i`; a starter trades places with whoever was there. */
+export function place(lineup: string[], p: MatchPlayer, i: number): string[] {
+  const next = [...lineup]
+  const from = lineup.indexOf(p.id)
+  if (from >= 0) next[from] = lineup[i] ?? '0'
+  next[i] = p.id
+  return next
 }

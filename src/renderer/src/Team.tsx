@@ -6,13 +6,14 @@
 //
 // My team (a section) is the same page for your own roster with the tabs on top and Lineup first:
 // this week's lineup, set from here (see Lineup). Your team anywhere else opens this section.
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { lineupSections, ROSTER_SORT, ROSTER_VIEWS, type LineupRow, type RosterView } from '@shared/rosterSort'
 import { ovFigure, type OvPlayer } from '@shared/types'
 import { TeamSchedule } from './Schedule'
 import Scouting from './Scouting'
 import Lineup from './Lineup'
 import { MyMoves } from './LeagueTabs'
+import { OtherWeek, WeekNav } from './Scoreboard'
 import { useApp } from './store'
 import { Btn, ErrorBox, GradCard, Headshot, HeatChip, HeatTiles, Loading, NeedsSheet, nflColor, num, ORD, Pills, Seg, Stack2, Tag, TeamAvatar, grad, teamColor, useHeat } from './ui'
 import { breakdownOptions, fmtPct, fmtTimes, radarPoint, shareRadar, type Breakdown } from '@shared/shareRadar'
@@ -51,9 +52,21 @@ export function MyTeam() {
   const { res, data, rows, n, load } = useOverview()
   const rid = context?.myRosterId
   const row = rows.find(r => r.team.roster_id === rid)
-  const head = <Seg lg value={top} onChange={setMyTeamTab} options={[{ value: 'lineup' as const, label: 'Matchup' }, ...TEAM_TABS]} />
+  // Matchup's week: null is this week (the sheet's lineup desk); any other is read off Sleeper.
+  const [week, setWeek] = useState<number | null>(null)
+  useEffect(() => setWeek(null), [context?.league.league_id])
+  const tabs = <Seg lg value={top} onChange={setMyTeamTab} options={[{ value: 'lineup' as const, label: 'Matchup' }, ...TEAM_TABS]} />
+  const head =
+    top === 'lineup' && context ? (
+      <div className="row" style={{ gap: 20, flexWrap: 'wrap', justifyContent: 'space-between' }}>
+        {tabs}
+        <WeekNav week={week} current={context.week} onChange={setWeek} />
+      </div>
+    ) : (
+      tabs
+    )
   if (context && rid == null) return <div className="page mute">You don’t have a team in this league.</div>
-  if (top === 'lineup') return <Lineup head={head} />
+  if (top === 'lineup') return week == null || week === context?.week ? <Lineup head={head} /> : <OtherWeek head={head} week={week} />
   if (row && data && sheet) return <TeamBody row={row} rows={rows} n={n} tab={top} setTab={setMyTeamTab} head={head} />
   return (
     <div className="page stack" style={{ gap: 20 }}>

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { compareVersions, newerApk } from '../src/appUpdate.ts'
-import { buildLeagueWeek, type LeagueWeek } from '../src/leagueWeek.ts'
+import { buildLeagueWeek, canPlace, place, type LeagueWeek } from '../src/leagueWeek.ts'
 import { fetchSheet, sameWorkbook, sheetExportUrl } from '../src/sheetLink.ts'
 import { forecastGames, scoreForecasts } from '../src/trackRecord.ts'
 
@@ -133,4 +133,25 @@ describe('pregame forecasts', () => {
   })
 
   it('a live view still banks results', () => assert.ok(build(false).matchups[0].sides[1].projected > 50))
+})
+
+describe('placing a player into a starting slot', () => {
+  const mk = (id: string, pos: string, off?: 'IR' | 'Taxi') => ({ id, name: id, pos, team: 'KC', points: 0, proj: 1, state: 'pre' as const, ...(off ? { off } : null) })
+  const players = new Map([mk('qb', 'QB'), mk('rb', 'RB'), mk('wr', 'WR'), mk('wr2', 'WR'), mk('te', 'TE'), mk('ir', 'RB', 'IR'), mk('k', 'K')].map(p => [p.id, p]))
+  const o = { slots: ['QB', 'RB', 'FLEX', 'SUPER_FLEX', 'K'], lineup: ['qb', 'rb', 'wr', '0', '0'], players }
+  it('takes a bench player only where his position fits, and never off IR', () => {
+    assert.equal(canPlace(o, players.get('wr2')!, 2), true)
+    assert.equal(canPlace(o, players.get('wr2')!, 1), false)
+    assert.equal(canPlace(o, players.get('te')!, 3), true)
+    assert.equal(canPlace(o, players.get('ir')!, 1), false)
+    assert.equal(canPlace(o, players.get('k')!, 4), true)
+    assert.equal(canPlace(o, players.get('k')!, 2), false)
+    assert.deepEqual(place(o.lineup, players.get('wr2')!, 2), ['qb', 'rb', 'wr2', '0', '0'])
+  })
+  it('swaps two starters only if each fits the other slot', () => {
+    assert.equal(canPlace(o, players.get('rb')!, 2), false) // the WR in flex can't play RB
+    assert.equal(canPlace(o, players.get('wr')!, 3), true) // into the empty superflex
+    assert.deepEqual(place(o.lineup, players.get('wr')!, 3), ['qb', 'rb', '0', 'wr', '0'])
+    assert.equal(canPlace(o, players.get('qb')!, 0), false) // already there
+  })
 })

@@ -627,7 +627,7 @@ export type MonteApi = {
   disconnectSleeper(): Promise<Settings>
   /** Send a trade offer in Sleeper. `needsConnect` means connect (again) and retry. */
   /** this week's matchups with Monte's win chance */
-  leagueWeek(leagueId: string): Promise<Result<LeagueWeek>>
+  leagueWeek(leagueId: string, week?: number): Promise<Result<LeagueWeek>>
   /** the regular season's pairs, week by week, with final scores for the weeks played */
   leagueSchedule(leagueId: string): Promise<Result<LeagueSchedule>>
   /** completed trades, and your open offers when Sleeper is connected */

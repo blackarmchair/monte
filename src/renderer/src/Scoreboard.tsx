@@ -2,16 +2,16 @@
 // the win chance (the favourite's in the accent), the player block (his portrait flush on a panel
 // of his NFL team's colour), the opponent's starters and the league's other games. Scores come from
 // the league's matchups, and each player's game line from the NFL week's scores.
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { hasKickedOff, matchupPollMs, type LeagueWeek, type MatchPlayer, type MatchSide } from '@shared/leagueWeek'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { canPlace, hasKickedOff, matchupPollMs, place, type LeagueWeek, type MatchPlayer, type MatchSide } from '@shared/leagueWeek'
 import { teamLabel } from '@shared/names'
 import { gameLine, gamesByTeam, type NflScore } from '@shared/nflLive'
 import type { Result } from '@shared/types'
 import { useApp } from './store'
-import { headshotUrl, nflColor, RING, RING_THIN, TeamAvatar } from './ui'
+import { Btn, ErrorBox, headshotUrl, Link, Loading, nflColor, Notice, RING, RING_THIN, TeamAvatar } from './ui'
 
-/** Your game this week, re-read while it is live: both sides, and every NFL game by team. */
-export function useMyMatchup() {
+/** Your game in a week (this week unless `week` says another), re-read while it is live: both sides, and every NFL game by team. */
+export function useMyMatchup(week?: number) {
   const { context } = useApp()
   const leagueId = context?.league.league_id
   const rid = context?.myRosterId ?? null
@@ -19,9 +19,9 @@ export function useMyMatchup() {
   const [games, setGames] = useState<Record<string, NflScore>>({})
   const load = useCallback(() => {
     if (!leagueId) return
-    void window.monte.leagueWeek(leagueId).then(setRes)
-    void window.monte.nflWeek().then(r => r.ok && setGames(gamesByTeam(r.value.games)))
-  }, [leagueId])
+    void window.monte.leagueWeek(leagueId, week).then(setRes)
+    void window.monte.nflWeek(week).then(r => r.ok && setGames(gamesByTeam(r.value.games)))
+  }, [leagueId, week])
   useEffect(() => {
     setRes(null)
     load()
@@ -37,7 +37,7 @@ export function useMyMatchup() {
   const me = mine?.sides.find(s => s.rosterId === rid) ?? null
   const opp = mine?.sides.find(s => s.rosterId !== rid) ?? null
   const others = (lw?.matchups ?? []).filter(m => m !== mine)
-  return { lw, me, opp, others, games, load }
+  return { res, lw, me, opp, others, games, load }
 }
 
 export type BoardSide = { name: string; record?: string; score: string; sub: string; win: number | null }
@@ -46,7 +46,8 @@ export type BoardSide = { name: string; record?: string; score: string; sub: str
 export function Scoreboard({ you, them }: { you: BoardSide; them: BoardSide | null }) {
   const win = you.win
   const share = them && win != null ? Math.max(0.3, Math.min(0.7, win)) : them ? 0.5 : 1
-  const youLead = win == null || win >= 0.5
+  // With no win chance to go by (a week already played), whoever has more points leads.
+  const youLead = win != null ? win >= 0.5 : !them || Number(you.score) >= Number(them.score)
   const slab = (s: BoardSide, lead: boolean, flex: number, right: boolean) => (
     <div className={`slab${lead ? ' lead' : ''}${right ? ' right' : ''}`} style={{ flex }}>
       <span className="cap trunc" style={{ fontSize: 16, maxWidth: '100%' }}>
@@ -226,5 +227,220 @@ export function AroundLeague({ others, hide }: { others: LeagueWeek['matchups'];
         })}
       </div>
     </section>
+  )
+}
+
+/** "‹ Week 13 ›": step My team's Matchup through the season. `week` null is the current one. */
+export function WeekNav({ week, current, last = 18, onChange }: { week: number | null; current: number; last?: number; onChange: (w: number | null) => void }) {
+  const shown = week ?? current
+  const go = (d: number) => {
+    const next = Math.max(1, Math.min(last, shown + d))
+    onChange(next === current ? null : next)
+  }
+  const arrow = (label: string, d: number, title: string) => (
+    <button onClick={() => go(d)} title={title} aria-label={title} disabled={shown + d < 1 || shown + d > last} style={{ width: 40, height: 40, borderRadius: 6, background: 'var(--surf)', fontSize: 18, textAlign: 'center', opacity: shown + d < 1 || shown + d > last ? 0.4 : 1 }}>
+      {label}
+    </button>
+  )
+  return (
+    <div className="row" style={{ gap: 8 }}>
+      {arrow('‹', -1, 'Earlier week')}
+      <span className="title-l num" style={{ minWidth: 104, textAlign: 'center', fontSize: 22 }}>
+        Week {shown}
+      </span>
+      {arrow('›', 1, 'Later week')}
+      {week != null && <Link label="This week" onClick={() => onChange(null)} />}
+    </div>
+  )
+}
+
+const SLOT_SHORT: Record<string, string> = { SUPER_FLEX: 'SF', FLEX: 'FLX', REC_FLEX: 'FLX', WRRB_FLEX: 'FLX', IDP_FLEX: 'IDP' }
+
+/**
+ * My team › Matchup for a week other than this one. A week already played reads back as it
+ * finished. A week to come shows both lineups as they are set now, on Sleeper's projections (the
+ * sheet's boards only cover this week), and yours can be changed: click a player, then where he
+ * goes, then Set in Sleeper.
+ */
+export function OtherWeek({ head, week }: { head: ReactNode; week: number }) {
+  const { context, hide, openPlayer, openGame, guest, showToast } = useApp()
+  const live = useMyMatchup(week)
+  const { lw, me, opp } = live
+  const future = !!lw && lw.week > (lw.currentWeek ?? lw.week)
+  const slots = lw?.slots ?? []
+  const [lineup, setLineup] = useState<string[] | null>(null)
+  const [sel, setSel] = useState<string | null>(null)
+  const [push, setPush] = useState<{ busy: boolean; error: string | null; note: string | null }>({ busy: false, error: null, note: null })
+  useEffect(() => {
+    setLineup(null)
+    setSel(null)
+    setPush({ busy: false, error: null, note: null })
+  }, [week, context?.league.league_id])
+  const players = useMemo(() => new Map([...(me?.starters ?? []), ...(me?.bench ?? [])].map(p => [p.id, p] as const)), [me])
+  const read = useMemo(() => (me?.starters ?? []).map(p => p.id), [me])
+  const now = lineup ?? read
+  const changed = now.some((id, i) => id !== read[i])
+  const canEdit = future && !guest && slots.length === read.length
+  const rule = { slots, lineup: now, players }
+  const selP = sel ? players.get(sel) : undefined
+  const bench = [...players.values()].filter(p => !now.includes(p.id)).sort((a, b) => b.proj - a.proj)
+
+  const tapSlot = (i: number) => {
+    if (!canEdit) return
+    if (selP && canPlace(rule, selP, i)) {
+      setLineup(place(now, selP, i))
+      return setSel(null)
+    }
+    setSel(now[i] !== '0' && now[i] !== sel ? now[i] : null)
+  }
+  const tapBench = (p: MatchPlayer) => {
+    if (!canEdit) return openPlayer(p.id, p.name)
+    const from = sel ? now.indexOf(sel) : -1
+    // A starter is picked up: this bench player takes his slot, if it takes him.
+    if (from >= 0 && canPlace(rule, p, from)) {
+      setLineup(place(now, p, from))
+      return setSel(null)
+    }
+    setSel(p.id === sel ? null : p.id)
+  }
+  const send = async () => {
+    const leagueId = context?.league.league_id
+    if (!leagueId || !me || push.busy) return
+    setPush({ busy: true, error: null, note: null })
+    const r = await window.monte.setLineup({ leagueId, rosterId: me.rosterId, week, expected: read, starters: now })
+    if (!r.ok) return setPush({ busy: false, error: r.needsConnect ? 'Connect Sleeper in Settings to set a lineup from Monte.' : r.error, note: null })
+    setPush({ busy: false, error: null, note: r.value.mismatch })
+    showToast(`Week ${week} lineup set in Sleeper`)
+    setLineup(null)
+    live.load()
+  }
+
+  const started = !!me && !!opp && hasKickedOff([me, opp])
+  const mineRec = context?.rosters.find(r => r.roster_id === me?.rosterId)
+  const oppRec = context?.rosters.find(r => r.roster_id === opp?.rosterId)
+  const rec = (r: typeof mineRec) => (r && !future && lw?.week === lw?.currentWeek ? `${r.wins}-${r.losses}` : undefined)
+  const myProj = now.reduce((sum, id) => sum + (players.get(id)?.proj ?? 0), 0)
+  const oppName = opp ? (hide ? teamLabel(opp.rosterId) : opp.team) : ''
+  const board =
+    me && opp
+      ? {
+          you: { name: 'You', record: rec(mineRec), score: (started ? me.points : myProj).toFixed(1), sub: started ? '' : 'projected', win: started || changed ? null : me.winPct },
+          them: { name: oppName, record: rec(oppRec), score: (started ? opp.points : opp.projected).toFixed(1), sub: started ? '' : 'projected', win: started || changed ? null : opp.winPct },
+        }
+      : null
+  const mineBlock = (p: MatchPlayer | undefined, badge: string, onClick: () => void, state: 'idle' | 'on' | 'cand' | 'dim', benchRow?: boolean) => {
+    const empty = !p || p.state === 'empty'
+    const pre = !p || p.state === 'pre' || p.state === 'bye' || empty
+    const game = gameLine(p?.team, live.games)
+    return (
+      <PlayerBlock
+        id={empty ? null : p!.id}
+        team={p?.team ?? null}
+        badge={badge}
+        height={benchRow ? 52 : 58}
+        state={state}
+        name={
+          <span className="trunc" style={{ fontWeight: 700, color: empty ? 'var(--mute)' : benchRow ? 'var(--ink2)' : 'var(--ink)' }}>
+            {empty ? 'Empty' : p!.name}
+          </span>
+        }
+        line={empty ? (canEdit ? 'Click a bench player to fill it' : '') : p!.state === 'bye' ? 'Bye week' : p!.off ? `${game.text} · ${p!.off}` : game.text}
+        live={game.live}
+        onLine={!empty && game.game ? () => openGame(game.game!.id) : undefined}
+        big={empty ? '—' : pre ? p!.proj.toFixed(1) : p!.points.toFixed(1)}
+        dimBig={pre}
+        small={pre ? (empty ? '' : 'proj') : `proj ${p!.proj.toFixed(1)}`}
+        cue={state === 'cand' ? (benchRow ? 'Swap in' : 'Put here') : ''}
+        onClick={empty && !canEdit ? undefined : !canEdit && p ? () => openPlayer(p.id, p.name) : onClick}
+      />
+    )
+  }
+
+  return (
+    <div className="page stack" style={{ gap: 20 }}>
+      {head}
+      {live.res && !live.res.ok && <ErrorBox message={live.res.error} onRetry={live.load} />}
+      {!live.res && <Loading label={`Reading week ${week}…`} />}
+      {lw && !me && <div className="mute">You have no game in week {week}.</div>}
+      {board && <Scoreboard you={board.you} them={board.them} />}
+      {me && opp && (
+        <>
+          {future ? (
+            <div className="card row" style={{ gap: 16, justifyContent: 'space-between', padding: '14px 18px', background: changed ? 'var(--ink)' : 'var(--surf)', color: changed ? 'var(--bg)' : 'var(--ink)' }}>
+              <span style={{ fontWeight: 700, textWrap: 'pretty' }}>
+                {changed
+                  ? `Your week ${week} changes aren’t in Sleeper yet.`
+                  : guest
+                  ? `Week ${week} as the lineups are set now, on Sleeper’s projections.`
+                  : canEdit
+                  ? `Week ${week} as the lineups are set now, on Sleeper’s projections. Click a player, then where he should go.`
+                  : `Week ${week} as the lineups are set now, on Sleeper’s projections.`}
+              </span>
+              <span className="row" style={{ gap: 12 }}>
+                {changed && (
+                  <Link
+                    label="Reset"
+                    onClick={() => {
+                      setLineup(null)
+                      setSel(null)
+                    }}
+                  />
+                )}
+                {changed && <Btn kind="primary" label={push.busy ? 'Setting…' : 'Set in Sleeper'} disabled={push.busy} onClick={send} />}
+              </span>
+            </div>
+          ) : (
+            <div className="small mute">Week {week}, as it was played. The sheet’s start and sit advice only covers the current week.</div>
+          )}
+          {push.error && <ErrorBox message={push.error} onRetry={send} />}
+          {push.note && <Notice message={push.note} />}
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', alignItems: 'start' }}>
+            <div className="stack" style={{ gap: 8, paddingRight: 20 }}>
+              <div className="row" style={{ gap: 10, minHeight: 40 }}>
+                <TeamAvatar rid={me.rosterId} name="You" size={34} />
+                <span className="title-l">Your lineup</span>
+                {sel && canEdit && <Link label="Cancel" onClick={() => setSel(null)} />}
+              </div>
+              {now.map((id, i) => {
+                const p = players.get(id)
+                const on = !!sel && id === sel
+                const cand = !on && !!selP && canPlace(rule, selP, i)
+                return <div key={`s${i}`}>{mineBlock(p, SLOT_SHORT[slots[i]] ?? slots[i] ?? p?.pos ?? '', () => tapSlot(i), on ? 'on' : cand ? 'cand' : sel ? 'dim' : 'idle')}</div>
+              })}
+              <span className="title-l" style={{ fontSize: 20, color: 'var(--mute)', padding: '14px 0 2px' }}>
+                Your bench
+              </span>
+              {bench.map(p => {
+                const on = p.id === sel
+                const from = sel ? now.indexOf(sel) : -1
+                const cand = !on && from >= 0 && canPlace(rule, p, from)
+                return <div key={p.id}>{mineBlock(p, p.off === 'Taxi' ? 'TX' : p.off ?? p.pos, () => tapBench(p), on ? 'on' : cand ? 'cand' : sel ? 'dim' : 'idle', true)}</div>
+              })}
+            </div>
+            <div className="stack" style={{ gap: 8, paddingLeft: 20, borderLeft: '2px solid var(--surf2)' }}>
+              <div className="row" style={{ gap: 10, minHeight: 40, flexDirection: 'row-reverse' }}>
+                <TeamAvatar rid={opp.rosterId} name={oppName} size={34} src={hide ? null : opp.avatar} />
+                <span className="title-l trunc" style={{ textAlign: 'right' }}>
+                  {oppName}
+                </span>
+                <span className="label" style={{ flex: 1 }}>
+                  Opponent
+                </span>
+              </div>
+              {opp.starters.map((p, i) => (
+                <OpponentBlock key={`${p.id}|${i}`} p={p} games={live.games} onOpen={openPlayer} onGame={openGame} />
+              ))}
+              <span className="title-l" style={{ fontSize: 20, color: 'var(--mute)', padding: '14px 0 2px', textAlign: 'right' }}>
+                Their bench
+              </span>
+              {(opp.bench ?? []).map(p => (
+                <OpponentBlock key={p.id} p={p} games={live.games} onOpen={openPlayer} onGame={openGame} bench />
+              ))}
+            </div>
+          </div>
+          <AroundLeague others={live.others} hide={hide} />
+        </>
+      )}
+    </div>
   )
 }

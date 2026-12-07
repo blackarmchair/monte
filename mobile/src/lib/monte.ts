@@ -173,7 +173,7 @@ export const monte = {
   startSit: (leagueId: string, userId: string) => toResult(() => service.startSit(leagueId, userId)),
   trades: (leagueId: string, userId: string) => toResult(() => service.trades(leagueId, userId)),
   draft: (leagueId: string, userId: string, draftId?: string) => toResult(() => service.draft(leagueId, userId, draftId)),
-  leagueWeek: (leagueId: string) => toResult(() => service.leagueWeek(leagueId)),
+  leagueWeek: (leagueId: string, week?: number) => toResult(() => service.leagueWeek(leagueId, week)),
   leagueSchedule: (leagueId: string) => toResult(() => service.leagueSchedule(leagueId)),
   leagueTrades: (leagueId: string) => toResult(async () => guestNote(await service.leagueTrades(leagueId, await readerToken()), guestOpen, GUEST_NOTES.offers)),
   draftPicks: (draftId: string) => toResult(() => service.draftPicks(draftId)),
