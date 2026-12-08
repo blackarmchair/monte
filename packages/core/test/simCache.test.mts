@@ -47,3 +47,24 @@ describe('staleSheetNote', () => {
   it('is quiet for a week', () => assert.equal(staleSheetNote('2026-10-28T12:00:00Z', NOW), null))
   it('warns past a week', () => assert.match(staleSheetNote('2026-10-20T12:00:00Z', NOW) ?? '', /15 days old/))
 })
+
+describe('max points for on the Picks screen', async () => {
+  const { describeMaxPF, fmtPF, usesMaxPF } = await import('../src/draftOrder.ts')
+  it('shows when any group turns on it', () => {
+    assert.equal(usesMaxPF(undefined), true)
+    assert.equal(usesMaxPF({ nonPlayoff: 'record', playoff: 'record' }), false)
+    assert.equal(usesMaxPF({ nonPlayoff: 'record', playoff: 'bracket', sameRound: 'seed' }), false)
+    assert.equal(usesMaxPF({ nonPlayoff: 'record', playoff: 'bracket', sameRound: 'maxpf' }), true)
+    assert.equal(usesMaxPF({ nonPlayoff: 'maxpf', playoff: 'bracket', sameRound: 'games' }), true)
+  })
+  it('formats with commas', () => {
+    assert.equal(fmtPF(1432.555, 2), '1,432.56')
+    assert.equal(fmtPF(999.6), '1,000')
+    assert.equal(fmtPF(87.5, 2), '87.50')
+  })
+  it('says so far and projected, or final', () => {
+    const t = { ytdMaxPF: 1432.56, rosMaxPF: 387.2, totalMaxPF: 1819.76, totalP10: 1761.2, totalP90: 1880.9 }
+    assert.equal(describeMaxPF(t), 'Max points for: 1,432.56 so far, projected 1,820 (likely 1,761–1,881).')
+    assert.equal(describeMaxPF({ ...t, rosMaxPF: 0, totalMaxPF: 1432.56 }), 'Max points for: 1,432.56, final.')
+  })
+})

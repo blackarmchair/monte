@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react'
 import type { LeagueWeek } from '@shared/leagueWeek'
 import type { BBResult, DraftOrderRule, LeagueContext } from '@shared/types'
-import { describeDraftOrder, draftOrderFor, draftOrderKey, draftOrderSummary, NON_PLAYOFF_OPTIONS, PLAYOFF_OPTIONS, sameDraftOrder, SAME_ROUND_OPTIONS } from '@shared/draftOrder'
+import { describeDraftOrder, describeMaxPF, draftOrderFor, draftOrderKey, draftOrderSummary, fmtPF, maxPFFinal, NON_PLAYOFF_OPTIONS, PLAYOFF_OPTIONS, sameDraftOrder, SAME_ROUND_OPTIONS, usesMaxPF } from '@shared/draftOrder'
 import { newSeed, sameRunParams } from '@shared/seed'
 import { projectedSlots } from '@shared/slots'
 import { clearWeek, forcedCount, pruneForced, toggleWinner, whatIfWeeks } from '@shared/whatIf'
@@ -114,6 +114,8 @@ export default function PickOdds() {
   const byId = new Map(result?.teams.map(x => [x.roster_id, x]))
   const baseById = new Map(base?.teams.map(x => [x.roster_id, x]))
   const slotOf = slotsOf(result)
+  // Max points for is on show when the run's draft order turns on it anywhere.
+  const showPF = !!result && usesMaxPF(result.draftOrder)
   const order = result ? [...result.teams].sort((a, b) => slotOf.get(a.roster_id)! - slotOf.get(b.roster_id)!) : []
   const picks = [...context.myPicks].sort((a, b) => a.round - b.round || (slotOf.get(a.originalRosterId) ?? 99) - (slotOf.get(b.originalRosterId) ?? 99))
   const firsts = picks.filter(p => p.round === 1)
@@ -214,9 +216,19 @@ export default function PickOdds() {
 
           {result && (
             <div className="stack" style={{ gap: 8 }}>
-              <span className="title-l" style={{ paddingTop: 4 }}>
-                Projected order
-              </span>
+              <div className="row" style={{ gap: 14, padding: '4px 16px 0 0', alignItems: 'baseline' }}>
+                <span className="title-l" style={{ flex: 1 }}>
+                  Projected order
+                </span>
+                {showPF && (
+                  <span className="small mute" style={{ width: 96, textAlign: 'right' }}>
+                    Max PF
+                  </span>
+                )}
+                <span className="small mute" style={{ width: 40, textAlign: 'right' }}>
+                  Avg
+                </span>
+              </div>
               {order.map((x, i) => {
                 const yours = x.roster_id === me
                 const yourPick = (context.firstOwner[x.roster_id] ?? x.roster_id) === me
@@ -244,6 +256,18 @@ export default function PickOdds() {
                         <span key={k} title={`Pick ${k + 1}: ${Math.round(d * 100)}%`} style={{ height: 12, borderRadius: 4, background: d < 0.02 ? 'var(--surf2)' : `color-mix(in oklab, var(--good) ${Math.round(Math.min(1, d * 2.2) * 100)}%, var(--surf2))` }} />
                       ))}
                     </span>
+                    {showPF && (
+                      <span
+                        className="num"
+                        title={describeMaxPF(x)}
+                        style={{ width: 96, flex: 'none', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', lineHeight: 1.25 }}
+                      >
+                        <span style={{ fontSize: 14, fontWeight: 700 }}>{fmtPF(maxPFFinal(x) ? x.ytdMaxPF : x.totalMaxPF, maxPFFinal(x) ? 2 : 0)}</span>
+                        <span className="mute" style={{ fontSize: 12 }}>
+                          {maxPFFinal(x) ? 'final' : `${fmtPF(x.ytdMaxPF, 2)} now`}
+                        </span>
+                      </span>
+                    )}
                     <span className="num" style={{ width: 40, textAlign: 'right', fontSize: 17, fontWeight: 700 }}>
                       {x.meanDraftSlot.toFixed(1)}
                     </span>
@@ -251,7 +275,7 @@ export default function PickOdds() {
                 )
               })}
               <div className="small mute" style={{ paddingTop: 4 }}>
-                The strip shows how often each team lands at picks 1–{context.rosters.length} across sims; the number is the average slot. Teams are listed in the most likely order of the sims as a whole, which is where the projected picks come from.{' '}
+                The strip shows how often each team lands at picks 1–{context.rosters.length} across sims; the number is the average slot.{showPF ? ' Max PF is the projected season total, with the total so far beneath; the playoff weeks do not count.' : ''} Teams are listed in the most likely order of the sims as a whole, which is where the projected picks come from.{' '}
                 {describeDraftOrder(result.draftOrder)} {num(result.simulations)} sims{result.model === 'B' ? ' · availability' : ''} · seed{' '}
                 {result.seed} · {result.inProgressWeek ? `week ${result.inProgressWeek} in progress` : `through week ${result.lastScoredWeek}`}.
                 {result.zeroed.length > 0 ? ` ${result.zeroed.length} injured players are held out of projections.` : ''}
@@ -268,7 +292,7 @@ export default function PickOdds() {
             <div className="sub" style={{ fontSize: 14, textWrap: 'pretty' }}>
               Projects at {slotOf.get(selTeam.roster_id) ? `1.${pad2(slotOf.get(selTeam.roster_id)!)}` : '—'}: average slot {selTeam.meanDraftSlot.toFixed(1)}, likely{' '}
               {quantileSlot(selTeam.slotDist, 0.1)}–{quantileSlot(selTeam.slotDist, 0.9)}. {selTeam.wins}-{selTeam.losses}, projected {selTeam.projWins.toFixed(1)} wins,{' '}
-              {Math.round(selTeam.playoffPct)}% playoff odds.
+              {Math.round(selTeam.playoffPct)}% playoff odds.{showPF ? ` ${describeMaxPF(selTeam)}` : ''}
               {(() => {
                 const mine = context.myPicks.filter(p => p.originalRosterId === selTeam.roster_id).map(p => `Rd ${p.round}`)
                 return mine.length ? ` You own their ${mine.join(', ')}.` : ''

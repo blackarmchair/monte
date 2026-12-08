@@ -66,3 +66,28 @@ export function draftOrderSummary(rule: Partial<DraftOrderRule> | undefined): st
   const s = r.nonPlayoff === r.playoff ? `${SHORT[r.nonPlayoff]} throughout` : `${SHORT[r.nonPlayoff]}, then ${SHORT[r.playoff]}`
   return s[0].toUpperCase() + s.slice(1)
 }
+
+/** Does max points for decide any pick under this rule? When it does, the Picks screen shows each team's. */
+export function usesMaxPF(rule: Partial<DraftOrderRule> | undefined): boolean {
+  const r = { ...DEFAULT_DRAFT_ORDER, ...rule }
+  return r.nonPlayoff === 'maxpf' || r.playoff === 'maxpf' || (r.playoff === 'bracket' && r.sameRound === 'maxpf')
+}
+
+/** 1432.56 -> "1,432.56" (dp 2), "1,433" (dp 0). Done by hand: the phone's engine has no locale data. */
+export function fmtPF(v: number, dp = 0): string {
+  const [whole, frac] = Math.abs(v).toFixed(dp).split('.')
+  let out = ''
+  for (let i = 0; i < whole.length; i++) out += (i > 0 && (whole.length - i) % 3 === 0 ? ',' : '') + whole[i]
+  return (v < 0 ? '−' : '') + out + (frac ? `.${frac}` : '')
+}
+
+type MaxPF = { ytdMaxPF: number; rosMaxPF: number; totalMaxPF: number; totalP10: number; totalP90: number }
+
+/** Has the team's max points for stopped moving (the weeks that count are all played)? */
+export const maxPFFinal = (t: Pick<MaxPF, 'rosMaxPF'>): boolean => Math.abs(t.rosMaxPF) < 0.005
+
+/** One sentence for a team's panel: "Max points for: 1,432.56 so far, projected 1,820 (likely 1,760–1,880)." */
+export function describeMaxPF(t: MaxPF): string {
+  if (maxPFFinal(t)) return `Max points for: ${fmtPF(t.ytdMaxPF, 2)}, final.`
+  return `Max points for: ${fmtPF(t.ytdMaxPF, 2)} so far, projected ${fmtPF(t.totalMaxPF)} (likely ${fmtPF(t.totalP10)}–${fmtPF(t.totalP90)}).`
+}
