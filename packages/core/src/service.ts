@@ -530,8 +530,8 @@ export function createMonteService(host: Host) {
           fetchPending(leagueId, Array.from({ length: week }, (_, i) => i + 1), token),
         ])
         const done = byLeg.flat().filter(t => t?.type === 'trade' && t.status === 'complete').map(t => String(t.transaction_id))
-        const expires = Object.fromEntries(pending.flatMap(t => (offerExpiry(t) != null ? [[String(t.transaction_id), offerExpiry(t)!]] : [])))
-        return { open: pending.map(t => String(t.transaction_id)), done, at, expires }
+        const info = Object.fromEntries(pending.map(t => [String(t.transaction_id), { leg: Number(t.leg ?? 0), consenters: (t.consenter_ids ?? []).map(Number), expiresAt: offerExpiry(t) }]))
+        return { open: pending.map(t => String(t.transaction_id)), done, at, info }
       } catch (e) {
         offersCache.delete(leagueId)
         if (e instanceof SleeperAuthError) throw e
@@ -1032,6 +1032,11 @@ export function createMonteService(host: Host) {
      * The league's completed trades this season (public), and with a session token your open
      * offers. A refused token or a GraphQL failure only empties `pending`, with a note.
      */
+    /** An offer in this league was just answered or withdrawn: chat cards must read where it stands again. */
+    offersChanged(leagueId: string): void {
+      offersCache.delete(leagueId)
+    },
+
     async leagueTrades(leagueId: string, token: string | null): Promise<LeagueTrades> {
       const state = await sleeper<any>('/state/nfl')
       const week = Math.max(1, Math.min(18, Number(state.display_week || state.week) || 1))

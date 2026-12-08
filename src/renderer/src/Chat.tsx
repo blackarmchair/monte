@@ -9,6 +9,7 @@ import { snowflakeAfter } from '@monte/core/presence'
 import { endsIn, pickAssetId } from '@shared/offers'
 import { useApp } from './store'
 import { useTrade } from './tradeModel'
+import { OfferActions } from './LeagueTabs'
 import { teamLabel } from './names'
 import { Btn, Empty, ErrorBox, Headshot, LeagueAvatar, Link, Loading, ORD, Seg } from './ui'
 
@@ -521,8 +522,7 @@ function ChatTrade({ a, seen, time }: { a: TradeCard; seen?: string | null; time
             )}
             {a.state && (
               <span className="small" style={{ fontWeight: 700, color: a.state === 'open' ? 'var(--acc)' : a.state === 'done' ? 'var(--pos)' : 'var(--mute)' }} title="Where this offer stands in Sleeper now. The card itself is a record of the offer as it was sent.">
-                {offerStateLabel(a.state)}
-                {ends ? ` · ${ends.replace('Ends', 'ends')}` : ''}
+                {ends === 'Expired' ? 'Expired' : `${offerStateLabel(a.state)}${ends ? ` · ${ends.replace('Ends', 'ends')}` : ''}`}
               </span>
             )}
             {seen && (
@@ -561,6 +561,7 @@ function ChatTrade({ a, seen, time }: { a: TradeCard; seen?: string | null; time
           </div>
         ))}
       </div>
+      {!posted && a.state === 'open' && !!a.tx.id && me != null && <OfferActions t={a.tx} leagueId={a.leagueId} myRosterId={me} here={here} canSwitch={!!league} />}
       {!here && league && <Link label={`Switch to ${hide ? 'that league' : league.name} for Monte’s values`} onClick={() => selectLeague(a.leagueId)} />}
       {!here && !league && <span className="small mute">From a league that isn’t shown in Monte.</span>}
     </div>

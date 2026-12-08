@@ -2,7 +2,7 @@
 // the tab badge, and every "add to trade" elsewhere (Players long-press, team and player sheets).
 // Same valuation as the desktop TradesView: your side on the sheet (raw or within position),
 // their side on the market blended by Market influence, picks priced over the sim's slot odds.
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { sheetRankLabel, type Result, type TradeData } from '@monte/core/types'
 import { mineOf, verdictText, type VerdictTone } from '@monte/core/tradeView'
 import { evaluate, findPackages, pickValues, positionRatios, vacuum, type Asset, type Package, type Verdict, type VacuumVerdict } from '@monte/core/tradeMath'
@@ -64,6 +64,8 @@ type Trade = {
   readOffer: (tx: TradeTx) => OfferSides & { verdict: Verdict | null; label: string; tone: VerdictTone }
   /** load an offer into Build as a counter, and go there */
   counterOffer: (tx: TradeTx) => void
+  /** the same for an offer in any league of yours: switches to it first, then loads the counter once its values are in */
+  counterIn: (leagueId: string, tx: TradeTx) => void
   setPartner: (rid: number) => void
   loadDeal: (x: Deal) => void
   /** packages where both sides win, best for you first (empty give = shop your top assets) */
@@ -91,17 +93,26 @@ export function useTrade(): Trade {
 }
 
 export function TradeProvider({ children }: { children: ReactNode }) {
-  const { context, settings, setSettings, bbBase: bb, runBB, trade, setTrade, dataVersion, sheet, hide, tradeWith, scouts, wantScout } = useApp()
+  const { context, settings, setSettings, bbBase: bb, runBB, trade, setTrade, dataVersion, sheet, hide, tradeWith, selectLeague, scouts, wantScout } = useApp()
   const leagueId = context?.league.league_id ?? ''
   const [res, setRes] = useState<Result<TradeData> | null>(null)
   // Market influence re-blends live; the saved setting follows when the slider is released.
   const [beta, setBeta] = useState(settings?.marketBeta?.[leagueId] ?? 1)
   const mode = settings?.tradeDelta ?? 'raw'
 
+  // The league the values on hand belong to, and an offer waiting for its league's values to be countered.
+  const loadedFor = useRef('')
+  const pendingCounter = useRef<{ leagueId: string; tx: TradeTx } | null>(null)
+  const [counterTick, setCounterTick] = useState(0)
+
   const load = () => {
     if (!leagueId || !settings?.userId || !sheet) return
     setRes(null)
-    void monte.trades(leagueId, settings.userId).then(setRes)
+    loadedFor.current = ''
+    void monte.trades(leagueId, settings.userId).then(r => {
+      loadedFor.current = leagueId
+      setRes(r)
+    })
   }
   useEffect(load, [leagueId, settings?.userId, dataVersion, !!sheet]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => setBeta(settings?.marketBeta?.[leagueId] ?? 1), [leagueId]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -245,6 +256,20 @@ export function TradeProvider({ children }: { children: ReactNode }) {
           scout,
         })
 
+  const counterOffer = (tx: TradeTx) => {
+    const s = offerSides(tx, me, byId)
+    if (s.partner == null) return
+    const owner = s.partner
+    setTrade(() => ({ give: s.give.map(a => a.id), get: s.get.map(a => a.id), partner: owner, counter: { transactionId: tx.id, leg: tx.week, partner: owner } }))
+    tradeWith(owner)
+  }
+  useEffect(() => {
+    const p = pendingCounter.current
+    if (!p || p.leagueId !== leagueId || loadedFor.current !== leagueId || me == null || !byId.size) return
+    pendingCounter.current = null
+    counterOffer(p.tx)
+  }, [leagueId, byId, me, counterTick]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const remove = (id: string) => setTrade(x => ({ ...x, give: x.give.filter(y => y !== id), get: x.get.filter(y => y !== id) }))
   const toggle = (id: string) => {
     const a = byId.get(id)
@@ -308,12 +333,11 @@ export function TradeProvider({ children }: { children: ReactNode }) {
           : null
       return { ...s, verdict, ...offerVerdictText(verdict) }
     },
-    counterOffer: tx => {
-      const s = offerSides(tx, me, byId)
-      if (s.partner == null) return
-      const owner = s.partner
-      setTrade(() => ({ give: s.give.map(a => a.id), get: s.get.map(a => a.id), partner: owner, counter: { transactionId: tx.id, leg: tx.week, partner: owner } }))
-      tradeWith(owner)
+    counterOffer,
+    counterIn: (lid, tx) => {
+      pendingCounter.current = { leagueId: lid, tx }
+      if (lid === leagueId) setCounterTick(n => n + 1)
+      else selectLeague(lid)
     },
     setPartner: rid => setTrade(x => ({ ...x, partner: rid, get: x.partner === rid ? x.get : [] })),
     loadDeal: x => setTrade(() => ({ partner: x.partner, give: x.give.map(a => a.id), get: x.get.map(a => a.id) })),

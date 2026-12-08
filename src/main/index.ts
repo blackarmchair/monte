@@ -213,7 +213,11 @@ async function withChat<T>(run: (userId: string, token: string) => Promise<T>): 
   }
 }
 
-const sendAnswer = (a: OfferAnswer) => withSleeper(token => answerOffer(a, token))
+const sendAnswer = async (a: OfferAnswer) => {
+  const r = await withSleeper(async token => answerOffer({ ...a, myUserId: (await loadSettings()).userId ?? undefined }, token))
+  monte.offersChanged(a.leagueId)
+  return r
+}
 
 const sendLineup = (w: LineupWrite) => withSleeper(token => setStarters(w, token))
 

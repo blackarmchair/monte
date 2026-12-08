@@ -577,30 +577,36 @@ function Block({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** Your answer to an offer: Monte's read, then Accept / Reject (each confirmed) or Counter. */
-function OfferActions({ t: tx, onAnswered }: { t: TradeTx; onAnswered: () => void }) {
+/**
+ * What you can do with an open offer: accept, reject or counter one sent to you, withdraw one you
+ * sent. On Trades the offer's league is the open one (`here`); a DM's card can be from any league of
+ * yours, where the read and the deadline aren't known and Counter switches to that league first.
+ */
+export function OfferActions({ t: tx, leagueId, myRosterId, here, showRead, canSwitch = true, onAnswered }: { t: TradeTx; leagueId: string; myRosterId: number | null; here: boolean; showRead?: boolean; canSwitch?: boolean; onAnswered?: () => void }) {
   const t = useTheme()
-  const { context, setSettings, sheet } = useApp()
+  const { setSettings, sheet } = useApp()
   const { showToast } = useOverlay()
   const x = useTrade()
-  const [ask, setAsk] = useState<'accept' | 'reject' | null>(null)
+  const [ask, setAsk] = useState<'accept' | 'reject' | 'withdraw' | null>(null)
   const [busy, setBusy] = useState(false)
+  const [did, setDid] = useState<'accept' | 'reject' | 'withdraw' | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const role = offerRole(tx, context?.myRosterId ?? null)
-  if (role === 'accepted')
+  const role = offerRole(tx, myRosterId)
+  if (did || role === 'accepted')
     return (
       <T v="small" c="mute">
-        You accepted this. It's waiting on the other team or the league's review.
+        {did === 'reject' ? 'You rejected this offer.' : did === 'withdraw' ? 'You withdrew this offer.' : "You accepted this. It's waiting on the other team or the league's review."}
       </T>
     )
-  if (role !== 'received' || !context || context.myRosterId == null) return null
+  if ((role !== 'received' && role !== 'sent') || myRosterId == null) return null
 
-  const read = x.readOffer(tx)
-  const closed = !!x.d?.deadline.closed
-  const canCounter = read.partner != null && !closed && !read.missing.length
-  const answer = async (action: 'accept' | 'reject') => {
+  const read = here ? x.readOffer(tx) : null
+  const closed = here && !!x.d?.deadline.closed
+  const canCounter = read ? read.partner != null && !closed && !read.missing.length : tx.sides.length === 2 && !!sheet && canSwitch
+  const answer = async (action: 'accept' | 'reject' | 'withdraw') => {
     setBusy(true)
     setError(null)
-    const r = await monte.answerOffer({ leagueId: context.league.league_id, transactionId: tx.id, leg: tx.week, myRosterId: context.myRosterId!, action })
+    const r = await monte.answerOffer({ leagueId, transactionId: tx.id, leg: tx.week, myRosterId, action })
     setBusy(false)
     if (!r.ok) {
       setError(r.error)
@@ -608,13 +614,14 @@ function OfferActions({ t: tx, onAnswered }: { t: TradeTx; onAnswered: () => voi
       return
     }
     setAsk(null)
-    showToast(r.value.mismatch ?? (action === 'accept' ? 'Offer accepted' : 'Offer rejected'))
-    onAnswered()
+    setDid(action)
+    showToast(r.value.mismatch ?? (action === 'accept' ? 'Offer accepted' : action === 'reject' ? 'Offer rejected' : 'Offer withdrawn'))
+    onAnswered?.()
   }
-  const toneColor = read.tone === 'pos' ? t.pos : read.tone === 'warn' ? t.warn : read.tone === 'neg' ? t.neg : t.ink2
+  const toneColor = !read ? t.ink2 : read.tone === 'pos' ? t.pos : read.tone === 'warn' ? t.warn : read.tone === 'neg' ? t.neg : t.ink2
   return (
     <View style={{ gap: 10 }}>
-      {read.verdict ? (
+      {!showRead || !read || role !== 'received' ? null : read.verdict ? (
         <T v="bold" color={toneColor}>
           {read.label}{' '}
           <T v="small" c="mute">
@@ -627,18 +634,22 @@ function OfferActions({ t: tx, onAnswered }: { t: TradeTx; onAnswered: () => voi
           {read.missing.length ? `Monte has no value for ${read.missing.join(', ')}, so no verdict.` : read.partner == null ? "A three-team trade: Monte doesn't value these." : !sheet ? 'Add your rankings sheet for a verdict.' : ''}
         </T>
       )}
-      {ask && <Notice message={ask === 'accept' ? "Accept this offer? If your league has no trade review period, the trade completes right away. Monte can't undo it." : "Reject this offer? Monte can't undo it."} />}
+      {ask && <Notice message={ask === 'accept' ? "Accept this offer? If your league has no trade review period, the trade completes right away. Monte can't undo it." : ask === 'reject' ? "Reject this offer? Monte can't undo it." : "Withdraw this offer? They won't be able to accept it any more. Monte can't undo it."} />}
       {error && <ErrorBox message={error} />}
       {ask ? (
         <Row gap={8}>
-          <Btn kind="primary" label={busy ? 'Sending…' : ask === 'accept' ? 'Yes, accept' : 'Yes, reject'} disabled={busy} style={{ flex: 1 }} onPress={() => void answer(ask)} />
+          <Btn kind="primary" label={busy ? 'Sending…' : ask === 'accept' ? 'Yes, accept' : ask === 'reject' ? 'Yes, reject' : 'Yes, withdraw'} disabled={busy} style={{ flex: 1 }} onPress={() => void answer(ask)} />
           <Btn label="Back" disabled={busy} style={{ flex: 1 }} onPress={() => setAsk(null)} />
+        </Row>
+      ) : role === 'sent' ? (
+        <Row gap={8}>
+          <Btn label="Withdraw" style={{ flex: 1 }} onPress={() => setAsk('withdraw')} />
         </Row>
       ) : (
         <Row gap={8}>
           <Btn kind="primary" label="Accept" disabled={closed} style={{ flex: 1 }} onPress={() => setAsk('accept')} />
           <Btn label="Reject" style={{ flex: 1 }} onPress={() => setAsk('reject')} />
-          <Btn label="Counter" disabled={!canCounter} style={{ flex: 1 }} onPress={() => x.counterOffer(tx)} />
+          <Btn label="Counter" disabled={!canCounter} style={{ flex: 1 }} onPress={() => (here ? x.counterOffer(tx) : x.counterIn(leagueId, tx))} />
         </Row>
       )}
     </View>
@@ -749,7 +760,7 @@ function TradeCard({ t: tx, onAnswered, marked, onMark }: { t: TradeTx; onAnswer
           )}
         </View>
       ))}
-      {tx.status === 'proposed' && onAnswered && <OfferActions t={tx} onAnswered={onAnswered} />}
+      {tx.status === 'proposed' && onAnswered && context && <OfferActions t={tx} leagueId={context.league.league_id} myRosterId={me} here showRead onAnswered={onAnswered} />}
     </Card>
   )
 }

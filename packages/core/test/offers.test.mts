@@ -56,6 +56,18 @@ describe('answerOffer', () => {
     assert.equal(f.sent.length, 1)
   })
 
+  it('withdraws your own offer, which Sleeper answers as cancelled', async () => {
+    const f = fakeFetch(pending({ creator: '77' }), { data: { reject_trade: { transaction_id: 'T1', status: 'cancelled' } } })
+    assert.deepEqual(await answerOffer({ ...ANSWER, action: 'withdraw', myUserId: '77' }, 'tok', f.fn), { status: 'cancelled', mismatch: null })
+    assert.match(f.sent[1].query, /reject_trade/)
+  })
+
+  it('does not withdraw someone else’s offer', async () => {
+    const f = fakeFetch(pending({ creator: '88' }))
+    await assert.rejects(answerOffer({ ...ANSWER, action: 'withdraw', myUserId: '77' }, 'tok', f.fn), /isn't yours/)
+    assert.equal(f.sent.length, 1)
+  })
+
   it('surfaces a refused token', async () => {
     await assert.rejects(answerOffer(ANSWER, 'tok', fakeFetch({ errors: [{ message: 'Unauthorized' }] }).fn), SleeperAuthError)
   })
@@ -170,8 +182,9 @@ describe('an offer with an end time', async () => {
   })
   it('reaches an open chat card and the inbox', () => {
     const msg = (id: string) => ({ id: `m${id}`, time: 1, attachment: { kind: 'trade', leagueId: '77', tx: { id } } }) as any
-    const out = withOfferStates([msg('a'), msg('b')], { '77': { open: ['a'], done: ['b'], at: 100, expires: { a: 5, b: 6 } } }) as any[]
+    const out = withOfferStates([msg('a'), msg('b')], { '77': { open: ['a'], done: ['b'], at: 100, info: { a: { leg: 14, consenters: [3], expiresAt: 5 }, b: { leg: 2, consenters: [], expiresAt: 6 } } } }) as any[]
     assert.equal(out[0].attachment.tx.expiresAt, 5)
+    assert.deepEqual([out[0].attachment.tx.week, out[0].attachment.tx.consenters], [14, [3]])
     assert.equal(out[1].attachment.tx.expiresAt, undefined)
     assert.equal(offerItems([{ tx: { id: 'T', expiresAt: T0 + 90 * M } as any, from: 'Sam', verdict: 'Worth taking' }], T0)[0].detail, 'Worth taking · Ends in 1h 30m')
     assert.equal(offerItems([{ tx: { id: 'T' } as any, from: 'Sam', verdict: '' }], T0)[0].detail, 'Waiting on your answer.')

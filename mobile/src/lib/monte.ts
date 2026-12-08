@@ -324,7 +324,11 @@ export const monte = {
   },
 
   /** Accept or reject an offer made to you. `needsConnect` means connect (again) and retry. */
-  answerOffer: (a: OfferAnswer) => withSleeper(token => answerOffer(a, token)),
+  answerOffer: async (a: OfferAnswer) => {
+    const r = await withSleeper(async token => answerOffer({ ...a, myUserId: (await loadSettings()).userId ?? undefined }, token))
+    service.offersChanged(a.leagueId)
+    return r
+  },
 
   /** Add a player: at once if he's a free agent, else as a waiver claim. `needsConnect` means connect (again) and retry. */
   sendWaiverClaim: (c: WaiverClaim) => withSleeper(token => service.sendWaiverClaim(c, token)),

@@ -19,6 +19,7 @@ import { Btn, ErrorBox, Headshot, LeagueAvatar, Loading, ORD, Screen, T, teamIni
 import { TAB_H, useOverlay } from '@/ui/overlay'
 import { font, useTheme } from '@/ui/theme'
 import { chatPerson, chatTitle } from './Messages'
+import { OfferActions } from './LeagueTabs'
 
 /** what's typed and not sent, by chat, so leaving a chat doesn't lose it */
 const drafts = new Map<string, string>()
@@ -529,8 +530,7 @@ function TradeCard({ a, seen, time }: { a: ChatTrade; seen?: string | null; time
           )}
           {!!a.state && (
             <T v="bold" size={13} color={a.state === 'open' ? t.acc : a.state === 'done' ? t.pos : t.mute}>
-              {offerStateLabel(a.state)}
-              {ends ? ` · ${ends.replace('Ends', 'ends')}` : ''}
+              {ends === 'Expired' ? 'Expired' : `${offerStateLabel(a.state)}${ends ? ` · ${ends.replace('Ends', 'ends')}` : ''}`}
             </T>
           )}
           {!!seen && (
@@ -577,6 +577,7 @@ function TradeCard({ a, seen, time }: { a: ChatTrade; seen?: string | null; time
           )}
         </View>
       ))}
+      {!posted && a.state === 'open' && !!a.tx.id && me != null && <OfferActions t={a.tx} leagueId={a.leagueId} myRosterId={me} here={here} canSwitch={!!league} />}
       {!here && league && <Btn kind="link" label={`Switch to ${league.name} for Monte’s values`} onPress={() => selectLeague(a.leagueId)} />}
       {!here && !league && (
         <T size={12} c="mute">
