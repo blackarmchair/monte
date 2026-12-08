@@ -279,14 +279,19 @@ export async function fetchPending(leagueId: string, legs: number[], token: stri
 const SLOT_TAKES: Record<string, string[]> = { FLEX: ['RB', 'WR', 'TE'], WRRB_FLEX: ['RB', 'WR'], REC_FLEX: ['WR', 'TE'], SUPER_FLEX: ['QB', 'RB', 'WR', 'TE'], IDP_FLEX: ['DL', 'LB', 'DB'] }
 export const slotTakes = (slot: string | undefined, pos: string) => !!slot && (SLOT_TAKES[slot] ?? [slot]).includes(pos)
 
+/** His game has kicked off (or is over), so Sleeper has locked him where he is. */
+export const gameLocked = (p: MatchPlayer | undefined): boolean => p?.state === 'live' || p?.state === 'done'
+
 /** Whether `p` may go into starting slot `i` of `lineup` (ids, "0" = empty), given where he is now:
  *  a bench player needs a slot that takes him and can't be on IR or the taxi squad; a starter
- *  swapping slots also needs his own slot to take whoever he displaces. */
+ *  swapping slots also needs his own slot to take whoever he displaces. Nobody whose game has
+ *  started moves, and nobody takes his place. */
 export function canPlace(o: { slots: string[]; lineup: string[]; players: Map<string, MatchPlayer> }, p: MatchPlayer, i: number): boolean {
   if (p.off || !slotTakes(o.slots[i], p.pos) || o.lineup[i] === p.id) return false
+  const other = o.players.get(o.lineup[i])
+  if (gameLocked(p) || gameLocked(other)) return false
   const from = o.lineup.indexOf(p.id)
   if (from < 0) return true
-  const other = o.players.get(o.lineup[i])
   return !other || slotTakes(o.slots[from], other.pos)
 }
 

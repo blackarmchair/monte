@@ -3,7 +3,7 @@
 // portrait blocks, each with his game's state and his points so far. The sims, the comparison with
 // Matchups and the sheet's notes sit under the bench: the lineup comes first. Tap a player to select
 // him, then tap a highlighted slot or player to swap; tap him again to cancel. Set in Sleeper
-// sends the lineup.
+// sends the lineup. My team's Matchup opens it from Edit lineup, for the current week.
 import { sheetName } from '@monte/core/names'
 import { staleSheetNote } from '@monte/core/inbox'
 import { dismissLineup, lineupDismissed, restoreLineup, swapKey, type LineupDismissal } from '@monte/core/dismiss'
@@ -36,12 +36,13 @@ function simWins(diff: number, n: number): number {
   return wins
 }
 
-/** `embedded`: drawn inside My team's Roster (which scrolls and has its own heading), without the scoreboard: Matchup has that. */
-export default function Lineup({ embedded }: { embedded?: boolean }) {
+/** `embedded`: drawn inside My team's Matchup (which scrolls and has the scoreboard). `onDone`: it was
+ *  opened to edit, so taps move players from the start and the button closes it. */
+export default function Lineup({ embedded, onDone }: { embedded?: boolean; onDone?: () => void }) {
   const t = useTheme()
   const { context, settings, setSettings, dataVersion, sheet, hide, guest, openPlayer } = useApp()
   // A tap opens the player; Edit lineup turns taps into picking up and putting down.
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useState(!!onDone)
   const leagueId = context?.league.league_id
   const [res, setRes] = useState<Result<StartSitData> | null>(null)
   const [busy, setBusy] = useState(false)
@@ -358,8 +359,9 @@ export default function Lineup({ embedded }: { embedded?: boolean }) {
                 size="sm"
                 kind={editing ? 'primary' : 'secondary'}
                 bg={t.surf}
-                label={editing ? 'Done' : 'Edit lineup'}
+                label={onDone ? (differs ? 'Discard' : 'Done') : editing ? 'Done' : 'Edit lineup'}
                 onPress={() => {
+                  if (onDone) return onDone()
                   setEditing(e => !e)
                   setSel(null)
                 }}

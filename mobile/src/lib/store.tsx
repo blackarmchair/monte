@@ -470,7 +470,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     myTeamTab,
     setMyTeamTab,
     openLineup() {
-      setMyTeamTab('roster')
+      setMyTeamTab('lineup')
       router.navigate('/')
     },
     onBlock: pid => !!rawContext?.block?.includes(pid),

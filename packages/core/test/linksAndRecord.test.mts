@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { compareVersions, newerApk } from '../src/appUpdate.ts'
-import { buildLeagueWeek, canPlace, place, type LeagueWeek } from '../src/leagueWeek.ts'
+import { buildLeagueWeek, canPlace, place, type LeagueWeek, type MatchPlayer } from '../src/leagueWeek.ts'
+import { OWN_ROSTER_VIEWS, rosterViewFor } from '../src/rosterSort.ts'
 import { fetchSheet, sameWorkbook, sheetExportUrl } from '../src/sheetLink.ts'
 import { forecastGames, scoreForecasts } from '../src/trackRecord.ts'
 
@@ -153,5 +154,26 @@ describe('placing a player into a starting slot', () => {
     assert.equal(canPlace(o, players.get('wr')!, 3), true) // into the empty superflex
     assert.deepEqual(place(o.lineup, players.get('wr')!, 3), ['qb', 'rb', '0', 'wr', '0'])
     assert.equal(canPlace(o, players.get('qb')!, 0), false) // already there
+  })
+  it('leaves anyone whose game has started where he is', () => {
+    const live = new Map<string, MatchPlayer>(players)
+    live.set('wr', { ...players.get('wr')!, state: 'live' as const })
+    live.set('te', { ...players.get('te')!, state: 'done' as const })
+    const l = { ...o, players: live }
+    assert.equal(canPlace(l, live.get('wr2')!, 2), false) // the flex is playing
+    assert.equal(canPlace(l, live.get('wr')!, 3), false) // and can't move to the superflex
+    assert.equal(canPlace(l, live.get('te')!, 3), false) // a bench player who already played
+    assert.equal(canPlace(l, live.get('wr2')!, 3), true)
+  })
+})
+
+describe('roster views', () => {
+  it('your own roster has no lineup view, and opens on Position instead', () => {
+    assert.deepEqual(OWN_ROSTER_VIEWS.map(v => v.value), ['value', 'pos', 'age'])
+    assert.equal(rosterViewFor('lineup', true), 'pos')
+    assert.equal(rosterViewFor(undefined, true), 'pos')
+    assert.equal(rosterViewFor('age', true), 'age')
+    assert.equal(rosterViewFor(undefined, false), 'lineup')
+    assert.equal(rosterViewFor('value', false), 'value')
   })
 })

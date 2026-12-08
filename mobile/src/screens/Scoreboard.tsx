@@ -2,7 +2,8 @@
 // win chance (the favourite's in the accent), the player block (his portrait flush on a panel of his
 // NFL team's colour), and My team's Matchup tab: the league's other games in a strip, then your starters against
 // theirs slot by slot, and bench against bench. Scores come from the league's matchups (public, so no sheet and no
-// Sleeper session are needed), and each player's game line from the NFL week's scores.
+// Sleeper session are needed), and each player's game line from the NFL week's scores. Edit lineup
+// sets yours for any week still to play: this week off the sheet (see Lineup), the rest off Sleeper.
 import { router, useFocusEffect } from 'expo-router'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { AppState, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
@@ -19,6 +20,7 @@ import type { Result } from '@monte/core/types'
 import { monte } from '@/lib/monte'
 import { useApp } from '@/lib/store'
 import { Btn, ErrorBox, headshotUrl, Loading, Notice, Section, T, useTopOnFocus } from '@/ui/kit'
+import Lineup from './Lineup'
 import { Icon } from '@/ui/icons'
 import { useOverlay } from '@/ui/overlay'
 import { font, nflColor, R, ring, useTheme } from '@/ui/theme'
@@ -277,9 +279,9 @@ function WeekNav({ week, current, last = 18, onChange }: { week: number | null; 
 }
 
 /**
- * A week to come, being set: your starters in their slots and your bench, as blocks. Tap a player,
- * then where he goes; Set in Sleeper sends that week's lineup. On Sleeper's projections: the sheet's
- * boards only cover the current week.
+ * A week being set straight off Sleeper (one to come, or this one when there is no sheet): your
+ * starters in their slots and your bench, as blocks. Tap a player, then where he goes; Set in Sleeper
+ * sends that week's lineup. On Sleeper's projections: the sheet's boards only cover the current week.
  */
 function FutureLineup({ lw, me, games, week, onDone }: { lw: LeagueWeek; me: MatchSide; games: Record<string, NflScore>; week: number; onDone: (sent: boolean) => void }) {
   const { context } = useApp()
@@ -374,17 +376,36 @@ function FutureLineup({ lw, me, games, week, onDone }: { lw: LeagueWeek; me: Mat
 
 export default function MatchupView() {
   const t = useTheme()
-  const { context, hide, guest } = useApp()
+  const { context, hide, guest, sheet, myTeamTab, setMyTeamTab } = useApp()
   // null is this week; any other week is read off Sleeper as it was played or as it is set now.
   const [week, setWeek] = useState<number | null>(null)
   const [editing, setEditing] = useState(false)
+  // My team's 'lineup' tab is this screen with this week's lineup open for editing.
+  const asked = myTeamTab === 'lineup'
+  const stopEditing = () => {
+    setEditing(false)
+    if (asked) setMyTeamTab('matchup')
+  }
   useEffect(() => {
     setWeek(null)
     setEditing(false)
   }, [context?.league.league_id])
+  useEffect(() => {
+    if (!asked) return
+    setWeek(null)
+    // Without a sheet this week is set like any other, off Sleeper's read.
+    if (!sheet) {
+      setEditing(true)
+      setMyTeamTab('matchup')
+    }
+  }, [asked, sheet]) // eslint-disable-line react-hooks/exhaustive-deps
   const { res, lw, me, opp, games, busy, load, rid } = useMyMatchup(week ?? undefined)
   const future = !!lw && lw.week > (lw.currentWeek ?? lw.week)
-  const canEdit = future && !guest && !!me && (lw?.slots?.length ?? 0) === me.starters.length
+  const past = !!lw && lw.week < (lw.currentWeek ?? lw.week)
+  // This week off the sheet's boards: Monte's read of who to start, in the same place.
+  const sheetEdit = asked && week == null && !!sheet
+  const canSheetEdit = week == null && !!sheet && !!me
+  const canEdit = !!lw && !past && !guest && !!me && (lw.slots?.length ?? 0) === me.starters.length
   const scroll = useTopOnFocus<ScrollView>()
   const label = useCallback((s: MatchSide) => (hide ? teamLabel(s.rosterId) : s.team), [hide])
   const record = (r: number) => {
@@ -413,7 +434,7 @@ export default function MatchupView() {
           current={context.week}
           onChange={w => {
             setWeek(w)
-            setEditing(false)
+            stopEditing()
           }}
         />
       )}
@@ -457,7 +478,18 @@ export default function MatchupView() {
           <Scoreboard you={board.you} them={board.them} />
         </View>
       )}
-      {editing && canEdit && lw && me && (
+      {sheetEdit && (
+        <View style={{ paddingHorizontal: 16, gap: 12 }}>
+          <Lineup
+            embedded
+            onDone={() => {
+              stopEditing()
+              load()
+            }}
+          />
+        </View>
+      )}
+      {!sheetEdit && editing && canEdit && lw && me && (
         <FutureLineup
           key={`${lw.week}|${lw.builtAt}`}
           lw={lw}
@@ -470,7 +502,7 @@ export default function MatchupView() {
           }}
         />
       )}
-      {me && opp && !(editing && canEdit) && (
+      {me && opp && !sheetEdit && !(editing && canEdit) && (
         <View style={{ paddingHorizontal: 16, gap: 6 }}>
           {week != null && (
             <Notice
@@ -478,7 +510,7 @@ export default function MatchupView() {
               message={future ? `Week ${lw?.week} as the lineups are set now, on Sleeper’s projections.` : `Week ${lw?.week}, as it was played.`}
             />
           )}
-          <Section title="Starters" style={{ paddingBottom: 2 }} right={canEdit ? <Btn size="sm" label="Edit lineup" bg={t.surf} onPress={() => setEditing(true)} /> : undefined} />
+          <Section title="Starters" style={{ paddingBottom: 2 }} right={canSheetEdit || canEdit ? <Btn size="sm" label="Edit lineup" bg={t.surf} onPress={() => (canSheetEdit ? setMyTeamTab('lineup') : setEditing(true))} /> : undefined} />
           {Array.from({ length: rows }, (_, i) => (
             <View key={i} style={{ flexDirection: 'row', alignItems: 'stretch', height: 56, borderRadius: R.card, backgroundColor: t.surf, overflow: 'hidden' }}>
               <Half p={me.starters[i]} games={games} />

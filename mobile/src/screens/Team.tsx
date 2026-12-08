@@ -6,8 +6,8 @@
 // and Scouting stand alone. Tap a player for his page.
 //
 // My team (the first tab, where the app opens) is the same page for your own roster, with the tabs
-// pinned on top: Matchup first (your game's score, your starters against theirs; see Scoreboard),
-// then Roster, whose lineup view is this week's lineup itself, edited in place (see Lineup). Your team anywhere else opens this tab.
+// pinned on top: Matchup first (your game's score, your starters against theirs, and Edit lineup for
+// any week still to play; see Scoreboard), then Roster, which has only the sorts. Your team anywhere else opens this tab.
 import { useMemo, useState } from 'react'
 import Svg, { Circle, G, Line, Polygon, Text as SvgText } from 'react-native-svg'
 import { ScrollView, Text, View } from 'react-native'
@@ -15,13 +15,12 @@ import { useLocalSearchParams } from 'expo-router'
 import { useApp, type MyTeamTab } from '@/lib/store'
 import AppHeader from '@/ui/AppHeader'
 import { Btn, Card, Choice, ErrorBox, GradCard, Headshot, HeatTiles, Loading, NeedsSheet, ORD, Pills, Screen, Section, Seg, Stack2, T, Tag, TeamAvatar, num } from '@/ui/kit'
-import { lineupSections, ROSTER_SORT, ROSTER_VIEWS, type LineupRow, type RosterView } from '@monte/core/rosterSort'
+import { lineupSections, OWN_ROSTER_VIEWS, ROSTER_SORT, ROSTER_VIEWS, rosterViewFor, type LineupRow, type RosterView } from '@monte/core/rosterSort'
 import { ovFigure, type OvPlayer } from '@monte/core/types'
 import { alpha, font, grad, nflColor, R, rankHeat, teamColor, useTheme } from '@/ui/theme'
 import { breakdownOptions, fmtPct, fmtTimes, radarPoint, shareRadar, type Breakdown } from '@monte/core/shareRadar'
 import { TeamSchedule } from './Schedule'
 import Scouting from './Scouting'
-import Lineup from './Lineup'
 import { MyMoves } from './LeagueTabs'
 import MatchupView from './Scoreboard'
 import { enableOfferAlerts } from '@/lib/offerWatch'
@@ -57,12 +56,12 @@ const TEAM_TABS = [
 ]
 type TeamTab = (typeof TEAM_TABS)[number]['value']
 
-/** Your own team, as a tab: the page's tabs stay put above the scroll, Lineup first. */
+/** Your own team, as a tab: the page's tabs stay put above the scroll, Matchup first. */
 export function MyTeam() {
   const t = useTheme()
   const { context, sheet, myTeamTab: raw, setMyTeamTab } = useApp()
-  // Lineup was a tab of its own once: it lives in Roster now.
-  const top = raw === 'lineup' ? 'roster' : raw
+  // 'lineup' is Matchup with this week's lineup open for editing.
+  const top = raw === 'lineup' ? 'matchup' : raw
   const { res, data, rows, n, load } = useOverview()
   const rid = context?.myRosterId
   const row = rows.find(r => r.team.roster_id === rid)
@@ -114,8 +113,8 @@ function TeamBody({ row, rows, n, load, tab: fixed }: { row: TeamRow; rows: Team
   const top = fixed ?? own
   const onRoster = top === 'roster'
   const [tab, setTab] = useState<Pos | 'All' | 'Picks'>('All')
-  // Opens on the view last picked, on any team.
-  const [view, setViewState] = useState<RosterView>(settings?.rosterView ?? 'lineup')
+  // Opens on the view last picked, on any team. Your own roster (as My team) has no lineup view: Matchup is that.
+  const [view, setViewState] = useState<RosterView>(rosterViewFor(settings?.rosterView, !!fixed))
   const setView = (v: RosterView) => {
     setViewState(v)
     void setSettings({ rosterView: v })
@@ -123,7 +122,6 @@ function TeamBody({ row, rows, n, load, tab: fixed }: { row: TeamRow; rows: Team
   const notRoster = tab === 'Picks'
   const lineup = onRoster && !notRoster && view === 'lineup'
   const sections = lineup ? lineupSections(team, tab === 'All' ? undefined : tab) : []
-  const ownLineup = !!fixed && lineup && tab === 'All' && team.roster_id === context?.myRosterId
   const players = !onRoster || notRoster || lineup ? [] : team.players.filter(x => tab === 'All' || x.pos === tab).sort(ROSTER_SORT[view as Exclude<RosterView, 'lineup'>])
   // The Position view of the whole roster: one group per position, a divider between each.
   const groups = onRoster && view === 'pos' && tab === 'All' ? byPosGroup(players) : null
@@ -212,16 +210,14 @@ function TeamBody({ row, rows, n, load, tab: fixed }: { row: TeamRow; rows: Team
             <T v="small" c="mute" lines={1} style={{ flexShrink: 1 }}>
               {note}
             </T>
-            {!notRoster && <Choice label="Sort" value={view} onChange={setView} options={ROSTER_VIEWS} />}
+            {!notRoster && <Choice label="Sort" value={view} onChange={setView} options={fixed ? OWN_ROSTER_VIEWS : ROSTER_VIEWS} />}
           </View>
         )}
-        {/* Your own roster in lineup order is this week's lineup itself: live points, and Edit lineup to move players. */}
-        {ownLineup && <Lineup embedded />}
-        {!ownLineup && sections.map((s, i) => [
+        {sections.map((s, i) => [
           <Section key={s.title} title={`${s.title} ${s.rows.length}`} style={i ? { paddingTop: 12 } : { paddingTop: 0 }} />,
           ...s.rows.map(r => <SlotCard key={`${s.title}${r.key}`} row={r} starter={s.title === 'Starters'} block={!!r.player && onBlock(r.player.id)} onOpen={openPlayer} />),
         ])}
-        {lineup && !ownLineup && !sections.length && (
+        {lineup && !sections.length && (
           <T c="mute" size={14}>
             No {tab === 'All' ? '' : `${tab}s `}on this roster.
           </T>

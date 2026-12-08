@@ -1,13 +1,14 @@
 // Team (pushed from Standings, like a player's page): the team-coloured hero with the verdict and
 // the next move beside the four heat tiles and its position rooms, then the roster at full width:
-// all of it or one position (a room row picks it too). The roster opens as Sleeper draws it, starters
-// in their slots then the bench, IR and taxi squad; Value / Position / Youngest sort it instead.
+// all of it or one position (a room row picks it too). Another team's roster opens as Sleeper draws
+// it, starters in their slots then the bench, IR and taxi squad; Value / Position / Youngest sort it instead.
 // Click a player for his page.
 //
-// My team (a section) is the same page for your own roster with the tabs on top and Lineup first:
-// this week's lineup, set from here (see Lineup). Your team anywhere else opens this section.
+// My team (a section) is the same page for your own roster with the tabs on top and Matchup first:
+// each week's lineup, set from there (see Lineup and OtherWeek), so its Roster has only the sorts.
+// Your team anywhere else opens this section.
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { lineupSections, ROSTER_SORT, ROSTER_VIEWS, type LineupRow, type RosterView } from '@shared/rosterSort'
+import { lineupSections, OWN_ROSTER_VIEWS, ROSTER_SORT, ROSTER_VIEWS, rosterViewFor, type LineupRow, type RosterView } from '@shared/rosterSort'
 import { ovFigure, type OvPlayer } from '@shared/types'
 import { TeamSchedule } from './Schedule'
 import Scouting from './Scouting'
@@ -66,7 +67,8 @@ export function MyTeam() {
       tabs
     )
   if (context && rid == null) return <div className="page mute">You don’t have a team in this league.</div>
-  if (top === 'lineup') return week == null || week === context?.week ? <Lineup head={head} /> : <OtherWeek head={head} week={week} />
+  // This week is set off the sheet's boards; without a sheet, straight off Sleeper like any other week.
+  if (top === 'lineup') return (week == null || week === context?.week) && (sheet || !context) ? <Lineup head={head} /> : <OtherWeek head={head} week={week ?? context!.week} />
   if (row && data && sheet) return <TeamBody row={row} rows={rows} n={n} tab={top} setTab={setMyTeamTab} head={head} />
   return (
     <div className="page stack" style={{ gap: 20 }}>
@@ -89,8 +91,8 @@ function TeamBody({ row, rows, n, tab: fixed, setTab: setFixed, head }: { row: T
   const setTop = setFixed ?? setOwn
   const onRoster = top === 'roster'
   const [tab, setTab] = useState<RosterTab>('All')
-  // Opens on the view last picked, on any team.
-  const [view, setViewState] = useState<RosterView>(settings.rosterView ?? 'lineup')
+  // Opens on the view last picked, on any team. Your own roster (as My team) has no lineup view: Matchup is that.
+  const [view, setViewState] = useState<RosterView>(rosterViewFor(settings.rosterView, !!fixed))
   const setView = (v: RosterView) => {
     setViewState(v)
     void setSettings({ rosterView: v })
@@ -196,7 +198,7 @@ function TeamBody({ row, rows, n, tab: fixed, setTab: setFixed, head }: { row: T
           {!notRoster && (
             <div className="row" style={{ gap: 10 }}>
               <span className="small mute">View</span>
-              <Seg value={view} onChange={setView} options={ROSTER_VIEWS} />
+              <Seg value={view} onChange={setView} options={fixed ? OWN_ROSTER_VIEWS : ROSTER_VIEWS} />
             </div>
           )}
         </div>

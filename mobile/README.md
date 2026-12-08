@@ -130,7 +130,7 @@ rounded cards tinted by team or NFL colour, Sleeper headshots, heat-coloured cel
 
 ## Gestures
 
-- My team › Lineup: tap a player, then a highlighted slot or player to swap; tap him again to cancel.
+- My team › Matchup › Edit lineup (any week still to play): tap a player, then a highlighted slot or player to swap; tap him again to cancel.
   "Sim out" (in the hint line) zeroes the selected starter.
 - Players: swipe a row left for Trade for / Offer / Add; long-press to add him to the trade.
 - Swipe a main screen sideways to move between the five tabs. Anything inside that swipes sideways

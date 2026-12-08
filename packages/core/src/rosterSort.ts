@@ -30,6 +30,10 @@ export const ROSTER_VIEWS: Array<{ value: RosterView; label: string }> = [
   { value: 'lineup', label: 'Lineup' },
   ...ROSTER_SORTS.filter((s): s is { value: Exclude<RosterSort, 'starters'>; label: string } => s.value !== 'starters'),
 ]
+/** My team's Roster: no lineup view, since Matchup is where your own lineup is seen and set. */
+export const OWN_ROSTER_VIEWS = ROSTER_VIEWS.filter(v => v.value !== 'lineup')
+/** The view to open on: the one last picked, unless it is the lineup on your own roster. */
+export const rosterViewFor = (saved: RosterView | undefined, own: boolean): RosterView => (own ? (saved && saved !== 'lineup' ? saved : 'pos') : saved ?? 'lineup')
 
 const SLOT_LABEL: Record<string, string> = { SUPER_FLEX: 'SF', WRRB_FLEX: 'W/R', REC_FLEX: 'W/T', IDP_FLEX: 'IDP' }
 export const slotLabel = (slot: string) => SLOT_LABEL[slot] ?? slot

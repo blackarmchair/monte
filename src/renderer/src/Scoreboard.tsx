@@ -257,16 +257,18 @@ export function WeekNav({ week, current, last = 18, onChange }: { week: number |
 const SLOT_SHORT: Record<string, string> = { SUPER_FLEX: 'SF', FLEX: 'FLX', REC_FLEX: 'FLX', WRRB_FLEX: 'FLX', IDP_FLEX: 'IDP' }
 
 /**
- * My team › Matchup for a week other than this one. A week already played reads back as it
- * finished. A week to come shows both lineups as they are set now, on Sleeper's projections (the
- * sheet's boards only cover this week), and yours can be changed: click a player, then where he
- * goes, then Set in Sleeper.
+ * My team › Matchup for a week other than this one (and for this one when there is no sheet). A
+ * week already played reads back as it finished. Any other shows both lineups as they are set now,
+ * on Sleeper's projections (the sheet's boards only cover this week), and yours can be changed:
+ * click a player, then where he goes, then Set in Sleeper. Players whose games have started stay put.
  */
 export function OtherWeek({ head, week }: { head: ReactNode; week: number }) {
   const { context, hide, openPlayer, openGame, guest, showToast } = useApp()
   const live = useMyMatchup(week)
   const { lw, me, opp } = live
   const future = !!lw && lw.week > (lw.currentWeek ?? lw.week)
+  // Still to play, at least in part: this week (when there is no sheet to set it from) or a later one.
+  const open = !!lw && lw.week >= (lw.currentWeek ?? lw.week)
   const slots = lw?.slots ?? []
   const [lineup, setLineup] = useState<string[] | null>(null)
   const [sel, setSel] = useState<string | null>(null)
@@ -280,7 +282,7 @@ export function OtherWeek({ head, week }: { head: ReactNode; week: number }) {
   const read = useMemo(() => (me?.starters ?? []).map(p => p.id), [me])
   const now = lineup ?? read
   const changed = now.some((id, i) => id !== read[i])
-  const canEdit = future && !guest && slots.length === read.length
+  const canEdit = open && !guest && slots.length === read.length
   const rule = { slots, lineup: now, players }
   const selP = sel ? players.get(sel) : undefined
   const bench = [...players.values()].filter(p => !now.includes(p.id)).sort((a, b) => b.proj - a.proj)
@@ -365,7 +367,7 @@ export function OtherWeek({ head, week }: { head: ReactNode; week: number }) {
       {board && <Scoreboard you={board.you} them={board.them} />}
       {me && opp && (
         <>
-          {future ? (
+          {open ? (
             <div className="card row" style={{ gap: 16, justifyContent: 'space-between', padding: '14px 18px', background: changed ? 'var(--ink)' : 'var(--surf)', color: changed ? 'var(--bg)' : 'var(--ink)' }}>
               <span style={{ fontWeight: 700, textWrap: 'pretty' }}>
                 {changed
