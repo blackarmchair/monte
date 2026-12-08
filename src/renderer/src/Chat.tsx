@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { chatDay, chatTime, mergeLatest, mergeMessages, messageWords, moveLabel, offerStateLabel, REACTION_CHOICES, reactionLabel, seenState, unreadCount, unreadInSleeper, withReaction, type ChatMessage, type ChatMove, type ChatPage, type ChatThread, type ChatTrade as TradeCard } from '@monte/core/chat'
 import type { TradeAssetMove } from '@shared/leagueWeek'
 import { snowflakeAfter } from '@monte/core/presence'
-import { pickAssetId } from '@shared/offers'
+import { endsIn, pickAssetId } from '@shared/offers'
 import { useApp } from './store'
 import { useTrade } from './tradeModel'
 import { teamLabel } from './names'
@@ -476,6 +476,16 @@ function CardHead({ label, tone, right, time }: { label: string; tone?: string; 
  * A trade's card: both sides, with Monte's values and read when its league is the open one. In a DM
  * it's an offer, and yours says whether it's been seen; in a league chat it's a trade pending or done.
  */
+/** Redraws every half minute while an offer's countdown is on show. */
+function useCountdown(expiresAt: number | null | undefined) {
+  const [, tick] = useState(0)
+  useEffect(() => {
+    if (expiresAt == null || expiresAt <= Date.now()) return
+    const id = setInterval(() => tick(n => n + 1), 30000)
+    return () => clearInterval(id)
+  }, [expiresAt])
+}
+
 function ChatTrade({ a, seen, time }: { a: TradeCard; seen?: string | null; time?: string }) {
   const { context, leagues, selectLeague, hide } = useApp()
   const x = useTrade()
@@ -495,6 +505,8 @@ function ChatTrade({ a, seen, time }: { a: TradeCard; seen?: string | null; time
   const live = a.state == null || a.state === 'open'
   const read = here && !done && live && me != null && a.tx.creator !== me && a.tx.sides.some(s => s.rosterId === me) && x.byId.size ? x.readOffer(a.tx) : null
   const verb = done ? 'got' : 'gets'
+  const ends = a.state === 'open' ? endsIn(a.tx.expiresAt) : null
+  useCountdown(a.state === 'open' ? a.tx.expiresAt : null)
   return (
     <div className="chat-trade" style={a.state === 'closed' ? { opacity: 0.7 } : undefined}>
       <CardHead
@@ -510,6 +522,7 @@ function ChatTrade({ a, seen, time }: { a: TradeCard; seen?: string | null; time
             {a.state && (
               <span className="small" style={{ fontWeight: 700, color: a.state === 'open' ? 'var(--acc)' : a.state === 'done' ? 'var(--pos)' : 'var(--mute)' }} title="Where this offer stands in Sleeper now. The card itself is a record of the offer as it was sent.">
                 {offerStateLabel(a.state)}
+                {ends ? ` · ${ends.replace('Ends', 'ends')}` : ''}
               </span>
             )}
             {seen && (

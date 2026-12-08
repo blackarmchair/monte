@@ -54,7 +54,8 @@ export type ChatInbox = { threads: ChatThread[]; /** why some chats are missing 
 /** Where an offer stands now: still open, gone through, or neither (withdrawn, refused or lapsed). */
 export type OfferState = 'open' | 'done' | 'closed'
 /** A league's trades as far as offers go: the ids still open (yours) and the ids completed, and when that was read. */
-export type LeagueOffers = { open: string[]; done: string[]; at: number }
+/** `expires`: open offer id -> when it lapses (ms), for the ones with an end time. */
+export type LeagueOffers = { open: string[]; done: string[]; at: number; expires?: Record<string, number> }
 
 /** A trade as a chat shows it: an offer in a DM, or one the league chat reports pending or done (tx.status). */
 export type ChatTrade = {
@@ -566,7 +567,8 @@ export function withOfferStates(messages: ChatMessage[], byLeague: Record<string
     const league = byLeague[a.leagueId]
     if (!league || m.time >= league.at) return m
     const state: OfferState = league.open.includes(a.tx.id) ? 'open' : league.done.includes(a.tx.id) ? 'done' : 'closed'
-    return { ...m, attachment: { ...a, state } }
+    const expiresAt = state === 'open' ? league.expires?.[a.tx.id] : undefined
+    return { ...m, attachment: { ...a, state, ...(expiresAt != null ? { tx: { ...a.tx, expiresAt } } : {}) } }
   })
 }
 

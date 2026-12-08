@@ -2,6 +2,7 @@
 // function, so a screen can show what it has while the rest is still loading or has failed.
 import { swapKey } from './dismiss'
 import type { TradeTx } from './leagueWeek'
+import { endsIn } from './offers'
 import { tagOf } from './startSitLogic'
 import type { Asset } from './tradeMath'
 import type { StartSitData } from './types'
@@ -44,13 +45,13 @@ export function staleSheetNote(modifiedAt: string, now = Date.now()): string | n
 }
 
 /** Offers waiting on your answer, already filtered to `received`. */
-export function offerItems(offers: Array<{ tx: TradeTx; from: string; verdict: string }>): InboxItem[] {
+export function offerItems(offers: Array<{ tx: TradeTx; from: string; verdict: string }>, now = Date.now()): InboxItem[] {
   return offers.map(({ tx, from, verdict }) => ({
     id: `offer:${tx.id}`,
     dismiss: { kind: 'trade', txId: tx.id },
     tone: 'act',
     title: `Offer from ${from}`,
-    detail: verdict || 'Waiting on your answer.',
+    detail: [verdict || 'Waiting on your answer.', endsIn(tx.expiresAt, now)].filter(Boolean).join(' · '),
     action: { kind: 'trades' },
     face: tx.creator != null ? { kind: 'team', rid: tx.creator, name: from } : undefined,
     lead: `${from} sent you a trade offer.${verdict ? ` ${verdict}.` : ''}`,

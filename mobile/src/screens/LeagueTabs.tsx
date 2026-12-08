@@ -8,7 +8,7 @@ import { leagueRadar, radarInbox } from '@monte/core/scout/radar'
 import { AppState, Linking, Pressable, View } from 'react-native'
 import { connectionItems, irItems, lineupItems, lowestNote, offerItems, orderInbox, waiverItems, type InboxAction, type InboxItem } from '@monte/core/inbox'
 import { hasKickedOff, matchupPollMs, type LeagueTrades, type LeagueWeek, type MatchPlayer, type MatchSide, type TradeTx } from '@monte/core/leagueWeek'
-import { offerRole } from '@monte/core/offers'
+import { endsIn, endsTone, offerRole } from '@monte/core/offers'
 import { dismissLineup, lineupDismissed, markLabel, resolveTrade, TRADE_MARKS, tradeMarks, unresolveTrade, type TradeMark } from '@monte/core/dismiss'
 import { bidProblem } from '@monte/core/sleeperWaivers'
 import { moveDrop, moveTitle, type WaiverDesk, type WaiverMove } from '@monte/core/waivers'
@@ -666,6 +666,16 @@ function MarkRow({ onMark, onClose }: { onMark: (m: TradeMark) => void; onClose:
   )
 }
 
+/** Redraws every half minute while an offer's countdown is on show. */
+function useCountdown(expiresAt: number | null | undefined) {
+  const [, tick] = useState(0)
+  useEffect(() => {
+    if (expiresAt == null || expiresAt <= Date.now()) return
+    const id = setInterval(() => tick(n => n + 1), 30000)
+    return () => clearInterval(id)
+  }, [expiresAt])
+}
+
 function TradeCard({ t: tx, onAnswered, marked, onMark }: { t: TradeTx; onAnswered?: () => void; marked?: TradeMark; onMark?: (m: TradeMark | null) => void }) {
   const t = useTheme()
   const { context, openPlayer } = useApp()
@@ -673,6 +683,8 @@ function TradeCard({ t: tx, onAnswered, marked, onMark }: { t: TradeTx; onAnswer
   const [marking, setMarking] = useState(false)
   const me = context?.myRosterId ?? null
   const sides = [...tx.sides].sort((a, b) => Number(b.rosterId === me) - Number(a.rosterId === me))
+  const ends = tx.status === 'proposed' ? endsIn(tx.expiresAt) : null
+  useCountdown(tx.status === 'proposed' ? tx.expiresAt : null)
   const status =
     tx.status === 'complete'
       ? `Week ${tx.week} · ${ago(tx.created)}`
@@ -683,6 +695,7 @@ function TradeCard({ t: tx, onAnswered, marked, onMark }: { t: TradeTx; onAnswer
         <Row gap={8} style={{ flexShrink: 1 }}>
           {marked && <Tag label={markLabel(marked)} tone="mid" />}
           {tx.status === 'proposed' && tx.seen != null && <Tag label={tx.seen ? 'Seen' : 'Not seen'} tone={tx.seen ? 'acc' : 'mid'} />}
+          {!!ends && <Tag label={ends} tone={endsTone(tx.expiresAt)} />}
           <T v="small" c="mute" lines={1} style={{ flexShrink: 1 }}>
             {status}
           </T>

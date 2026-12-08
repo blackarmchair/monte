@@ -80,6 +80,15 @@ export type TradeTx = {
    *  went out (Sleeper has no "viewed" flag on an offer; its DM about the offer is the nearest sign).
    *  null when that couldn't be read; absent on anything else. */
   seen?: boolean | null
+  /** when an open offer lapses (ms since epoch), if whoever sent it set a time; null or absent: it stays open */
+  expiresAt?: number | null
+}
+
+/** When a raw Sleeper offer lapses, in ms, or null. Sleeper keeps `settings.expires_at` in seconds
+ *  (sleeper-graphql docs: propose_trade expires_at); a value already in ms is taken as it is. */
+export function offerExpiry(raw: any): number | null {
+  const v = Number(raw?.settings?.expires_at)
+  return v > 0 ? (v > 1e11 ? v : v * 1000) : null
 }
 
 export type LeagueTrades = {
@@ -244,6 +253,7 @@ export function normaliseTrade(t: any, meta: Meta, creatorRoster: (userId: strin
     creator: t.creator ? creatorRoster(String(t.creator)) : null,
     consenters: (t.consenter_ids ?? []).map(Number),
     sides: [...sides.values()],
+    ...(t.status !== 'complete' && offerExpiry(t) != null ? { expiresAt: offerExpiry(t) } : {}),
   }
 }
 

@@ -37,8 +37,7 @@ export function offersInLeague(o: { league: any; rosters: any[]; users: any[]; p
       from: tx.creator != null ? names.get(tx.creator)?.name ?? 'Another team' : 'Another team',
       gets: tx.sides.filter(s => s.rosterId === mine.roster_id).flatMap(label),
       gives: tx.sides.filter(s => s.rosterId !== mine.roster_id).flatMap(label),
-      // Sleeper keeps it in seconds. Source: sleeper-graphql docs (propose_trade expires_at; settings.expires_at).
-      expiresAt: Number(raw.settings?.expires_at) > 0 ? Number(raw.settings.expires_at) * 1000 : null,
+      expiresAt: tx.expiresAt ?? null,
     })
   }
   return out

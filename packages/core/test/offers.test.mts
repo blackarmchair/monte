@@ -139,3 +139,51 @@ describe('reading an offer', () => {
     assert.deepEqual(normaliseTrade({ transaction_id: 1, roster_ids: [] }, {}, () => null).consenters, [])
   })
 })
+
+describe('an offer with an end time', async () => {
+  const { endsIn, endsTone } = await import('../src/offers.ts')
+  const { normaliseTrade, offerExpiry } = await import('../src/leagueWeek.ts')
+  const { withOfferStates } = await import('../src/chat.ts')
+  const { offerItems } = await import('../src/inbox.ts')
+  const T0 = Date.parse('2026-12-07T12:00:00Z')
+  const M = 60000
+  it('counts down in the two biggest units', () => {
+    assert.equal(endsIn(null, T0), null)
+    assert.equal(endsIn(T0 + (2 * 1440 + 4 * 60 + 30) * M, T0), 'Ends in 2d 4h')
+    assert.equal(endsIn(T0 + (3 * 60 + 12) * M + 5000, T0), 'Ends in 3h 12m')
+    assert.equal(endsIn(T0 + 12 * M, T0), 'Ends in 12m')
+    assert.equal(endsIn(T0 + 20000, T0), 'Ends in under a minute')
+    assert.equal(endsIn(T0, T0), 'Expired')
+  })
+  it('gets louder near the end', () => {
+    assert.deepEqual([72, 20, 1.5, -1].map(h => endsTone(T0 + h * 60 * M, T0)), ['mid', 'warn', 'bad', 'mid'])
+    assert.equal(endsTone(null, T0), 'mid')
+  })
+  it('reads Sleeper seconds, and only on open offers', () => {
+    assert.equal(offerExpiry({ settings: { expires_at: 1788630762 } }), 1788630762000)
+    assert.equal(offerExpiry({ settings: { expires_at: 1788630762000 } }), 1788630762000)
+    assert.equal(offerExpiry({ settings: null }), null)
+    const raw = { transaction_id: 'T', roster_ids: [1, 2], settings: { expires_at: 1788630762 } }
+    assert.equal(normaliseTrade({ ...raw, status: 'proposed' }, {}, () => null).expiresAt, 1788630762000)
+    assert.equal('expiresAt' in normaliseTrade({ ...raw, status: 'complete' }, {}, () => null), false)
+    assert.equal('expiresAt' in normaliseTrade({ ...raw, status: 'proposed', settings: null }, {}, () => null), false)
+  })
+  it('reaches an open chat card and the inbox', () => {
+    const msg = (id: string) => ({ id: `m${id}`, time: 1, attachment: { kind: 'trade', leagueId: '77', tx: { id } } }) as any
+    const out = withOfferStates([msg('a'), msg('b')], { '77': { open: ['a'], done: ['b'], at: 100, expires: { a: 5, b: 6 } } }) as any[]
+    assert.equal(out[0].attachment.tx.expiresAt, 5)
+    assert.equal(out[1].attachment.tx.expiresAt, undefined)
+    assert.equal(offerItems([{ tx: { id: 'T', expiresAt: T0 + 90 * M } as any, from: 'Sam', verdict: 'Worth taking' }], T0)[0].detail, 'Worth taking · Ends in 1h 30m')
+    assert.equal(offerItems([{ tx: { id: 'T' } as any, from: 'Sam', verdict: '' }], T0)[0].detail, 'Waiting on your answer.')
+  })
+})
+
+describe('the token’s user id', async () => {
+  const { readToken } = await import('../src/sleeperTrade.ts')
+  const jwt = (payload: string) => `h.${Buffer.from(payload).toString('base64url')}.s`
+  it('keeps every digit of an id written as a number', () => {
+    assert.equal(readToken(jwt('{"avatar":"x","exp":1800000000,"user_id":1180921880877928449}'))?.userId, '1180921880877928449')
+    assert.equal(readToken(jwt('{"user_id":"1180921880877928449"}'))?.userId, '1180921880877928449')
+    assert.equal(readToken(jwt('{"exp":1800000000}'))?.userId, null)
+  })
+})

@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { leagueRadar, radarInbox } from '@shared/scout/radar'
 import { connectionItems, irItems, lineupItems, lowestNote, offerItems, orderInbox, waiverItems, type InboxAction, type InboxItem } from '@shared/inbox'
 import { hasKickedOff, matchupPollMs, type LeagueTrades, type LeagueWeek, type MatchPlayer, type MatchSide, type TradeTx } from '@shared/leagueWeek'
-import { offerRole } from '@shared/offers'
+import { endsIn, endsTone, offerRole } from '@shared/offers'
 import { dismissLineup, lineupDismissed, markLabel, resolveTrade, TRADE_MARKS, tradeMarks, unresolveTrade, type TradeMark } from '@shared/dismiss'
 import { bidProblem } from '@shared/sleeperWaivers'
 import { moveDrop, moveTitle, type WaiverDesk, type WaiverMove } from '@shared/waivers'
@@ -616,11 +616,23 @@ function MarkControl({ marked, onMark }: { marked?: TradeMark; onMark: (m: Trade
   )
 }
 
+/** Redraws every half minute while an offer's countdown is on show. */
+function useCountdown(expiresAt: number | null | undefined) {
+  const [, tick] = useState(0)
+  useEffect(() => {
+    if (expiresAt == null || expiresAt <= Date.now()) return
+    const id = setInterval(() => tick(n => n + 1), 30000)
+    return () => clearInterval(id)
+  }, [expiresAt])
+}
+
 export function TradeCard({ t, onAnswered, marked, onMark }: { t: TradeTx; onAnswered?: () => void; marked?: TradeMark; onMark?: (m: TradeMark | null) => void }) {
   const { context, openPlayer } = useApp()
   const { byId, teamName, num } = useTrade()
   const me = context?.myRosterId ?? null
   const sides = [...t.sides].sort((a, b) => Number(b.rosterId === me) - Number(a.rosterId === me))
+  const ends = t.status === 'proposed' ? endsIn(t.expiresAt) : null
+  useCountdown(t.status === 'proposed' ? t.expiresAt : null)
   const status =
     t.status === 'complete'
       ? `Week ${t.week} · ${ago(t.created)}`
@@ -636,6 +648,11 @@ export function TradeCard({ t, onAnswered, marked, onMark }: { t: TradeTx; onAns
             </span>
           )}
           <span className="small mute">{status}</span>
+          {ends && (
+            <span title={`This offer lapses ${new Date(t.expiresAt!).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.`}>
+              <Tag label={ends} tone={endsTone(t.expiresAt)} />
+            </span>
+          )}
         </span>
         <span className="row" style={{ gap: 14 }}>
           {t.status === 'proposed' && onMark && <MarkControl marked={marked} onMark={onMark} />}

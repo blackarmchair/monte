@@ -25,7 +25,7 @@ import { buildTrades, fromFantasyCalc, type FcRow, type Market } from './trades'
 import { ktcTier, parseKtc, type KtcRow } from './ktc'
 import { buildSchedule, regularWeeks, type LeagueSchedule } from './schedule'
 import { teamWeeks, type NflGame } from './nflSchedule'
-import { buildLeagueWeek, fetchPending, normaliseTrade, type LeagueTrades, type LeagueWeek, type TradeTx } from './leagueWeek'
+import { buildLeagueWeek, fetchPending, normaliseTrade, offerExpiry, type LeagueTrades, type LeagueWeek, type TradeTx } from './leagueWeek'
 import { readToken, SLEEPER_GRAPHQL, SleeperAuthError, type TradeProposal } from './sleeperTrade'
 import { playerNewsQuery, slimNews, type NewsItem } from './playerNews'
 import { bigPlaysIn, type BigPlay, type BigPlayMode, type WatchedLeague } from './bigPlays'
@@ -530,7 +530,8 @@ export function createMonteService(host: Host) {
           fetchPending(leagueId, Array.from({ length: week }, (_, i) => i + 1), token),
         ])
         const done = byLeg.flat().filter(t => t?.type === 'trade' && t.status === 'complete').map(t => String(t.transaction_id))
-        return { open: pending.map(t => String(t.transaction_id)), done, at }
+        const expires = Object.fromEntries(pending.flatMap(t => (offerExpiry(t) != null ? [[String(t.transaction_id), offerExpiry(t)!]] : [])))
+        return { open: pending.map(t => String(t.transaction_id)), done, at, expires }
       } catch (e) {
         offersCache.delete(leagueId)
         if (e instanceof SleeperAuthError) throw e

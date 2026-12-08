@@ -8,7 +8,7 @@ import { Image } from 'expo-image'
 import { useFocusEffect } from 'expo-router'
 import { chatDay, chatTime, mergeLatest, mergeMessages, messageWords, moveLabel, offerStateLabel, REACTION_CHOICES, reactionLabel, seenState, unreadInSleeper, withReaction, type ChatMessage, type ChatMove, type ChatPage, type ChatThread as Thread, type ChatTrade } from '@monte/core/chat'
 import type { TradeAssetMove } from '@monte/core/leagueWeek'
-import { pickAssetId } from '@monte/core/offers'
+import { endsIn, pickAssetId } from '@monte/core/offers'
 import { snowflakeAfter } from '@monte/core/presence'
 import { teamLabel } from '@monte/core/names'
 import { monte } from '@/lib/monte'
@@ -484,6 +484,16 @@ function CardBox({ label, tone, right, time, wide, children }: { label: string; 
  * open one. In a DM it's an offer, and yours says whether it's been seen; in a league chat (`time`
  * given) it's a trade pending or done.
  */
+/** Redraws every half minute while an offer's countdown is on show. */
+function useCountdown(expiresAt: number | null | undefined) {
+  const [, tick] = useState(0)
+  useEffect(() => {
+    if (expiresAt == null || expiresAt <= Date.now()) return
+    const id = setInterval(() => tick(n => n + 1), 30000)
+    return () => clearInterval(id)
+  }, [expiresAt])
+}
+
 function TradeCard({ a, seen, time }: { a: ChatTrade; seen?: string | null; time?: string }) {
   const t = useTheme()
   const { context, leagues, selectLeague, hide } = useApp()
@@ -503,6 +513,8 @@ function TradeCard({ a, seen, time }: { a: ChatTrade; seen?: string | null; time
   const live = a.state == null || a.state === 'open'
   const read = here && !done && live && me != null && a.tx.creator !== me && a.tx.sides.some(s => s.rosterId === me) && x.byId.size ? x.readOffer(a.tx) : null
   const verb = done ? 'got' : 'gets'
+  const ends = a.state === 'open' ? endsIn(a.tx.expiresAt) : null
+  useCountdown(a.state === 'open' ? a.tx.expiresAt : null)
   return (
     <CardBox
       wide={posted}
@@ -518,6 +530,7 @@ function TradeCard({ a, seen, time }: { a: ChatTrade; seen?: string | null; time
           {!!a.state && (
             <T v="bold" size={13} color={a.state === 'open' ? t.acc : a.state === 'done' ? t.pos : t.mute}>
               {offerStateLabel(a.state)}
+              {ends ? ` · ${ends.replace('Ends', 'ends')}` : ''}
             </T>
           )}
           {!!seen && (

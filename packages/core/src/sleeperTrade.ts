@@ -79,8 +79,12 @@ export function readToken(token: string): { userId: string | null; expiresAt: nu
   if (!part) return null
   try {
     const b64 = part.replace(/-/g, '+').replace(/_/g, '/')
-    const json = JSON.parse(decodeBase64(b64 + '='.repeat((4 - (b64.length % 4)) % 4)))
-    const userId = json.user_id ?? json.userId ?? json.sub ?? null
+    const text = decodeBase64(b64 + '='.repeat((4 - (b64.length % 4)) % 4))
+    const json = JSON.parse(text)
+    // Sleeper writes user_id as a bare number, and an id that long loses its last digits in
+    // JSON.parse (so it matched no roster). Its digits are read from the text instead.
+    const exact = /"(?:user_id|userId|sub)"\s*:\s*"?(\d+)"?/.exec(text)?.[1]
+    const userId = exact ?? json.user_id ?? json.userId ?? json.sub ?? null
     return { userId: userId == null ? null : String(userId), expiresAt: typeof json.exp === 'number' ? json.exp * 1000 : null }
   } catch {
     return null

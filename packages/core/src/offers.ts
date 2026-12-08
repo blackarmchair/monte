@@ -52,3 +52,22 @@ export function offerVerdictText(v: Verdict | null): { label: string; tone: 'pos
   if (v.em >= -ET_NOISE) return { label: 'Close call', tone: 'warn' }
   return { label: 'You lose value', tone: 'neg' }
 }
+
+/** How long an open offer has left, for its card: "Ends in 2d 4h", "Ends in 3h 12m", "Ends in 12m",
+ *  "Ends in under a minute", "Expired". Null when the offer has no end time. */
+export function endsIn(expiresAt: number | null | undefined, now = Date.now()): string | null {
+  if (expiresAt == null) return null
+  const mins = Math.floor((expiresAt - now) / 60000)
+  if (expiresAt <= now) return 'Expired'
+  if (mins < 1) return 'Ends in under a minute'
+  const d = Math.floor(mins / 1440)
+  const h = Math.floor((mins % 1440) / 60)
+  const m = mins % 60
+  return `Ends in ${d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`}`
+}
+
+/** How loud the countdown should be: the last two hours, the last day, or neither. */
+export function endsTone(expiresAt: number | null | undefined, now = Date.now()): 'bad' | 'warn' | 'mid' {
+  const hours = expiresAt == null ? Infinity : (expiresAt - now) / 3600000
+  return hours <= 0 ? 'mid' : hours <= 2 ? 'bad' : hours <= 24 ? 'warn' : 'mid'
+}
