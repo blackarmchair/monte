@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Pressable, View } from 'react-native'
 import { teamLabel } from '@monte/core/names'
 import { simWinPct, teamSchedule, type LeagueSchedule, type SchedSide, type TeamGame } from '@monte/core/schedule'
+import { winLabel } from '@monte/core/leagueWeek'
 import type { Result } from '@monte/core/types'
 import { monte } from '@/lib/monte'
 import { useApp } from '@/lib/store'
@@ -43,12 +44,27 @@ export function useSchedule() {
   const s = res?.ok ? res.value : null
   const name = (rid: number) => (hide ? teamLabel(rid) : s?.teams[rid]?.name ?? teamLabel(rid))
   const avatar = (rid: number) => (hide ? null : s?.teams[rid]?.avatar ?? null)
-  const winPct = (week: number, rid: number) => simWinPct(bbBase.result?.weekWinPct, week, rid)
+  // The sim leaves out the week it counts as under way (the one after a week whose games are all
+  // over, until Sleeper moves on). That week's chances come from its matchups instead, on Sleeper's projections.
+  const sim = bbBase.result?.weekWinPct
+  const gapWeek = bbBase.result ? s?.weeks.find(w => w.state !== 'final' && !sim?.[w.week])?.week ?? null : null
+  const [gap, setGap] = useState<{ week: number; pct: Record<number, number> } | null>(null)
+  useEffect(() => {
+    if (!leagueId || gapWeek == null) return setGap(null)
+    let live = true
+    void monte.leagueWeek(leagueId, gapWeek).then(r => {
+      if (live && r.ok) setGap({ week: gapWeek, pct: Object.fromEntries(r.value.matchups.flatMap(m => m.sides.map(x => [x.rosterId, x.winPct] as const))) })
+    })
+    return () => {
+      live = false
+    }
+  }, [leagueId, gapWeek])
+  const winPct = (week: number, rid: number) => simWinPct(sim, week, rid) ?? (gap?.week === week ? gap.pct[rid] ?? null : null)
   return { res, s, busy, load: () => setTick(x => x + 1), name, avatar, winPct, simBusy: !!bbBase.busy }
 }
 
 const fmt = (x: number) => x.toFixed(2)
-const pct = (p: number) => `${Math.round(p * 100)}%`
+const pct = winLabel
 
 /** League › Matchups › Season. */
 export function Schedule({ onMatchups }: { onMatchups: () => void }) {
@@ -114,7 +130,7 @@ export function Schedule({ onMatchups }: { onMatchups: () => void }) {
                     </T>
                   ) : (
                     <T v="bold" num c={p != null && p > 0.5 ? 'pos' : 'mute'}>
-                      {p == null ? (simBusy ? '…' : '—') : pct(p)}
+                      {p == null ? (simBusy ? '…' : '') : pct(p)}
                     </T>
                   )}
                 </Pressable>
@@ -147,8 +163,8 @@ export function TeamSchedule({ rid }: { rid: number }) {
         <TeamGameRow key={g.week} g={g} name={name(g.opp)} avatar={avatar(g.opp)} p={g.state === 'final' ? null : winPct(g.week, rid)} simBusy={simBusy} onOpen={() => openTeam(g.opp)} />
       ))}
       <T v="small" c="mute" style={{ paddingTop: 4 }}>
-        {done.length ? `${rec[0]}-${rec[1]}${rec[2] ? `-${rec[2]}` : ''} in ${done.length} final game${done.length === 1 ? '' : 's'}. ` : ''}Win % for games not yet final is the share of Pick odds
-        simulations this team won that week.
+        {done.length ? `${rec[0]}-${rec[1]}${rec[2] ? `-${rec[2]}` : ''} in ${done.length} final game${done.length === 1 ? '' : 's'}. ` : ''}
+        {games.some(g => !g.result) ? 'Win % for games still to play is the share of Pick odds simulations this team won that week.' : ''}
       </T>
     </View>
   )
@@ -168,6 +184,8 @@ function TeamGameRow({ g, name, avatar, p, simBusy, onOpen }: { g: TeamGame; nam
         paddingHorizontal: 14,
         borderRadius: R.card,
         backgroundColor: g.state === 'current' ? t.surf2 : t.surf,
+        // this week's row is ringed as well as tinted: one step of grey alone is easy to miss on dark
+        ...(g.state === 'current' ? ring(t, true) : null),
         opacity: pressed ? 0.8 : 1,
       })}
     >
@@ -175,7 +193,8 @@ function TeamGameRow({ g, name, avatar, p, simBusy, onOpen }: { g: TeamGame; nam
         W{g.week}
       </T>
       <TeamAvatar rid={g.opp} name={name} size={30} src={avatar} />
-      <T v="bold" lines={1} style={{ flex: 1, minWidth: 0 }}>
+      {/* a long team name takes a second line rather than losing its end */}
+      <T v="bold" lines={2} style={{ flex: 1, minWidth: 0, lineHeight: 18 }}>
         {name}
       </T>
       {g.result ? (
@@ -186,9 +205,9 @@ function TeamGameRow({ g, name, avatar, p, simBusy, onOpen }: { g: TeamGame; nam
           {fmt(g.me ?? 0)}–{fmt(g.them ?? 0)}
         </T>
       ) : (
-        <T v="bold" num c={p != null && p > 0.5 ? 'pos' : 'mute'}>
+        <T v={p == null ? 'small' : 'bold'} num c={p != null && p > 0.5 ? 'pos' : 'mute'}>
           {g.state === 'current' ? 'Now · ' : ''}
-          {p == null ? (simBusy ? '…' : '—') : pct(p)}
+          {p == null ? (simBusy ? 'simulating…' : g.state === 'current' ? 'in play' : 'no odds yet') : `${pct(p)} to win`}
         </T>
       )}
     </Pressable>

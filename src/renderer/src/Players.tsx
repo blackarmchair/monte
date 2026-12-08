@@ -114,7 +114,7 @@ export default function Players() {
         .filter(r => (ui.pos === 'All' || r.pos === ui.pos) && (ui.who !== 'fa' || r.owner == null) && (!q || r.name.toLowerCase().includes(q)))
         .map(r => {
           const a = byId.get(r.id!)
-          const tag = a ? marketTag(a) : null
+          const tag = a ? marketTag(a, a.owner === me) : null
           // Free agents aren't trade assets: the sheet's rank through the same value curve.
           const v = a ? mineOf(a) : rankValue(r.rank) * (r.pos === 'TE' ? teAdj : 1)
           // KTC's move is whole rank places; round anyway so a stray fraction can't overrun the card.
@@ -136,7 +136,8 @@ export default function Players() {
             rank: bySheet ? `${r.pos}${r.posRank}` : rankOf.get(r.id!) ?? null,
             v: bySheet ? `#${r.rank}` : kfmt(v),
             h: 1 - (r.rank - 1) / (last - 1),
-            tag: tag && tag.label !== 'No market' ? tag.label : r.owner == null ? 'Free agent' : '',
+            // a free agent's ownership is already in his meta line; the slot under the chip is for a market read
+            tag: tag && tag.label !== 'No market' ? tag.label : '',
             tagColor: tag?.tone === 'acc' ? 'var(--acc)' : tag?.tone === 'pos' ? 'var(--pos)' : 'var(--mute)',
             assetId: a ? a.id : null,
             injury: r.injury || a?.injury || '',
@@ -228,6 +229,11 @@ export default function Players() {
     add(l.assetId, l.owner, l.name)
   }
   const usage = ui.mode === 'usage'
+  // A column with no value on any row (the market's move when the source has none, a free agent's
+  // market price) is left out rather than shown as a column of dashes.
+  const blank = (v: string) => v === '—' || v === '–' || v === ''
+  const cols = (shown[0]?.stats ?? []).map((_, i) => shown.some(l => !blank(l.stats[i]?.v ?? '')))
+  const kept = <X,>(xs: X[]) => xs.filter((_, i) => cols[i])
   const count = usage
     ? pw.result
       ? `${lines.length} players · usage weeks ${pw.result.usageWeeks[0]}–${pw.result.usageWeeks[pw.result.usageWeeks.length - 1]} · shares: last 3 games / season · snap share shown; route data unavailable`
@@ -265,7 +271,7 @@ export default function Players() {
       {((!usage && !res) || (usage && !pw.result && pw.busy)) && <Loading label={usage ? 'Building the usage board…' : 'Reading the board…'} />}
       {(usage ? pw.result : ranks) && lines.length === 0 && <div className="mute">No players match{ui.q ? ` “${ui.q}”` : ''}.</div>}
       {shown.length > 0 && (
-        <div className="row sticky small mute" style={{ gap: 16, padding: '6px 14px 6px 16px', background: 'var(--bg)', zIndex: 2, marginBottom: -8 }}>
+        <div className="row sticky small mute stuck" style={{ gap: 16, padding: '6px 14px 6px 16px', background: 'var(--bg)', zIndex: 2, marginBottom: -8 }}>
           <span style={{ width: 56, flex: 'none' }} />
           <span className="row" style={{ flex: 1, minWidth: 180, gap: 8 }}>
             Player
@@ -275,8 +281,8 @@ export default function Players() {
               </button>
             )}
           </span>
-          <span className="pstats" style={{ gridTemplateColumns: `repeat(${shown[0].stats.length}, ${STAT_W}px)` }}>
-            {shown[0].stats.map(x =>
+          <span className="pstats" style={{ gridTemplateColumns: `repeat(${kept(shown[0].stats).length}, ${STAT_W}px)` }}>
+            {kept(shown[0].stats).map(x =>
               usage ? (
                 <button
                   key={x.k}
@@ -304,7 +310,7 @@ export default function Players() {
               Gap · verdict{sortBy ? '' : ' ▼'}
             </button>
           ) : (
-            <span style={{ width: 84, flex: 'none', textAlign: 'right' }}>Value</span>
+            <span style={{ width: 84, flex: 'none', textAlign: 'right' }}>{settings?.valueDisplay === 'sheet' ? 'Sheet rank' : 'Sheet value'}</span>
           )}
           <span style={{ width: 92, flex: 'none' }} />
         </div>
@@ -332,8 +338,8 @@ export default function Players() {
               }
               subStyle={{ fontSize: 14 }}
             />
-            <span className="pstats" style={{ gridTemplateColumns: `repeat(${l.stats.length}, ${STAT_W}px)` }}>
-              {l.stats.map(x => (
+            <span className="pstats" style={{ gridTemplateColumns: `repeat(${kept(l.stats).length}, ${STAT_W}px)` }}>
+              {kept(l.stats).map(x => (
                 <span key={x.k} className="num trunc" style={{ fontSize: 16, fontWeight: 700, color: x.color }} title={x.title ?? x.v}>
                   {x.v}
                   {x.base != null && <span style={{ fontSize: 13, fontWeight: 400, color: 'var(--mute)' }}> / {x.base}</span>}

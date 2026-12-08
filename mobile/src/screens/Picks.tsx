@@ -26,7 +26,8 @@ export default function Picks() {
         }}
         options={[
           { value: 'odds', label: 'Pick odds' },
-          { value: 'draft', label: context ? `${context.draftSeason} draft` : 'Draft' },
+          // just "Draft": it holds every season's, with the year picked inside
+          { value: 'draft', label: 'Draft' },
         ]}
       />
       {picksSeg === 'odds' ? <PickOdds /> : <DraftPanel />}

@@ -65,7 +65,7 @@ sections: League, My team, Trade, Players and Picks, plus a page for every playe
   just did in their other leagues. Settings › Track record scores these reads on trades they never saw.
 - **Guest mode.** Look at a friend's leagues as theirs from the league switcher (a username or a
   league link). Reads only: nothing is sent to Sleeper or saved as yours.
-- **Hide names** for sharing screenshots, light and dark themes, and injury overrides that feed
+- **Hide names** for sharing screenshots, and injury overrides that feed
   every model.
 
 ## Repository layout

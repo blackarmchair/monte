@@ -1,11 +1,9 @@
 import { useState } from 'react'
-import { Btn, ErrorBox, useDark } from './ui'
+import { Btn, ErrorBox } from './ui'
 import logoDark from './assets/logo-dark.png'
-import logoLight from './assets/logo-light.png'
 
 /** First run: find the Sleeper account by username. */
 export default function Onboarding({ onDone }: { onDone: (u: { user_id: string; display_name: string }) => void }) {
-  const dark = useDark()
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -24,7 +22,7 @@ export default function Onboarding({ onDone }: { onDone: (u: { user_id: string; 
     <div className="onboard">
       <div className="onboard-box hero" style={{ padding: 32, gap: 16 }}>
         <div className="row" style={{ gap: 12, fontSize: 30, fontWeight: 700, letterSpacing: '-.02em' }}>
-          <img src={dark ? logoDark : logoLight} alt="" width={44} height={44} style={{ borderRadius: 6 }} />
+          <img src={logoDark} alt="" width={44} height={44} style={{ borderRadius: 6 }} />
           Monte
         </div>
         <div style={{ fontSize: 24, fontWeight: 700, lineHeight: 1.2 }}>Enter your Sleeper username to load your leagues.</div>

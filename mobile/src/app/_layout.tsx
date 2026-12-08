@@ -1,6 +1,6 @@
 import '@/lib/polyfills'
 import { useEffect } from 'react'
-import { View } from 'react-native'
+import { Platform, View } from 'react-native'
 import { router, Stack } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import { useFonts } from 'expo-font'
@@ -49,10 +49,14 @@ function Shell() {
       key => openChat(key),
     )
   }, [userId]) // eslint-disable-line react-hooks/exhaustive-deps
+  // The web preview's own scrollbars and form controls follow the theme too.
+  useEffect(() => {
+    if (Platform.OS === 'web' && typeof document !== 'undefined') document.documentElement.style.colorScheme = 'dark'
+  }, [])
   if (!settings) return <View style={{ flex: 1, backgroundColor: t.bg }} />
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
-      <StatusBar style={t.dark ? 'light' : 'dark'} />
+      <StatusBar style="light" />
       <CrashGuard>
         {!settings.userId ? (
           <Onboarding />

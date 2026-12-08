@@ -36,13 +36,16 @@ export function buildSchedule(o: {
   currentWeek: number
   /** week -> REST /league/{id}/matchups/{week} */
   matchups: Record<number, any[]>
+  /** every NFL game of the current week is over. Sleeper keeps showing that week until midweek;
+   *  for the schedule it is already final, with a result, not a game still to win. */
+  currentDone?: boolean
 }): LeagueSchedule {
   const names = teamNames(o.rosters, o.users)
   // A season that hasn't started yet (pre-draft, or a future season) has no current week.
   const now = o.league.status === 'in_season' || o.league.status === 'post_season' || o.league.status === 'complete' ? o.currentWeek : 0
   const done = o.league.status === 'complete'
   const weeks: SchedWeek[] = regularWeeks(o.league).map(week => {
-    const state: WeekState = done || (now > 0 && week < now) ? 'final' : week === now ? 'current' : 'upcoming'
+    const state: WeekState = done || (now > 0 && week < now) || (week === now && !!o.currentDone) ? 'final' : week === now ? 'current' : 'upcoming'
     const byId = new Map<number, any[]>()
     for (const m of o.matchups[week] ?? []) if (m?.matchup_id != null) byId.set(m.matchup_id, [...(byId.get(m.matchup_id) ?? []), m])
     const games: SchedGame[] = [...byId]

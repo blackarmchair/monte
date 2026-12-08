@@ -7,7 +7,7 @@ import { sheetName } from '@shared/names'
 import { staleSheetNote } from '@shared/inbox'
 import { dismissLineup, lineupDismissed, restoreLineup, swapKey, type LineupDismissal } from '@shared/dismiss'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { hasKickedOff, type LeagueWeek, type MatchPlayer } from '@shared/leagueWeek'
+import { hasKickedOff, isFinal, winLabel, type LeagueWeek, type MatchPlayer } from '@shared/leagueWeek'
 import { gameLine, type NflScore } from '@shared/nflLive'
 import { AroundLeague, OpponentBlock, PlayerBlock, Scoreboard, useMyMatchup, type BoardSide } from './Scoreboard'
 import { basisLabel, compareBases } from '@shared/projBasis'
@@ -41,7 +41,7 @@ export default function Lineup({ head }: { head?: ReactNode }) {
   const live = useMyMatchup()
   const livePlayer = useMemo(() => {
     const m = new Map<string, MatchPlayer>()
-    for (const p of live.me?.starters ?? []) m.set(p.id, p)
+    for (const p of [...(live.me?.starters ?? []), ...(live.me?.bench ?? [])]) m.set(p.id, p)
     return m
   }, [live.me])
   const leagueId = context?.league.league_id
@@ -241,7 +241,10 @@ export default function Lineup({ head }: { head?: ReactNode }) {
     if (!opp || sim.busy) return
     setSim({ busy: true, text: null })
     const n = settings.sims ?? 1000
-    window.setTimeout(() => setSim({ busy: false, text: `Won ${num(simWins(total - opp.total, n))} of ${num(n)} sims` }), 30)
+    window.setTimeout(() => {
+      const wins = simWins(total - opp.total, n)
+      setSim({ busy: false, text: `Won ${num(wins)} of ${num(n)} sims (${winLabel(wins / n)})` })
+    }, 30)
   }
 
   if (!sheet)
@@ -265,17 +268,21 @@ export default function Lineup({ head }: { head?: ReactNode }) {
   const setLabel = push.busy ? 'Setting…' : 'Set in Sleeper'
   // The board: the league's live score once anyone has played; until then this lineup's projection.
   const started = !!live.me && !!live.opp && hasKickedOff([live.me, live.opp])
+  // Every starter on both sides is done: the week reads as a result, with nothing left to set or simulate.
+  const over = !!live.me && !!live.opp && isFinal([live.me, live.opp])
   const mine = context?.rosters.find(r => r.roster_id === context.myRosterId)
   const theirs = context?.rosters.find(r => r.roster_id === (live.opp?.rosterId ?? opp?.rosterId))
   const rec = (r: typeof mine) => (r ? `${r.wins}-${r.losses}` : undefined)
+  // In guest mode the lineup on show is the friend's.
+  const who = guest ? (hide ? 'A friend' : guest.name) : 'You'
   const board: { you: BoardSide; them: BoardSide | null } =
     started && live.me && live.opp
       ? {
-          you: { name: 'You', record: rec(mine), score: live.me.points.toFixed(1), sub: `proj ${live.me.projected.toFixed(1)}`, win: live.me.winPct },
-          them: { name: opp?.name ?? live.opp.team, record: rec(theirs), score: live.opp.points.toFixed(1), sub: `proj ${live.opp.projected.toFixed(1)}`, win: live.opp.winPct },
+          you: { name: who, record: rec(mine), score: live.me.points.toFixed(1), sub: over ? 'Final' : `on pace for ${live.me.projected.toFixed(1)}`, win: over ? null : live.me.winPct },
+          them: { name: opp?.name ?? live.opp.team, record: rec(theirs), score: live.opp.points.toFixed(1), sub: over ? 'Final' : `on pace for ${live.opp.projected.toFixed(1)}`, win: over ? null : live.opp.winPct },
         }
       : {
-          you: { name: 'You', record: rec(mine), score: total.toFixed(1), sub: 'projected', win: winP },
+          you: { name: who, record: rec(mine), score: total.toFixed(1), sub: 'projected', win: winP },
           them: opp ? { name: opp.name, record: rec(theirs), score: opp.total.toFixed(1), sub: 'projected', win: winP != null ? 1 - winP : null } : null,
         }
 
@@ -306,23 +313,30 @@ export default function Lineup({ head }: { head?: ReactNode }) {
               <div className="stack" style={{ gap: 4, minWidth: 0 }}>
                 <span className="label">
                   Week {d.week}
-                  {started ? ` · Monte projects ${total.toFixed(1)}${opp ? ` to ${opp.total.toFixed(1)}` : ''}${winP != null ? ` · ${Math.round(winP * 100)}% before kickoff` : ''}` : ' · projected off the sheet'}
+                  {over ? ' · final' : ''}
+                  {started ? ` · before kickoff the sheet had it ${total.toFixed(1)}${opp ? ` to ${opp.total.toFixed(1)}` : ''}${winP != null ? `, ${winLabel(winP)} to win` : ''}` : ' · projected off the sheet'}
                 </span>
                 {changed && (
                   <span className="sub num">
                     In Sleeper {subTotal.toFixed(1)}
-                    {subWin != null ? ` (${Math.round(subWin * 100)}%)` : ''} → {total.toFixed(1)}
-                    {winP != null ? ` (${Math.round(winP * 100)}%)` : ''}
+                    {subWin != null ? ` (${winLabel(subWin)})` : ''} → {total.toFixed(1)}
+                    {winP != null ? ` (${winLabel(winP)})` : ''}
                   </span>
                 )}
                 <BasisLine
                   label={basisLabel({ lineup: changed ? 'proposed' : 'submitted', source: 'monte', you: total, opp: opp?.total ?? null, win: winP, played: 0 })}
                   open={cmpOpen}
                   onToggle={() => setCmpOpen(o => !o)}
-                  other="Matchups"
+                  other="League"
                 />
               </div>
-              {opp && <Btn size="sm" label={sim.busy ? 'Simulating…' : sim.text ?? `Run ${num(settings.sims ?? 1000)} sims`} onClick={runSim} />}
+              {/* The result is words beside the button, not the button's own label. */}
+              {opp && !over && (
+                <span className="row" style={{ gap: 12, flex: 'none' }}>
+                  {sim.text && <span className="num" style={{ fontWeight: 700 }}>{sim.text}</span>}
+                  <Btn size="sm" label={sim.busy ? 'Simulating…' : sim.text ? 'Run again' : `Run ${num(settings.sims ?? 1000)} sims`} onClick={runSim} />
+                </span>
+              )}
             </div>
             {(best || differs || changed) && (
             <div className="card stack" style={{ background: best || differs ? 'var(--ink)' : 'var(--surf)', color: best || differs ? 'var(--bg)' : 'var(--ink)', justifyContent: 'center', gap: 10, padding: '14px 18px' }}>
@@ -353,14 +367,14 @@ export default function Lineup({ head }: { head?: ReactNode }) {
             </div>
             )}
           </div>
-          {!best && !differs && !changed && (
+          {!best && !differs && !changed && !over && (
             <Notice tone="pos" message={`${waved.length ? 'No other suggestions this week.' : 'Your lineup is optimal for this week.'}${opp && total < opp.total ? " You're the underdog on paper." : ''}`} />
           )}
           {cmpOpen && (
             <ProjCompare
               here="lineup"
               c={cmp}
-              note={lw && !lw.ok ? `Couldn’t read Matchups: ${lw.error}` : null}
+              note={lw && !lw.ok ? `Couldn’t read League: ${lw.error}` : null}
             />
           )}
           {push.error && <ErrorBox message={push.error} onRetry={sendLineup} />}
@@ -370,18 +384,20 @@ export default function Lineup({ head }: { head?: ReactNode }) {
             <Notice key={w} message={w} />
           ))}
 
-          <div className="row" style={{ gap: 14, minHeight: 32 }}>
-            <span style={{ fontSize: 14, color: sel ? 'var(--acc)' : 'var(--mute)' }}>{hint}</span>
-            {sel && selIsStarter && <Link label={simOut[sel] ? 'Undo sim out' : 'Sim out'} onClick={() => setSimOut(m => ({ ...m, [sel]: !m[sel] }))} />}
-            {sel && <Link label="Cancel" onClick={() => setSel(null)} />}
-          </div>
+          {!over && (
+            <div className="row" style={{ gap: 14, minHeight: 32 }}>
+              <span style={{ fontSize: 14, color: sel ? 'var(--acc)' : 'var(--mute)' }}>{hint}</span>
+              {sel && selIsStarter && <Link label={simOut[sel] ? 'Undo sim out' : 'Sim out'} onClick={() => setSimOut(m => ({ ...m, [sel]: !m[sel] }))} />}
+              {sel && <Link label="Cancel" onClick={() => setSel(null)} />}
+            </div>
+          )}
 
           {/* Yours on the left, theirs on the right, facing each other across a rule; starters level with starters, bench with bench. */}
           <div style={{ display: 'grid', gridTemplateColumns: live.opp ? 'minmax(0,1fr) minmax(0,1fr)' : 'minmax(0,1fr)', alignItems: 'start' }}>
             <div className="stack" style={{ gap: 8, paddingRight: live.opp ? 20 : 0 }}>
               <div className="row" style={{ gap: 10, minHeight: 40 }}>
                 {mine && <TeamAvatar rid={mine.roster_id} name="You" size={34} />}
-                <span className="title-l">Your lineup</span>
+                <span className="title-l">{guest ? 'Lineup' : 'Your lineup'}</span>
               </div>
               {d.slots.map((s, i) => {
                 const p = at(i)
@@ -399,12 +415,12 @@ export default function Lineup({ head }: { head?: ReactNode }) {
                     out={!!p && !!simOut[p.id]}
                     cue={cand ? (selIsStarter ? 'Swap in' : 'Put here') : ''}
                     state={on ? 'on' : cand ? 'cand' : sel ? 'dim' : 'idle'}
-                    onClick={() => tapStarter(i)}
+                    onClick={() => (over ? p && openPlayer(p.id, p.name) : tapStarter(i))}
                   />
                 )
               })}
               <span className="title-l" style={{ fontSize: 20, color: 'var(--mute)', padding: '14px 0 2px' }}>
-                Your bench
+                {guest ? 'Bench' : 'Your bench'}
               </span>
               {bench.map(p => {
                 const on = p.id === sel
@@ -414,12 +430,13 @@ export default function Lineup({ head }: { head?: ReactNode }) {
                     key={p.id}
                     badge={p.flag === 'Taxi' ? 'TX' : p.flag === 'IR' ? 'IR' : p.pos}
                     p={p}
+                    live={livePlayer.get(p.id)}
                     games={live.games}
                     proj={p.startable ? p.proj.toFixed(1) : '—'}
                     out={false}
                     cue={cand ? 'Swap in' : ''}
                     state={on ? 'on' : cand ? 'cand' : sel ? 'dim' : 'idle'}
-                    onClick={() => tapBench(p)}
+                    onClick={() => (over ? openPlayer(p.id, p.name) : tapBench(p))}
                   />
                 )
               })}
@@ -477,8 +494,9 @@ export default function Lineup({ head }: { head?: ReactNode }) {
 }
 
 /** A starter or bench player as a portrait block, with the click-to-swap states. Once his game has
- *  started the big number is his points (starters only: the league's read has no bench) and the
- *  projection drops to the small figure beside it. */
+ *  started the big number is his points and the projection drops to the small figure beside it.
+ *  With no projection (he can't start, or the board doesn't rank him) the slot holds a quiet dash
+ *  and no "proj" label. */
 function PlayerCard(props: {
   badge: string
   starter?: boolean
@@ -496,6 +514,9 @@ function PlayerCard(props: {
   const tag = p && tagOf(p)
   const game = gameLine(p?.team, props.games)
   const played = !!props.live && (props.live.state === 'live' || props.live.state === 'done')
+  const noProj = !p || props.proj === '—' || props.live?.state === 'bye'
+  // He's done and had no part in it (inactive, or on IR): a dash, not 0.0.
+  const sat = played && props.live!.points === 0 && noProj
   return (
     <PlayerBlock
       id={p?.id ?? null}
@@ -522,9 +543,9 @@ function PlayerCard(props: {
       line={p ? [game.text || [p.team, p.matchup].filter(Boolean).join(' '), p.rankLabel].filter(Boolean).join(' · ') : 'Click a bench player to fill it'}
       live={game.live}
       onLine={game.game ? () => openGame(game.game!.id) : undefined}
-      big={played ? props.live!.points.toFixed(1) : props.proj}
-      dimBig={!played}
-      small={played ? `proj ${props.proj}` : p ? 'proj' : ''}
+      big={sat || (!played && noProj) ? '–' : played ? props.live!.points.toFixed(1) : props.proj}
+      dimBig={!played || sat}
+      small={noProj ? '' : played ? `proj ${props.proj}` : 'proj'}
       cue={props.cue}
     />
   )

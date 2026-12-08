@@ -52,7 +52,7 @@ export default function Trade() {
     {
       title: 'You get',
       items: get,
-      add: partnerName ? `Add from ${partnerName}` : 'Choose a team first',
+      add: partnerName ? `Add from ${partnerName}` : 'Choose who to trade with',
       ok: partner != null,
       open: () => openSheet(partner != null ? <PickerSheet side="get" /> : <PartnerSheet />),
     },
@@ -82,7 +82,7 @@ export default function Trade() {
         )}
 
         {d && staleSheetNote(d.sheet.modifiedAt) && <Notice message={staleSheetNote(d.sheet.modifiedAt)!} />}
-        {d && deadlineNote(d.deadline) && <Notice message={deadlineNote(d.deadline)!} tone={d.deadline.closed ? 'warn' : 'acc'} />}
+        {d && tab !== 'vacuum' && deadlineNote(d.deadline) && <Notice message={deadlineNote(d.deadline)!} tone={d.deadline.closed ? 'warn' : 'acc'} />}
 
         {d && tab === 'vacuum' && <VacuumView scroll={scroll} />}
 
@@ -101,7 +101,7 @@ export default function Trade() {
                 </T>
               </View>
               <T v="semi" size={14} c="acc">
-                Change
+                {partner == null ? 'Choose' : 'Change'}
               </T>
             </GradCard>
 
@@ -251,7 +251,7 @@ function PickerSheet({ side }: { side: 'give' | 'get' }) {
         </T>
       )}
       {rows.map(a => {
-        const tag = marketTag(a)
+        const tag = marketTag(a, a.owner === x.me)
         return (
           <GradCard key={a.id} color={assetColor(t, a)} minHeight={62} onPress={() => x.toggle(a.id)} accessibilityLabel={`${on(a.id) ? 'Remove' : 'Add'} ${a.name}`}>
             <AssetFace a={a} />
@@ -481,11 +481,13 @@ function TradeSheet() {
 }
 
 const MODES: Mode[] = ['contend', 'middle', 'rebuild']
-const short = (a: Asset) => (a.kind === 'pick' && a.slot ? a.slot : a.name)
-const dealText = (dl: IdeaDeal) => `Give ${dl.give.map(short).join(' + ')}. Get ${dl.get.map(short).join(' + ')}.`
+// A pick is named as Build names it ("2027 2nd (2.09)"), and the sentence ends on one full stop even after a "Jr.".
+const listed = (xs: Asset[]) => xs.map(assetName).join(' + ').replace(/\.$/, '')
+const dealText = (dl: IdeaDeal) => `Give ${listed(dl.give)}. Get ${listed(dl.get)}.`
 
 /** Ideas: your direction (auto or set), then Sell and Buy. */
 function IdeasView({ onOpen }: { onOpen: () => void }) {
+  const t = useTheme()
   const x = useTrade()
   const { direction, d } = x
   const ideas = useMemo(() => x.getIdeas(), [x.assets, direction.mode]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -499,12 +501,13 @@ function IdeasView({ onOpen }: { onOpen: () => void }) {
         <Pills
           wrap
           small
+          track={t.surf2}
           value={direction.override ?? 'auto'}
           onChange={v => x.setMode(v === 'auto' ? null : (v as Mode))}
           options={[{ value: 'auto', label: `Auto: ${MODE_LABEL[direction.auto.mode]}` }, ...MODES.map(m => ({ value: m, label: MODE_LABEL[m] }))]}
         />
         <T v="small" c="ink2">
-          {direction.override ? `Set by you. Auto would say ${MODE_LABEL[direction.auto.mode]}${direction.auto.why ? ` (${direction.auto.why})` : ''}.` : direction.auto.why}
+          {direction.override ? `Set by you. Auto would say ${MODE_LABEL[direction.auto.mode]}${direction.auto.why ? ` (${direction.auto.why})` : ''}.` : (w => w.charAt(0).toUpperCase() + w.slice(1))(direction.auto.why)}
         </T>
         <T v="small" c="mute">
           {PHASE_LINE[d.phase]}
@@ -577,7 +580,10 @@ function IdeaCard({ i, onOpen }: { i: Idea; onOpen: () => void }) {
           {label} · {x.teamName(dl.partner)}
         </T>
         <T v="small" c="mute" num>
-          {signed(dl.verdict.em)} / {signed(dl.verdict.et)}
+          <T v="smallSemi" num>
+            You {signed(dl.verdict.em)}
+          </T>{' '}
+          · Them {signed(dl.verdict.et)}
         </T>
       </Row>
       <T v="semi" size={15}>
@@ -640,7 +646,7 @@ function ChainCard({ ch, onOpen }: { ch: Chain; onOpen: () => void }) {
           {n === 1 ? '1 · Send' : '2 · Then offer'} · {x.teamName(dl.partner)}
         </T>
         <T v="small" c="mute" num>
-          {signed(dl.verdict.em)} / {signed(dl.verdict.et)}
+          You {signed(dl.verdict.em)} · Them {signed(dl.verdict.et)}
         </T>
       </Row>
       <T v="semi" size={15}>
@@ -675,6 +681,7 @@ function ChainCard({ ch, onOpen }: { ch: Chain; onOpen: () => void }) {
 function VacuumView({ scroll }: { scroll: RefObject<ScrollView | null> }) {
   const t = useTheme()
   const x = useTrade()
+  const { showToast } = useOverlay()
   const [q, setQ] = useState('')
   // Focusing the search lifts it to the top of the screen, so its results show between it and the keyboard.
   const addRef = useRef<View>(null)
@@ -755,20 +762,45 @@ function VacuumView({ scroll }: { scroll: RefObject<ScrollView | null> }) {
       {v && v.unpriced.length > 0 && <Notice message={`No market price for ${v.unpriced.map(a => a.name).join(', ')}: the market lens uses the sheet’s value for them.`} />}
       {(vac.a.length > 0 || vac.b.length > 0) && <Btn label="Clear" onPress={x.vacClear} />}
       <View ref={addRef} style={{ gap: 8 }}>
-        <Section title="Add" />
+        <Section
+          title="Add"
+          // names the two figures on every row below
+          right={
+            <T v="small" c="mute">
+              <T v="smallSemi">Sheet</T> over market
+            </T>
+          }
+        />
         <Field placeholder="Any player or pick" value={q} onChangeText={setQ} onFocus={() => setTimeout(lift, 250)} />
         {hits.map(a => (
           <GradCard key={a.id} color={assetColor(t, a)} minHeight={60} style={{ paddingVertical: 8, paddingLeft: 12, paddingRight: 8, gap: 8 }}>
             <AssetFace a={a} size={38} />
             <Stack2 title={assetName(a)} sub={`${assetMeta(a)} · ${where(a)}`} />
             {vals(a)}
-            <Btn size="sm" label="A" onPress={() => x.vacAdd(a.id, 'a')} />
-            <Btn size="sm" label="B" onPress={() => x.vacAdd(a.id, 'b')} />
+            {/* 44pt targets with air between them; the sides are a scroll away, so a toast confirms where he went */}
+            <Btn
+              size="sm"
+              label="A"
+              style={{ minWidth: 44, minHeight: 44, paddingHorizontal: 0 }}
+              onPress={() => {
+                x.vacAdd(a.id, 'a')
+                showToast(`${a.name} added to side A`)
+              }}
+            />
+            <Btn
+              size="sm"
+              label="B"
+              style={{ minWidth: 44, minHeight: 44, paddingHorizontal: 0, marginLeft: 4 }}
+              onPress={() => {
+                x.vacAdd(a.id, 'b')
+                showToast(`${a.name} added to side B`)
+              }}
+            />
           </GradCard>
         ))}
       </View>
       <T v="small" c="mute">
-        Vacuum ignores teams: no partner, no demand, no roster spots. The sheet’s lens is the sheet as-is, the market’s is KeepTradeCut’s price, both in this league’s scoring and in effective value (one star beats a bundle).
+        Vacuum ignores teams: no partner, no demand, no roster spots. It scores the two sides twice, once on your sheet’s values and once on KeepTradeCut’s prices, both in this league’s scoring. One star counts for more than a bundle with the same total.
       </T>
     </View>
   )

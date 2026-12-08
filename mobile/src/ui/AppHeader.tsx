@@ -13,7 +13,6 @@ import { useOverlay } from './overlay'
 import { useTheme } from './theme'
 
 const LOGO_DARK = require('../../assets/logo-dark.png')
-const LOGO_LIGHT = require('../../assets/logo-light.png')
 
 export const goBack = () => (router.canGoBack() ? router.back() : router.navigate('/'))
 
@@ -60,7 +59,7 @@ export default function AppHeader({ title, sub, right }: { title?: string; /** a
           style={{ flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6 }}
           accessibilityLabel="Switch league"
         >
-          <Image source={t.dark ? LOGO_DARK : LOGO_LIGHT} style={{ width: 28, height: 28, borderRadius: 4, marginRight: 4 }} accessibilityIgnoresInvertColors />
+          <Image source={LOGO_DARK} style={{ width: 28, height: 28, borderRadius: 4, marginRight: 4 }} accessibilityIgnoresInvertColors />
           <T v="title" size={22} lines={1} style={{ flexShrink: 1 }}>
             {league?.name ?? 'Choose a league'}
           </T>
@@ -85,8 +84,9 @@ export default function AppHeader({ title, sub, right }: { title?: string; /** a
             </T>
             {hide ? 'a friend' : guest.name}. Read only, nothing sent to Sleeper.
           </T>
-          <Pressable onPress={exitGuest} hitSlop={6} style={{ paddingHorizontal: 10, minHeight: 32, justifyContent: 'center' }} accessibilityLabel="Back to my leagues">
-            <T v="bold" size={13} c="acc">
+          {/* a block button with a full-height target, not a word of accent text */}
+          <Pressable onPress={exitGuest} hitSlop={6} style={({ pressed }) => ({ paddingHorizontal: 12, minHeight: 40, justifyContent: 'center', borderRadius: 6, backgroundColor: t.surf, opacity: pressed ? 0.7 : 1 })} accessibilityLabel="Back to my leagues">
+            <T v="cap" size={14}>
               Exit
             </T>
           </Pressable>

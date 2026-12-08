@@ -4,12 +4,14 @@ import { ET_NOISE, type Asset, type Verdict } from './tradeMath'
 export type VerdictTone = 'pos' | 'warn' | 'neg' | 'mute'
 export const mineOf = (a: Asset) => a.mine ?? a.sheet
 
-/** Your-value-vs-market read on one asset, from your side of the table. */
-export function marketTag(a: Asset): { label: string; tone: 'acc' | 'pos' | 'mute' } {
+/** Your-value-vs-market read on one asset, from your side of the table. When the market pays more
+ *  than the sheet, that is "Sell high" for a player you hold; pass `yours: false` for anyone else's
+ *  (or a free agent), where it is advice you can't act on and reads as "Overpriced" instead. */
+export function marketTag(a: Asset, yours = true): { label: string; tone: 'acc' | 'pos' | 'mute' } {
   const m = mineOf(a)
   const d = m - a.val
   if (a.market == null) return { label: 'No market', tone: 'mute' }
-  if (d <= -Math.max(250, 0.1 * m)) return { label: 'Sell high', tone: 'acc' }
+  if (d <= -Math.max(250, 0.1 * m)) return { label: yours ? 'Sell high' : 'Overpriced', tone: 'acc' }
   if (d >= Math.max(250, 0.1 * a.val)) return { label: 'Undervalued', tone: 'pos' }
   return { label: 'Fair', tone: 'mute' }
 }

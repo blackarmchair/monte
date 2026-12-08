@@ -291,7 +291,8 @@ export function buildStartSit(o: {
       team: team || 'FA',
       matchup: board?.matchups.get(k) ?? '',
       rank,
-      rankLabel: rank != null ? `${pos}${Math.round(rank)}` : `${pos}—`,
+      // unranked on this week's board: no label, rather than a dash that reads as a missing value
+      rankLabel: rank != null ? `${pos}${Math.round(rank)}` : '',
       flexRank: flex?.ranks.get(k) ?? null,
       proj: SKILL.includes(pos) ? ppgAt(curves, pos, rank ?? depth + UNRANKED_PAD) : 0,
       startable,

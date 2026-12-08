@@ -106,9 +106,35 @@ function TeamBody({ row, rows, n, tab: fixed, setTab: setFixed, head }: { row: T
   const room = notRoster || tab === 'All' ? null : row.pos[tab]
   const starters = (p: Pos) => team.players.filter(x => x.pos === p && x.starter).length
 
+  const tiles = [
+    { k: 'Value', v: `#${row.ranks.overall}`, colors: rank(row.ranks.overall, n) },
+    { k: 'Starters', v: row.ranks.starter ? `#${row.ranks.starter}` : '…', colors: rank(row.ranks.starter, n) },
+    { k: 'Age', v: row.avgAge?.toFixed(1) ?? '—', colors: rank(row.ranks.youngest, n) },
+    { k: 'Picks', v: `#${row.ranks.picks}`, colors: rank(row.ranks.picks, n) },
+  ]
+
   return (
-    <div className="page stack" style={{ gap: 28 }}>
-      {head}
+    <div className="page stack" style={{ gap: onRoster ? 28 : 20 }}>
+      {/* The tabs sit on top on every team's page, so they don't move when the summary under them changes size. */}
+      {head ?? <Seg lg value={top} onChange={setTop} options={TEAM_TABS} />}
+      {/* Schedule and Scouting get the summary as one strip; the full block is Roster's. */}
+      {!onRoster && (
+        <div className="row" style={{ gap: 16, padding: '14px 18px', borderRadius: 6, background: grad(teamColor(team.roster_id)) }}>
+          <TeamAvatar rid={team.roster_id} name={team.team_name} size={48} />
+          <div className="stack" style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <span className="trunc" style={{ fontWeight: 700, fontSize: 18 }}>
+              {team.team_name} <span style={{ fontWeight: 500, fontSize: 14, color: 'var(--ink2)' }}>{[record(team), row.tier?.name].filter(Boolean).join(' · ')}</span>
+            </span>
+            <span className="small" style={{ color: 'var(--ink2)', textWrap: 'pretty' }}>
+              {headline(row, n)} {verdict(row)}
+            </span>
+          </div>
+          <div style={{ width: 340, flex: 'none' }}>
+            <HeatTiles size={17} items={tiles} />
+          </div>
+        </div>
+      )}
+      {onRoster && (
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1.35fr) minmax(0,1fr)', gap: 24, alignItems: 'stretch' }}>
         <div style={{ padding: 28, borderRadius: 6, background: grad(teamColor(team.roster_id)), display: 'flex', flexDirection: 'column', gap: 18 }}>
           <div className="row" style={{ gap: 18 }}>
@@ -124,11 +150,10 @@ function TeamBody({ row, rows, n, tab: fixed, setTab: setFixed, head }: { row: T
             <div style={{ fontSize: 18, lineHeight: 1.45, textWrap: 'pretty' }}>
               {headline(row, n)} {verdict(row)}
             </div>
-            {row.tier?.why && <div className="small mute">{row.tier.why}</div>}
           </div>
           <ValueRadar row={row} rows={rows} n={n} />
           <div className="row" style={{ marginTop: 'auto', gap: 10, flexWrap: 'wrap' }}>
-            <Btn kind="primary" size="lg" label={mine ? `Find ${need} targets` : 'Start a trade'} onClick={() => (mine ? findTargets(need) : tradeWith(team.roster_id))} />
+            <Btn kind={guest && mine ? 'secondary' : 'primary'} size="lg" label={mine ? `Find ${need} targets` : 'Start a trade'} onClick={() => (mine ? findTargets(need) : tradeWith(team.roster_id))} />
             {!mine && !guest && (
               <Btn
                 size="lg"
@@ -146,15 +171,7 @@ function TeamBody({ row, rows, n, tab: fixed, setTab: setFixed, head }: { row: T
         </div>
 
         <div className="stack" style={{ gap: 16 }}>
-          <HeatTiles
-            cols={2}
-            items={[
-              { k: 'Value', v: `#${row.ranks.overall}`, colors: rank(row.ranks.overall, n) },
-              { k: 'Starters', v: row.ranks.starter ? `#${row.ranks.starter}` : '…', colors: rank(row.ranks.starter, n) },
-              { k: 'Age', v: row.avgAge?.toFixed(1) ?? '—', colors: rank(row.ranks.youngest, n) },
-              { k: 'Picks', v: `#${row.ranks.picks}`, colors: rank(row.ranks.picks, n) },
-            ]}
-          />
+          <HeatTiles cols={2} items={tiles} />
           <div className="card stack" style={{ gap: 4, padding: '10px 8px' }}>
             {[...POS, 'Picks' as const].map(p => {
               const isPicks = p === 'Picks'
@@ -170,7 +187,7 @@ function TeamBody({ row, rows, n, tab: fixed, setTab: setFixed, head }: { row: T
                     setTop('roster')
                     setTab(p)
                   }}
-                  style={{ gap: 12, padding: '8px 10px', borderRadius: 6, textAlign: 'left', background: onRoster && tab === p ? 'var(--surf2)' : 'transparent' }}
+                  style={{ gap: 12, padding: '8px 10px', borderRadius: 6, textAlign: 'left', background: tab === p ? 'var(--surf2)' : 'transparent', boxShadow: tab === p ? 'inset 3px 0 0 var(--acc)' : undefined }}
                 >
                   <span style={{ width: 44, fontWeight: 700 }}>{p}</span>
                   <Stack2 title={num(isPicks ? row.pickValue : row.pos[p].value)} sub={sub} size={14} />
@@ -181,9 +198,9 @@ function TeamBody({ row, rows, n, tab: fixed, setTab: setFixed, head }: { row: T
           </div>
         </div>
       </div>
+      )}
 
       <div className="stack" style={{ gap: 14 }}>
-        {!head && <Seg lg value={top} onChange={setTop} options={TEAM_TABS} />}
         {onRoster && (
         <div className="row" style={{ gap: 16, flexWrap: 'wrap', justifyContent: 'space-between' }}>
           <Pills
@@ -206,7 +223,7 @@ function TeamBody({ row, rows, n, tab: fixed, setTab: setFixed, head }: { row: T
         {sections.map(s => (
           <div key={s.title} className="stack" style={{ gap: 8 }}>
             <span className="title-l">
-              {s.title} <span className="mute" style={{ fontWeight: 500 }}>{s.rows.length}</span>
+              {s.title} <span className="mute" style={{ fontWeight: 500, fontSize: 16 }}>{s.rows.length}</span>
             </span>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 8 }}>
               {s.rows.map(r => (
@@ -219,7 +236,8 @@ function TeamBody({ row, rows, n, tab: fixed, setTab: setFixed, head }: { row: T
         {groups?.map(([pos, ps], i) => (
           <div key={pos} className="stack" style={{ gap: 8, ...(i ? { borderTop: '1px solid var(--surf2)', paddingTop: 14 } : null) }}>
             <span className="title-l">
-              {pos} <span className="mute" style={{ fontWeight: 500 }}>{ps.length}</span>
+              {/* worded as a count: beside a "QB #4" rank chip a bare "QB 4" read as the same number */}
+              {pos} <span className="mute" style={{ fontWeight: 500, fontSize: 16 }}>{ps.length} {ps.length === 1 ? 'player' : 'players'}</span>
             </span>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 8 }}>
               {ps.map(x => (
@@ -271,6 +289,20 @@ const byPosGroup = (ps: OvPlayer[]) =>
     return gs
   }, [])
 
+/** A roster card's second line: team and age, then his tags. They sit here, not beside the name, so
+ *  a tagged player's name keeps the card's full width instead of being cut to a few letters. */
+function MetaLine({ text, block, tag }: { text: string; block: boolean; tag: { label: string; tone: 'bad' | 'warn' | 'mid' } | null }) {
+  return (
+    <span className="row" style={{ gap: 6, minWidth: 0 }}>
+      <span className="trunc">{text}</span>
+      {block && <Tag label="On the block" tone="acc" />}
+      {tag && <Tag label={TAG_WORD[tag.label] ?? tag.label} tone={tag.tone} />}
+    </span>
+  )
+}
+/** One-letter injury tags, spelled out where there is room. */
+const TAG_WORD: Record<string, string> = { Q: 'Questionable', D: 'Doubtful', Sus: 'Suspended' }
+
 /** A roster card for the sorted views: headshot, name, status tag, then the value (or sheet rank). */
 function PlayerCard({ x, showPos, block, onOpen }: { x: OvPlayer; showPos: boolean; /** on his team's trade block */ block: boolean; onOpen: (id: string, name: string) => void }) {
   const { settings } = useApp()
@@ -278,9 +310,7 @@ function PlayerCard({ x, showPos, block, onOpen }: { x: OvPlayer; showPos: boole
   return (
     <GradCard color={nflColor(x.team)} minHeight={60} onClick={() => onOpen(x.id, x.name)} style={{ padding: '8px 14px' }}>
       <Headshot id={x.id} name={x.name} size={40} />
-      <Stack2 title={x.name} sub={playerSub(x, showPos, true)} />
-      {block && <Tag label="Block" tone="acc" />}
-      {tag && <Tag label={tag.label} tone={tag.tone} />}
+      <Stack2 title={x.name} sub={<MetaLine text={playerSub(x, showPos, true)} block={block} tag={tag} />} />
       <span className="num" style={{ fontWeight: 700, fontSize: 14 }}>
         {ovFigure(x, settings.valueDisplay, num)}
       </span>
@@ -322,9 +352,7 @@ function SlotCard({ row, starter, block, onOpen }: { row: LineupRow; starter: bo
       {x ? (
         <>
           <Headshot id={x.id} name={x.name} size={40} />
-          <Stack2 title={x.name} sub={playerSub(x, starter, false)} />
-          {block && <Tag label="Block" tone="acc" />}
-          {shown && <Tag label={shown.label} tone={shown.tone} />}
+          <Stack2 title={x.name} sub={<MetaLine text={playerSub(x, starter, false)} block={block} tag={shown} />} />
           <span className="num" style={{ fontWeight: 700, fontSize: 14 }}>
             {ovFigure(x, settings.valueDisplay, num)}
           </span>
@@ -357,7 +385,7 @@ function ValueRadar({ row, rows, n }: { row: TeamRow; rows: TeamRow[]; n: number
   const pt = (i: number, f: number) => radarPoint(i, count, f, cx, cy, RAD)
   const poly = (fs: number[]) => fs.map((f, i) => pt(i, f).join(',')).join(' ')
   const color = teamColor(row.team.roster_id)
-  const grid = 'color-mix(in oklab, var(--ink) 12%, transparent)'
+  const grid = 'color-mix(in oklab, var(--ink) 22%, transparent)'
 
   return (
     <div className="row" style={{ gap: 18, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -392,11 +420,13 @@ function ValueRadar({ row, rows, n }: { row: TeamRow; rows: TeamRow[]; n: number
       <div className="stack" style={{ gap: 8, minWidth: 170, flex: 1 }}>
         <Seg value={r.mode} onChange={setMode} options={breakdownOptions(rows)} />
         <div className="stack" style={{ gap: 2 }}>
-          <span className="small mute">{r.title}</span>
+          <span className="small" style={{ color: 'var(--ink2)' }}>{r.title}</span>
           <span className="num" style={{ fontSize: 28, fontWeight: 700, lineHeight: 1.1 }}>
             {fmtPct(r.overall)}
           </span>
-          <span className="small mute">Spokes are × an even split ({fmtPct(r.even)}, the dashed ring); the rim is 2×.</span>
+          <span className="small" style={{ color: 'var(--ink2)' }}>
+            Each spoke is this team’s share against an even split ({fmtPct(r.even)}, the dashed ring). The outer ring is twice that.
+          </span>
         </div>
         <div className="small" style={{ minHeight: 38, color: 'var(--ink2)', textWrap: 'pretty' }}>
           {hover ? r.describe(hover) : r.mix}

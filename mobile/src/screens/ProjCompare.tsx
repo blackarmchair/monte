@@ -44,8 +44,8 @@ export function ProjCompare({ c, note, here }: { c: Comparison | null; note?: st
       <View style={{ gap: 4 }}>
         <Row gap={8}>
           <View style={{ flex: 1 }} />
-          {head('Matchups', here === 'matchups', 96)}
-          {head('Lineup', here === 'lineup', 116)}
+          {head('League', here === 'matchups', 96)}
+          {head('My team', here === 'lineup', 116)}
         </Row>
         {c.rows.map(r => (
           <Row key={r.label} gap={8}>
@@ -76,8 +76,8 @@ export function ProjCompare({ c, note, here }: { c: Comparison | null; note?: st
           <T v="label">Starters in Sleeper, as each screen counts them</T>
           <Row gap={8}>
             <View style={{ flex: 1 }} />
-            {head('Match', here === 'matchups', 48)}
-            {head('Lineup', here === 'lineup', 48)}
+            {head('League', here === 'matchups', 48)}
+            {head('My team', here === 'lineup', 48)}
             {head('Δ', false, 44)}
           </Row>
           {c.players.map(p => {

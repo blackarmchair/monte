@@ -8,9 +8,8 @@ import { parseGuestInput, type Guest } from '@monte/core/guest'
 import Onboarding from './Onboarding'
 import { AppProvider, useApp, type Section } from './store'
 import { TradeProvider, useTrade } from './tradeModel'
-import { Btn, Check, ErrorBox, GradCard, Icon, LeagueAvatar, Link, Loading, Stack2, TeamAvatar, useDark, type IconName } from './ui'
+import { Btn, Check, ErrorBox, GradCard, Icon, LeagueAvatar, Link, Loading, Stack2, TeamAvatar, type IconName } from './ui'
 import logoDark from './assets/logo-dark.png'
-import logoLight from './assets/logo-light.png'
 import League from './League'
 import Trade from './Trade'
 import Players from './Players'
@@ -61,11 +60,12 @@ export default function App() {
 
 function Shell() {
   const app = useApp()
-  const dark = useDark()
   const { count } = useTrade()
   const { leagues, selected, context, contextError, loadContext, section, page, go, playersUi, setPlayersUi, toast, hideToast } = app
   const [leaguesOpen, setLeaguesOpen] = useState(false)
   const league = leagues.find(l => l.league_id === selected)
+  // In guest mode the team on show is the friend's: nothing on screen should call it "my" or "you".
+  const guestName = app.guest ? (app.hide ? 'A friend' : app.guest.name) : null
   const me = context?.rosters.find(r => r.roster_id === context.myRosterId)
   const kicker = [context && context.week > 0 ? `wk ${context.week}` : null, me ? `${me.wins}-${me.losses}` : null, league ? formatLabel(league) : null]
     .filter(Boolean)
@@ -82,6 +82,8 @@ function Shell() {
       : page.kind === 'chat'
       ? 'Messages'
       : 'Settings'
+    : section === 'team' && guestName
+    ? `${guestName}’s team`
     : SECTIONS.find(s => s.id === section)!.label
 
   let body: React.ReactNode
@@ -106,7 +108,7 @@ function Shell() {
     <div className="app">
       <aside className="side">
         <div className="wordmark">
-          <img src={dark ? logoDark : logoLight} alt="" width={30} height={30} />
+          <img src={logoDark} alt="" width={30} height={30} />
           Monte
         </div>
         <button className="lg-switch" onClick={() => setLeaguesOpen(true)} title="Switch league">
@@ -129,8 +131,12 @@ function Shell() {
         {SECTIONS.map(s => (
           <button key={s.id} className={`nav-item${!page && section === s.id ? ' on' : ''}`} onClick={() => go(s.id)}>
             <Icon name={s.icon} />
-            <span style={{ flex: 1 }}>{s.label}</span>
-            {s.id === 'trade' && count > 0 && <span className="nav-badge">{count}</span>}
+            <span style={{ flex: 1 }}>{s.id === 'team' && guestName ? 'Their team' : s.label}</span>
+            {s.id === 'trade' && count > 0 && (
+              <span className="nav-badge quiet" title={`${count} in the trade you’re building`}>
+                {count}
+              </span>
+            )}
           </button>
         ))}
         <button className={`nav-item${page?.kind === 'chat' ? ' on' : ''}`} onClick={() => app.openChat()}>
@@ -140,7 +146,7 @@ function Shell() {
         </button>
         <div style={{ flex: 1 }} />
         <UpdateCard />
-        <button className={`nav-item${page?.kind === 'settings' ? ' on' : ''}`} onClick={app.openSettings} style={{ color: 'var(--ink2)' }}>
+        <button className={`nav-item quiet${page?.kind === 'settings' ? ' on' : ''}`} onClick={app.openSettings}>
           <Icon name="gear" stroke={1.7} />
           <span>Settings</span>
         </button>
@@ -168,8 +174,7 @@ function Shell() {
           </label>
         </header>
         {app.guest && (
-          <div className="row" style={{ gap: 12, padding: '10px 18px', margin: '0 24px 8px', borderRadius: 6, background: 'var(--acc-tint)', alignItems: 'center' }}>
-            <Icon name="players" size={18} style={{ color: 'var(--acc)' }} />
+          <div className="row" style={{ gap: 12, padding: '10px 18px', margin: '0 32px 8px', borderRadius: 6, background: 'var(--acc-tint)', alignItems: 'center' }}>
             <span style={{ flex: 1, fontSize: 14 }}>
               <b>Guest mode.</b> Monte is reading {app.hide ? 'a friend' : app.guest.name}’s leagues as theirs. Nothing is sent to Sleeper and none of it is saved to your leagues.
             </span>
@@ -222,14 +227,14 @@ function LeaguesModal({ onClose }: { onClose: () => void }) {
         {leagueError && <ErrorBox message={leagueError} onRetry={loadLeagues} />}
         {editing && (
           <span className="small mute" style={{ paddingBottom: 4 }}>
-            Untick a league to hide it. Hidden leagues stay out of Monte and send no alerts.
+            Untick a league to hide it. Hidden leagues stay out of Monte’s screens and send no alerts.
           </span>
         )}
         {editing &&
-          allLeagues.map(l => (
-            <GradCard key={l.league_id} color={null} minHeight={60} dim={l.hidden} title={l.hidden ? `Show ${l.name}` : `Hide ${l.name}`} onClick={() => toggleLeagueHidden(l.league_id)}>
+          [...allLeagues].sort((a, b) => Number(!!a.hidden) - Number(!!b.hidden)).map(l => (
+            <GradCard key={l.league_id} color={null} minHeight={60} style={{ opacity: l.hidden ? 0.6 : 1 }} title={l.hidden ? `Show ${l.name}` : `Hide ${l.name}`} onClick={() => toggleLeagueHidden(l.league_id)}>
               <LeagueAvatar name={l.name} src={l.avatar} />
-              <Stack2 title={l.name} sub={l.hidden ? 'Hidden' : formatLabel(l)} />
+              <Stack2 title={l.name} sub={l.hidden ? 'Hidden' : l.league_id === selected ? `Open now · ${formatLabel(l)}` : formatLabel(l)} />
               <Check on={!l.hidden} size={28} />
             </GradCard>
           ))}

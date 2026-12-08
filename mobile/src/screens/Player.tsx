@@ -36,15 +36,18 @@ const sgn1 = (x: number) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).to
 
 export default function Player() {
   const { id, name } = useLocalSearchParams<{ id: string; name?: string }>()
+  // The hero names him in large type right under the header, so the header only carries his name
+  // once the hero has scrolled away.
+  const [past, setPast] = useState(false)
   return (
     <View style={{ flex: 1 }}>
-      <AppHeader title={name ?? ''} />
-      {!!id && <PlayerBody key={id} id={id} fallbackName={name ?? ''} />}
+      <AppHeader title={past ? name ?? '' : ''} />
+      {!!id && <PlayerBody key={id} id={id} fallbackName={name ?? ''} onPast={setPast} />}
     </View>
   )
 }
 
-function PlayerBody({ id, fallbackName }: { id: string; fallbackName: string }) {
+function PlayerBody({ id, fallbackName, onPast }: { id: string; fallbackName: string; onPast: (past: boolean) => void }) {
   const t = useTheme()
   const { context, pw, settings } = useApp()
   const { byId, me, teamName, d } = useTrade()
@@ -86,7 +89,7 @@ function PlayerBody({ id, fallbackName }: { id: string; fallbackName: string }) 
   const latest = news?.ok ? news.value[0] : undefined
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: t.bg }} contentContainerStyle={{ paddingBottom: 28 }} stickyHeaderIndices={[1]} keyboardShouldPersistTaps="handled">
+    <ScrollView style={{ flex: 1, backgroundColor: t.bg }} contentContainerStyle={{ paddingBottom: 28 }} stickyHeaderIndices={[1]} keyboardShouldPersistTaps="handled" scrollEventThrottle={64} onScroll={e => onPast(e.nativeEvent.contentOffset.y > 110)}>
       <View style={[{ marginHorizontal: 16, borderRadius: R.heroLg, minHeight: 262, overflow: 'hidden' }, heroGrad(t, nflColor(t, nfl))]}>
         {/^\d+$/.test(id) && <HeroShot id={id} />}
         <View style={{ paddingTop: 22, paddingHorizontal: 20, maxWidth: '62%', gap: 10 }}>
@@ -265,7 +268,7 @@ function HeroShot({ id }: { id: string }) {
 
 function ValueTab({ id, usage, ranks }: { id: string; usage: { usagePPG: number | null; sleeperPPG: number | null; delta: number | null } | undefined; ranks?: { sheetRank: number | null; marketRank: number | null } }) {
   const t = useTheme()
-  const { byId } = useTrade()
+  const { byId, me } = useTrade()
   const a = byId.get(id)
   if (!a)
     return (
@@ -281,7 +284,7 @@ function ValueTab({ id, usage, ranks }: { id: string; usage: { usagePPG: number 
   const gap = mine > 0 ? Math.round(Math.abs(a.val / mine - 1) * 100) : 0
   const line =
     tag.label === 'Sell high'
-      ? `Sell high. The market pays ${gap}% more than the sheet.`
+      ? `${a.owner === me ? 'Sell high' : 'Overpriced'}. The market pays ${gap}% more than the sheet.`
       : tag.label === 'Undervalued'
       ? `Undervalued. The market is ${gap}% below the sheet.`
       : tag.label === 'No market'
@@ -493,7 +496,7 @@ function StatsTab({ p }: { p: PlayerInfo }) {
         </View>
       )}
       <T v="small" c="mute">
-        Coloured cells rank his weeks by points and finish: brighter is better. Swipe for more. RK is his PPR finish at {p.pos} that week; SNP% his share of offensive snaps; FL fumbles lost.
+        Coloured cells rank his weeks by points and finish: gold for his best, red for his worst. Swipe the table sideways for more columns. RK is his PPR finish at {p.pos} that week; SNP% his share of offensive snaps; FL fumbles lost.
       </T>
     </>
   )
@@ -682,11 +685,12 @@ function InjuryTab({ id, name, pos, team, sleeperTag }: { id: string; name: stri
             <Stepper value={wk} onDec={() => setWk(w => Math.max(first, w - 1))} onInc={() => setWk(w => Math.min(18, w + 1))} />
           </Card>
           <Row gap={8}>
-            <Btn kind="primary" label="Save" onPress={() => save(wk)} style={{ flex: 1, minHeight: 48 }} />
+            {/* the accent only when there is something to save: an override that already says this week is saved */}
+            <Btn kind={o?.returnWeek === wk ? 'secondary' : 'primary'} label={o?.returnWeek === wk ? 'Saved' : `Save week ${wk}`} disabled={o?.returnWeek === wk} onPress={() => save(wk)} style={{ flex: 1, minHeight: 48 }} />
             <Btn label="Out for season" onPress={() => save(null)} style={{ flex: 1, minHeight: 48 }} />
           </Row>
           {/* Sleeper (or your own override) says he's out, but you know he plays. */}
-          {!available && (!!o || !!sleeperTag) && <Btn label="Mark available" onPress={() => save(0)} style={{ minHeight: 48 }} />}
+          {!available && (!!o || !!sleeperTag) && <Btn full label="Mark available" onPress={() => save(0)} style={{ minHeight: 48 }} />}
         </>
       )}
       {o && (

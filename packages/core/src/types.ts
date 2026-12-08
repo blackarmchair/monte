@@ -75,6 +75,7 @@ export type PlayerInfo = {
 
 export type Settings = {
   /** dark when unset; system follows the OS */
+  /** no longer read: Monte is dark only. Kept so settings saved by older versions still parse. */
   theme?: Theme
   username?: string
   userId?: string

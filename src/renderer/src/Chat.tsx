@@ -291,7 +291,12 @@ function Thread({ thread }: { thread: ChatThread }) {
           </span>
         </span>
         {behind && lastId && <Link label={marking ? 'Marking…' : 'Mark read in Sleeper'} disabled={marking} onClick={() => void markRead(lastId)} />}
-        {hasSystem && <Link label={peopleOnly ? 'Show Sleeper’s posts' : 'People only'} onClick={() => setPeopleOnly(v => !v)} />}
+        {/* a filter with an on and an off, not a link somewhere */}
+        {hasSystem && (
+          <button className={`pill${peopleOnly ? ' on' : ''}`} aria-pressed={peopleOnly} title="Hide Sleeper’s own posts (waivers, trades, reports)" onClick={() => setPeopleOnly(v => !v)} style={peopleOnly ? undefined : { background: 'var(--surf2)' }}>
+            People only
+          </button>
+        )}
         <Link label="Open in Sleeper ↗" onClick={() => window.open(thread.type === 'league' ? `https://sleeper.com/leagues/${thread.id}/chat` : 'https://sleeper.com/dms', '_blank')} />
       </div>
       <div
@@ -383,7 +388,7 @@ function Message({ m, head, hide, seen, onReact }: { m: ChatMessage; head: boole
               </div>
             )}
             <Text text={words} />
-            {m.edited && <span style={{ opacity: 0.6, fontSize: 12 }}> (edited)</span>}
+            {m.edited && <span style={{ opacity: 0.8, fontSize: 12 }}> (edited)</span>}
           </div>
         )}
         {a?.kind === 'photo' && (
@@ -521,7 +526,8 @@ function ChatTrade({ a, seen, time }: { a: TradeCard; seen?: string | null; time
               </span>
             )}
             {a.state && (
-              <span className="small" style={{ fontWeight: 700, color: a.state === 'open' ? 'var(--acc)' : a.state === 'done' ? 'var(--pos)' : 'var(--mute)' }} title="Where this offer stands in Sleeper now. The card itself is a record of the offer as it was sent.">
+              // Never the accent: beside "Open in Sleeper" an orange status read as another link.
+              <span className="small" style={{ fontWeight: 700, color: ends === 'Expired' ? 'var(--warn)' : a.state === 'open' ? 'var(--ink)' : a.state === 'done' ? 'var(--pos)' : 'var(--mute)' }} title="Where this offer stands in Sleeper now. The card itself is a record of the offer as it was sent.">
                 {ends === 'Expired' ? 'Expired' : `${offerStateLabel(a.state)}${ends ? ` · ${ends.replace('Ends', 'ends')}` : ''}`}
               </span>
             )}
@@ -533,9 +539,10 @@ function ChatTrade({ a, seen, time }: { a: TradeCard; seen?: string | null; time
           </>
         }
       />
-      <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(3, sides.length)}, minmax(0,1fr))`, gap: 14 }}>
-        {sides.map(s => (
-          <div key={s.rosterId} className="stack" style={{ gap: 6, minWidth: 0 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(3, sides.length)}, minmax(0,1fr))`, gap: 24 }}>
+        {sides.map((s, k) => (
+          // a rule between the sides, so a value on the left can't be read against the right side's player
+          <div key={s.rosterId} className="stack" style={{ gap: 6, minWidth: 0, ...(k ? { boxShadow: '-12px 0 0 0 var(--surf), -13px 0 0 0 var(--surf2)' } : null) }}>
             <span className="trunc small" style={{ fontWeight: 700 }}>
               {s.rosterId === me ? (done ? 'You got' : 'You get') : `${name(s.rosterId)} ${verb}`}
             </span>
@@ -551,7 +558,7 @@ function ChatTrade({ a, seen, time }: { a: TradeCard; seen?: string | null; time
                     <span style={{ fontWeight: 600, fontSize: 14 }}>
                       {p.season} {ORD[p.round] ?? `R${p.round}`}
                     </span>
-                    <span className="small mute trunc">{p.orig === s.rosterId ? 'own' : `via ${name(p.orig)}`}</span>
+                    <span className="small mute trunc">{p.orig === s.rosterId ? 'own pick' : `via ${name(p.orig)}`}</span>
                   </span>
                   {asset && <span className="num small" style={{ fontWeight: 700 }}>{x.num(asset)}</span>}
                 </div>

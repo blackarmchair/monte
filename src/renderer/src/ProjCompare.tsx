@@ -28,8 +28,8 @@ export function ProjCompare({ c, note, here }: { c: Comparison | null; note?: st
       {note && <span className="small mute">{note}</span>}
       <div style={{ display: 'grid', gridTemplateColumns: 'auto minmax(0,1fr) minmax(0,1fr)', columnGap: 16, rowGap: 6, alignItems: 'baseline' }}>
         <span />
-        {head('Matchups', here === 'matchups')}
-        {head('Lineup', here === 'lineup')}
+        {head('League', here === 'matchups')}
+        {head('My team', here === 'lineup')}
         {c.rows.map(r => [
           <span key={`${r.label}l`} className="small mute">
             {r.label}
@@ -57,8 +57,8 @@ export function ProjCompare({ c, note, here }: { c: Comparison | null; note?: st
           <span className="label">Starters in Sleeper, as each screen counts them</span>
           <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 72px 72px 60px', columnGap: 12, rowGap: 3, alignItems: 'baseline' }}>
             <span />
-            {head('Matchups', here === 'matchups')}
-            {head('Lineup', here === 'lineup')}
+            {head('League', here === 'matchups')}
+            {head('My team', here === 'lineup')}
             {head('Δ', false)}
             {c.players.map(p => {
               const d = diff(p.matchups, p.lineup)

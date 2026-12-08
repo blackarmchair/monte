@@ -21,7 +21,7 @@ import { ProjCompare } from './ProjCompare'
 import { About, Btn, Card, ErrorBox, Loading, NeedsSheet, Note, Notice, Row, Section, T, Tag, num, useTopOnFocus } from '@/ui/kit'
 import { useTheme } from '@/ui/theme'
 import { gameLine, openGame, PlayerBlock, Scoreboard, useMyMatchup, type BoardSide } from './Scoreboard'
-import { hasKickedOff, type MatchPlayer } from '@monte/core/leagueWeek'
+import { hasKickedOff, isFinal, winLabel, type MatchPlayer } from '@monte/core/leagueWeek'
 import { benchOnly, ELIG, eligible, normCdf, tagOf, WIN_SD, type Swap } from '@monte/core/startSitLogic'
 
 /** Seeded so the same lineup gives the same count when re-run. */
@@ -57,7 +57,7 @@ export default function Lineup({ embedded, onDone }: { embedded?: boolean; onDon
   const live = useMyMatchup()
   const livePlayer = useMemo(() => {
     const m = new Map<string, MatchPlayer>()
-    for (const p of live.me?.starters ?? []) m.set(p.id, p)
+    for (const p of [...(live.me?.starters ?? []), ...(live.me?.bench ?? [])]) m.set(p.id, p)
     return m
   }, [live.me])
   /** what was last set in Sleeper from here: the baseline until the next load (REST is cached) */
@@ -261,7 +261,10 @@ export default function Lineup({ embedded, onDone }: { embedded?: boolean; onDon
     if (!opp || sim.busy) return
     setSim({ busy: true, text: null })
     const n = settings?.sims ?? 1000
-    setTimeout(() => setSim({ busy: false, text: `Won ${num(simWins(total - opp.total, n))} of ${num(n)}` }), 60)
+    setTimeout(() => {
+      const wins = simWins(total - opp.total, n)
+      setSim({ busy: false, text: `Won ${num(wins)} of ${num(n)} (${winLabel(wins / n)})` })
+    }, 60)
   }
 
   if (!sheet) return <NeedsSheet />
@@ -279,14 +282,16 @@ export default function Lineup({ embedded, onDone }: { embedded?: boolean; onDon
   const setLabel = push.busy ? 'Setting…' : 'Set in Sleeper'
   // The board: the league's live score once anyone has played; until then this lineup's projection.
   const started = !!live.me && !!live.opp && hasKickedOff([live.me, live.opp])
+  // Every starter on both sides is done: a result, with nothing left to simulate.
+  const over = !!live.me && !!live.opp && isFinal([live.me, live.opp])
   const mine = context?.rosters.find(r => r.roster_id === context.myRosterId)
   const theirs = context?.rosters.find(r => r.roster_id === (live.opp?.rosterId ?? opp?.rosterId))
   const rec = (r: typeof mine) => (r ? `${r.wins}-${r.losses}` : undefined)
   const board: { you: BoardSide; them: BoardSide | null } =
     started && live.me && live.opp
       ? {
-          you: { name: 'You', record: rec(mine), score: live.me.points.toFixed(1), sub: `proj ${live.me.projected.toFixed(1)}`, win: live.me.winPct },
-          them: { name: opp?.name ?? live.opp.team, record: rec(theirs), score: live.opp.points.toFixed(1), sub: `proj ${live.opp.projected.toFixed(1)}`, win: live.opp.winPct },
+          you: { name: 'You', record: rec(mine), score: live.me.points.toFixed(1), sub: over ? 'Final' : `on pace ${live.me.projected.toFixed(1)}`, win: over ? null : live.me.winPct },
+          them: { name: opp?.name ?? live.opp.team, record: rec(theirs), score: live.opp.points.toFixed(1), sub: over ? 'Final' : `on pace ${live.opp.projected.toFixed(1)}`, win: over ? null : live.opp.winPct },
         }
       : {
           you: { name: 'You', record: rec(mine), score: total.toFixed(1), sub: 'projected', win: winP },
@@ -402,6 +407,7 @@ export default function Lineup({ embedded, onDone }: { embedded?: boolean; onDon
                 key={p.id}
                 badge={p.flag === 'Taxi' ? 'TX' : p.flag === 'IR' ? 'IR' : p.pos}
                 p={p}
+                live={livePlayer.get(p.id)}
                 games={live.games}
                 proj={p.startable ? p.proj.toFixed(1) : '—'}
                 out={false}
@@ -415,20 +421,27 @@ export default function Lineup({ embedded, onDone }: { embedded?: boolean; onDon
           <Card gap={6} pad={14} style={{ marginTop: 12 }}>
             <T v="label">
               Week {d.week}
-              {started ? ` · Monte projects ${total.toFixed(1)}${opp ? ` to ${opp.total.toFixed(1)}` : ''}${winP != null ? ` · ${Math.round(winP * 100)}% before kickoff` : ''}` : ' · projected off the sheet'}
+              {over ? ' · final' : ''}
+              {started ? ` · before kickoff the sheet had it ${total.toFixed(1)}${opp ? ` to ${opp.total.toFixed(1)}` : ''}${winP != null ? `, ${winLabel(winP)} to win` : ''}` : ' · projected off the sheet'}
             </T>
             {changed && (
               <T v="small" c="ink2" num>
                 In Sleeper {subTotal.toFixed(1)}
-                {subWin != null ? ` (${Math.round(subWin * 100)}%)` : ''} → proposed {total.toFixed(1)}
-                {winP != null ? ` (${Math.round(winP * 100)}%)` : ''}
+                {subWin != null ? ` (${winLabel(subWin)})` : ''} → proposed {total.toFixed(1)}
+                {winP != null ? ` (${winLabel(winP)})` : ''}
               </T>
             )}
             <T v="small" c="mute">
               {basisLabel({ lineup: changed ? 'proposed' : 'submitted', source: 'monte', you: total, opp: opp?.total ?? null, win: winP, played: 0 })}
             </T>
             <Row gap={14} wrap style={{ marginTop: 4, rowGap: 4 }}>
-              {opp && <Btn size="sm" label={sim.busy ? 'Simulating…' : sim.text ?? `Run ${num(settings?.sims ?? 1000)} sims`} onPress={runSim} />}
+              {/* the result is words beside the button, not the button's own label */}
+              {opp && !over && <Btn size="sm" label={sim.busy ? 'Simulating…' : sim.text ? 'Run again' : `Run ${num(settings?.sims ?? 1000)} sims`} onPress={runSim} />}
+              {opp && !over && !!sim.text && (
+                <T v="smallSemi" num>
+                  {sim.text}
+                </T>
+              )}
               <View style={{ flex: 1 }} />
               {changed && (
                 <Btn
@@ -443,7 +456,7 @@ export default function Lineup({ embedded, onDone }: { embedded?: boolean; onDon
               )}
               <Btn kind="link" label={cmpOpen ? 'Hide comparison' : 'Compare with Matchups'} onPress={() => setCmpOpen(o => !o)} />
             </Row>
-            {cmpOpen && <ProjCompare here="lineup" c={cmp} note={lw && !lw.ok ? `Couldn’t read Matchups: ${lw.error}` : null} />}
+            {cmpOpen && <ProjCompare here="lineup" c={cmp} note={lw && !lw.ok ? `Couldn’t read League: ${lw.error}` : null} />}
             {quiet && <Note tone="pos" message={`${waved.length ? 'No other suggestions this week.' : 'Lineup is optimal for this week.'}${opp && total < opp.total ? " You're the underdog on paper." : ''}`} />}
             {staleSheetNote(d.sheet.modifiedAt) && <Note message={staleSheetNote(d.sheet.modifiedAt)!} />}
             {d.warnings.map(w => (
@@ -479,7 +492,7 @@ function Strip({ text, action, onPress, disabled, onDismiss }: { text: string; a
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingLeft: 14, paddingRight: 12, borderRadius: 6, backgroundColor: t.ink }}>
       <View style={{ flex: 1, gap: 1 }}>
-        <T v="label" color={t.dark ? '#B23A0C' : t.acc}>
+        <T v="label" color="#B23A0C">
           Monte says
         </T>
         <T v="bold" color={t.bg}>
@@ -493,8 +506,9 @@ function Strip({ text, action, onPress, disabled, onDismiss }: { text: string; a
 }
 
 /** A starter or bench player as a portrait block, with the tap-to-swap states. Once his game has
- *  started the big number is his points (starters only: the league's read has no bench) and the
- *  projection drops to the small line. */
+ *  started the big number is his points and the projection drops to the small line. With no
+ *  projection (he can't start, or the board doesn't rank him) the slot holds a quiet dash and no
+ *  "proj" label. */
 function PlayerCard(props: {
   badge: string
   starter?: boolean
@@ -511,6 +525,9 @@ function PlayerCard(props: {
   const tag = p && tagOf(p)
   const game = gameLine(p?.team, props.games)
   const played = !!props.live && (props.live.state === 'live' || props.live.state === 'done')
+  const noProj = !p || props.proj === '—' || props.live?.state === 'bye'
+  // He's done and had no part in it (inactive, or on IR): a dash, not 0.0.
+  const sat = played && props.live!.points === 0 && noProj
   const line = p ? [game.text || [p.team, p.matchup].filter(Boolean).join(' '), p.rankLabel].filter(Boolean).join(' · ') : 'Tap a bench player to fill it'
   return (
     <PlayerBlock
@@ -538,9 +555,9 @@ function PlayerCard(props: {
       line={line}
       live={game.live}
       onLine={game.game ? () => openGame(game.game!) : undefined}
-      big={played ? props.live!.points.toFixed(1) : props.proj}
-      dimBig={!played}
-      small={played ? `proj ${props.proj}` : p ? 'proj' : ''}
+      big={sat || (!played && noProj) ? '–' : played ? props.live!.points.toFixed(1) : props.proj}
+      dimBig={!played || sat}
+      small={noProj ? '' : played ? `proj ${props.proj}` : 'proj'}
       cue={props.cue}
     />
   )

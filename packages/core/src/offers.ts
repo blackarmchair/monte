@@ -66,6 +66,10 @@ export function endsIn(expiresAt: number | null | undefined, now = Date.now()): 
   return `Ends in ${d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`}`
 }
 
+/** An open offer past its end time. Sleeper goes on listing it as open until someone removes it, so
+ *  the app keeps it apart from the offers still in play and words its Withdraw as a removal. */
+export const lapsed = (tx: TradeTx, now = Date.now()): boolean => tx.status === 'proposed' && tx.expiresAt != null && tx.expiresAt <= now
+
 /** How loud the countdown should be: the last two hours, the last day, or neither. */
 export function endsTone(expiresAt: number | null | undefined, now = Date.now()): 'bad' | 'warn' | 'mid' {
   const hours = expiresAt == null ? Infinity : (expiresAt - now) / 3600000

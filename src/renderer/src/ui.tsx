@@ -26,27 +26,22 @@ export const heroGrad = (c: string) => `color-mix(in oklab, ${c} 55%, var(--card
 /** Selected / yours: a 2px accent ring; a candidate (or a quieter "yours") gets 1px. */
 export const RING = 'inset 0 0 0 2px var(--acc)'
 export const RING_THIN = 'inset 0 0 0 1px var(--acc)'
-export const RING_SOFT = 'inset 0 0 0 1px color-mix(in oklab, var(--acc) 50%, transparent)'
+export const RING_SOFT = 'inset 0 0 0 1px color-mix(in oklab, var(--acc) 70%, transparent)'
+/** Yours, on a screen where the ring already means "selected": an accent bar down the left edge. */
+export const MINE = 'inset 4px 0 0 var(--acc)'
 
-/** Electron drives prefers-color-scheme from Settings.theme; heat text needs to know which. */
-export function useDark(): boolean {
-  const q = '(prefers-color-scheme: dark)'
-  const [dark, setDark] = useState(() => window.matchMedia(q).matches)
-  useEffect(() => {
-    const m = window.matchMedia(q)
-    const on = () => setDark(m.matches)
-    m.addEventListener('change', on)
-    return () => m.removeEventListener('change', on)
-  }, [])
-  return dark
-}
+/** Monte is dark only; kept so call sites that once branched on the theme still read. */
+export const useDark = (): boolean => true
 
 export type Heat = { bg: string; fg: string }
 /** Heat cell for v in 0 (bad) … 1 (good): bad, through mid, to good. */
 export function heatOf(v: number, dark: boolean): Heat {
   const x = Math.max(0, Math.min(1, v))
-  const bg = x >= 0.5 ? `color-mix(in oklab, var(--good) ${Math.round((x - 0.5) * 200)}%, var(--mid))` : `color-mix(in oklab, var(--bad) ${Math.round((0.5 - x) * 200)}%, var(--mid))`
-  return { bg, fg: Math.abs(x - 0.5) > (dark ? 0.36 : 0.2) ? 'var(--on-color)' : 'var(--ink)' }
+  const t = Math.abs(x - 0.5) * 2
+  // On dark the scale starts a third of the way in, so the ranks beside the middle keep a hue
+  // instead of sinking into the card.
+  const pct = Math.round(dark && t > 0.02 ? 32 + t * 68 : t * 100)
+  return { bg: `color-mix(in oklab, var(--heat-${x >= 0.5 ? 'good' : 'bad'}) ${pct}%, var(--mid))`, fg: 'var(--heat-ink)' }
 }
 /** heat(v) and rank(r, n) bound to the current theme. */
 export function useHeat() {
@@ -233,6 +228,8 @@ export function Check({ on, plus, off = 'var(--surf2)', size = 34, onClick, labe
     flex: 'none',
     borderRadius: size / 2,
     background: on ? 'var(--acc)' : off,
+    // an empty tick box keeps an outline, so "off" is still a visible control on a dimmed row
+    boxShadow: !on && !plus && off !== 'transparent' ? 'inset 0 0 0 1.5px var(--mute)' : undefined,
     color: on ? 'var(--acc-ink)' : 'var(--ink)',
     fontSize: size >= 34 ? 16 : 14,
     fontWeight: 700,

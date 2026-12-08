@@ -187,6 +187,8 @@ export function GradCard(props: {
   color: string | null
   selected?: boolean
   candidate?: boolean
+  /** yours, on a list where the ring already means "selected": an accent bar down the left edge */
+  mine?: boolean
   dim?: boolean
   onPress?: () => void
   onLongPress?: () => void
@@ -207,7 +209,7 @@ export function GradCard(props: {
       opacity: props.dim ? 0.35 : 1,
     },
     { backgroundColor: t.surf },
-    props.selected ? ring(t) : props.candidate ? ring(t, true) : null,
+    props.selected ? ring(t) : props.candidate ? ring(t, true) : props.mine ? ({ boxShadow: `inset 4px 0 0 ${t.acc}` } as ViewStyle) : null,
     props.style,
   ]
   if (!props.onPress && !props.onLongPress)
@@ -311,6 +313,8 @@ export function Pills<V extends string>(props: {
   wrap?: boolean
   /** what the row sits on, for the fade at a clipped edge; defaults to the page background */
   on?: string
+  /** an unselected pill's fill; surf2 for a row inside a surf card, where the default would vanish */
+  track?: string
 }) {
   const t = useTheme()
   const [view, setView] = useState({ w: 0, content: 0, x: 0 })
@@ -329,7 +333,7 @@ export function Pills<V extends string>(props: {
           alignItems: 'center',
           justifyContent: 'center',
           borderRadius: 6,
-          backgroundColor: on ? t.ink : t.surf,
+          backgroundColor: on ? t.ink : props.track ?? t.surf,
         }}
       >
         <Text style={{ fontFamily: font.sansSemi, fontSize: props.small ? 13 : 14, color: on ? t.bg : t.ink2 }}>{o.label}</Text>
@@ -447,14 +451,15 @@ export function Btn(props: {
           alignItems: 'center',
           justifyContent: 'center',
           borderRadius: R.btn,
-          backgroundColor: primary ? t.acc : props.bg ?? t.surf2,
+          // a primary that can't be pressed goes neutral rather than a faded accent
+          backgroundColor: primary && !props.disabled ? t.acc : props.bg ?? t.surf2,
           alignSelf: props.full ? 'stretch' : 'flex-start',
-          opacity: props.disabled ? 0.45 : pressed ? 0.8 : 1,
+          opacity: props.disabled && !primary ? 0.45 : pressed ? 0.8 : 1,
         },
         props.style,
       ]}
     >
-      <Text numberOfLines={1} style={{ fontFamily: font.cond, textTransform: 'uppercase', letterSpacing: 0.4, fontSize: props.size === 'lg' ? 19 : props.size === 'sm' ? 16 : 17, color: primary ? t.accInk : t.ink }}>
+      <Text numberOfLines={1} style={{ fontFamily: font.cond, textTransform: 'uppercase', letterSpacing: 0.4, fontSize: props.size === 'lg' ? 19 : props.size === 'sm' ? 16 : 17, color: primary ? (props.disabled ? t.mute : t.accInk) : t.ink }}>
         {props.label}
       </Text>
     </Pressable>

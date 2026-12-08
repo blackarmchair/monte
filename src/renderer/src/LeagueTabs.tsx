@@ -4,8 +4,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { leagueRadar, radarInbox } from '@shared/scout/radar'
 import { connectionItems, irItems, lineupItems, lowestNote, offerItems, orderInbox, waiverItems, type InboxAction, type InboxItem } from '@shared/inbox'
-import { hasKickedOff, matchupPollMs, type LeagueTrades, type LeagueWeek, type MatchPlayer, type MatchSide, type TradeTx } from '@shared/leagueWeek'
-import { endsIn, endsTone, offerRole } from '@shared/offers'
+import { hasKickedOff, isFinal, matchupPollMs, winLabel, type LeagueTrades, type LeagueWeek, type MatchPlayer, type MatchSide, type TradeTx } from '@shared/leagueWeek'
+import { endsIn, endsTone, lapsed, offerRole, pickAssetId } from '@shared/offers'
 import { dismissLineup, lineupDismissed, markLabel, resolveTrade, TRADE_MARKS, tradeMarks, unresolveTrade, type TradeMark } from '@shared/dismiss'
 import { bidProblem } from '@shared/sleeperWaivers'
 import { moveDrop, moveTitle, type WaiverDesk, type WaiverMove } from '@shared/waivers'
@@ -82,7 +82,8 @@ export function ThisWeek({ onTrades }: { onTrades: () => void }) {
   const lt = trades.res?.ok ? trades.res.value : null
   const leagueId = context?.league.league_id
   const marks = tradeMarks(settings, leagueId)
-  const received = (lt?.pending ?? []).filter(t => offerRole(t, me) === 'received')
+  // An offer past its end time isn't waiting on you any more, even while Sleeper still lists it.
+  const received = (lt?.pending ?? []).filter(t => offerRole(t, me) === 'received' && !lapsed(t))
   const resolvedCount = received.filter(t => marks.has(t.id)).length
   const offers = offerItems(received.filter(t => !marks.has(t.id)).map(tx => ({ tx, from: x.teamName(tx.creator) || 'Another team', verdict: x.readOffer(tx).label })))
   const ssWeek = lineup.res?.ok ? lineup.res.value.week : undefined
@@ -342,6 +343,8 @@ export function Matchups() {
         const [a, b] = m.sides
         const isOpen = shownOpen === m.id
         const live = hasKickedOff(m.sides)
+        // Both sides are done: the card is a result, with no chance or projection left to show.
+        const over = isFinal(m.sides)
         return (
           <div key={m.id} className="stack" style={{ borderRadius: 6, background: 'var(--card)', overflow: 'hidden', boxShadow: a.rosterId === me ? RING_SOFT : undefined }}>
             <button
@@ -350,20 +353,20 @@ export function Matchups() {
               style={{ background: 'transparent', padding: '16px 18px', flexDirection: 'column', alignItems: 'stretch', gap: 12, borderRadius: 0 }}
             >
               <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto minmax(0,1fr)', gap: 16, alignItems: 'center' }}>
-                <SideHead s={a} name={label(a)} live={live} />
+                <SideHead s={a} name={label(a)} live={live} over={over} lost={over && a.points < b.points} />
                 <span className="small mute">vs</span>
-                <SideHead s={b} name={label(b)} live={live} right />
+                <SideHead s={b} name={label(b)} live={live} over={over} lost={over && b.points < a.points} right />
               </div>
-              <WinBar a={a} b={b} />
+              {!over && <WinBar a={a} b={b} />}
             </button>
             {a.rosterId === me && (
               <div className="stack" style={{ gap: 10, padding: '0 18px 12px' }}>
-                <BasisLine label={basisLabel(matchupBasis(a, b))} open={cmpOpen} onToggle={() => setCmpOpen(o => !o)} other="Lineup" />
+                <BasisLine label={basisLabel(matchupBasis(a, b))} open={cmpOpen} onToggle={() => setCmpOpen(o => !o)} other="My team" />
                 {cmpOpen && (
                   <ProjCompare
                     here="matchups"
                     c={!sheet || ss ? compareBases({ me: a, opp: b, d: ss?.ok ? ss.value : null, win: x => normCdf(x / WIN_SD) }) : null}
-                    note={!sheet ? 'Lineup needs the sheet, so only this screen’s numbers are shown.' : ss && !ss.ok ? `Couldn’t read Lineup: ${ss.error}` : null}
+                    note={!sheet ? 'My team needs the sheet, so only this screen’s numbers are shown.' : ss && !ss.ok ? `Couldn’t read My team: ${ss.error}` : null}
                   />
                 )}
               </div>
@@ -383,7 +386,7 @@ export function Matchups() {
 }
 
 // Before kickoff the big number is the projection; once games start it's the score.
-function SideHead({ s, name, right, live }: { s: MatchSide; name: string; right?: boolean; live: boolean }) {
+function SideHead({ s, name, right, live, over, lost }: { s: MatchSide; name: string; right?: boolean; live: boolean; over: boolean; lost: boolean }) {
   const { hide } = useApp()
   return (
     <div className="row" style={{ gap: 12, minWidth: 0, flexDirection: right ? 'row-reverse' : 'row', textAlign: right ? 'right' : 'left' }}>
@@ -392,9 +395,9 @@ function SideHead({ s, name, right, live }: { s: MatchSide; name: string; right?
         <span className="trunc" style={{ fontWeight: 700, fontSize: 16, maxWidth: '100%' }}>
           {name}
         </span>
-        <span className="small mute num">{live ? `proj ${s.projected.toFixed(1)}` : 'projected'}</span>
+        <span className="small mute num">{over ? 'Final' : live ? `on pace for ${s.projected.toFixed(1)}` : 'projected'}</span>
       </div>
-      <span className="num" style={{ fontSize: 28, fontWeight: 700 }}>
+      <span className="num" style={{ fontSize: 28, fontWeight: 700, color: lost ? 'var(--mute)' : undefined }}>
         {(live ? s.points : s.projected).toFixed(1)}
       </span>
     </div>
@@ -405,19 +408,19 @@ function WinBar({ a, b }: { a: MatchSide; b: MatchSide }) {
   const pa = Math.round(a.winPct * 100)
   const lead = a.winPct >= b.winPct
   const pct = (x: number, on: boolean, right?: boolean) => (
-    <span className="num" style={{ width: 44, textAlign: right ? 'right' : 'left', fontWeight: 700, color: on ? 'var(--pos)' : 'var(--acc)' }}>
-      {x}%
+    <span className="num" style={{ width: 48, textAlign: right ? 'right' : 'left', fontWeight: 700, color: on ? 'var(--pos)' : 'var(--acc)' }}>
+      {winLabel(x)}
     </span>
   )
   return (
     <div className="row" style={{ gap: 10 }}>
-      {pct(pa, lead)}
+      {pct(a.winPct, lead)}
       {/* Each side's share from its own end: the favourite's in green, the other's in the brand orange. */}
       <span style={{ flex: 1, height: 10, borderRadius: 3, overflow: 'hidden', display: 'flex' }} role="img" aria-label={`${pa}% to ${100 - pa}%`}>
         <span style={{ width: `${pa}%`, background: lead ? 'var(--pos)' : 'var(--acc)' }} />
         <span style={{ flex: 1, background: lead ? 'var(--acc)' : 'var(--pos)' }} />
       </span>
-      {pct(100 - pa, !lead, true)}
+      {pct(b.winPct, !lead, true)}
     </div>
   )
 }
@@ -460,8 +463,8 @@ function StarterRows({ a, b, live }: { a: MatchSide; b: MatchSide; live: boolean
         <span className="stack num" style={{ alignItems: right ? 'flex-start' : 'flex-end', minWidth: 52 }}>
           {live ? (
             <>
-              <span style={{ fontWeight: 700, fontSize: 15, color: p.state === 'pre' ? 'var(--mute)' : 'var(--ink)' }}>{p.state === 'pre' ? '–' : p.points.toFixed(1)}</span>
-              <span className="small mute">{p.proj.toFixed(1)}</span>
+              <span style={{ fontWeight: 700, fontSize: 15, color: p.state === 'pre' || p.state === 'bye' ? 'var(--mute)' : 'var(--ink)' }}>{p.state === 'pre' || p.state === 'bye' ? '–' : p.points.toFixed(1)}</span>
+              <span className="small mute">{p.state === 'bye' ? '\u00a0' : p.proj.toFixed(1)}</span>
             </>
           ) : (
             <span style={{ fontWeight: 700, fontSize: 15, color: 'var(--ink2)' }}>{p.proj.toFixed(1)}</span>
@@ -490,7 +493,8 @@ export function Trades() {
   const leagueId = context?.league.league_id
   const marks = tradeMarks(settings, leagueId)
   const mine = (lt?.pending ?? []).filter(t => me == null || t.sides.some(s => s.rosterId === me))
-  const open = mine.filter(t => !marks.has(t.id))
+  const open = mine.filter(t => !marks.has(t.id) && !lapsed(t))
+  const gone = mine.filter(t => !marks.has(t.id) && lapsed(t))
   // Only what Sleeper still has pending: once it completes or lapses there, the mark has done its job.
   const resolved = mine.filter(t => marks.has(t.id)).sort((a, b) => marks.get(b.id)!.at - marks.get(a.id)!.at)
   const mark = (t: TradeTx, m: TradeMark | null) => {
@@ -506,6 +510,14 @@ export function Trades() {
       {lt && (
         <Block title={`Your open offers${open.length ? ` · ${open.length}` : ''}`}>
           {lt.pendingNote ? <div className="mute">{lt.pendingNote}</div> : open.length === 0 ? <div className="mute">No open offers.</div> : open.map(t => <TradeCard key={t.id} t={t} onAnswered={load} onMark={m => mark(t, m)} />)}
+        </Block>
+      )}
+      {gone.length > 0 && (
+        <Block title={`Expired, still listed in Sleeper · ${gone.length}`}>
+          <span className="small mute">Past their end time. Sleeper keeps listing an expired offer until it’s removed.</span>
+          {gone.map(t => (
+            <TradeCard key={t.id} t={t} onAnswered={load} onMark={m => mark(t, m)} />
+          ))}
         </Block>
       )}
       {resolved.length > 0 && (
@@ -548,6 +560,7 @@ export function OfferActions({ t, leagueId, myRosterId, here, showRead, canSwitc
   const [did, setDid] = useState<'accept' | 'reject' | 'withdraw' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const role = offerRole(t, myRosterId)
+  const over = lapsed(t)
   if (did) return <span className="small mute">{did === 'accept' ? "You accepted this. It's waiting on the other team or the league's review." : did === 'reject' ? 'You rejected this offer.' : 'You withdrew this offer.'}</span>
   if (role === 'accepted') return <span className="small mute">You accepted this. It's waiting on the other team or the league's review.</span>
   if ((role !== 'received' && role !== 'sent') || myRosterId == null) return null
@@ -567,7 +580,7 @@ export function OfferActions({ t, leagueId, myRosterId, here, showRead, canSwitc
     }
     setAsk(null)
     setDid(action)
-    showToast(r.value.mismatch ?? (action === 'accept' ? 'Offer accepted' : action === 'reject' ? 'Offer rejected' : 'Offer withdrawn'))
+    showToast(r.value.mismatch ?? (action === 'accept' ? 'Offer accepted' : action === 'reject' ? 'Offer rejected' : over ? 'Expired offer removed' : 'Offer withdrawn'))
     onAnswered?.()
   }
   return (
@@ -583,16 +596,21 @@ export function OfferActions({ t, leagueId, myRosterId, here, showRead, canSwitc
       ) : !sheet ? (
         <span className="small mute">Add your rankings sheet for a verdict.</span>
       ) : null}
-      {ask && <Notice message={ask === 'accept' ? "Accept this offer? If your league has no trade review period, the trade completes right away. Monte can't undo it." : ask === 'reject' ? "Reject this offer? Monte can't undo it." : "Withdraw this offer? They won't be able to accept it any more. Monte can't undo it."} />}
+      {ask && <Notice message={ask === 'accept' ? "Accept this offer? If your league has no trade review period, the trade completes right away. Monte can't undo it." : ask === 'reject' ? "Reject this offer? Monte can't undo it." : over ? "Remove this expired offer from Sleeper? Monte can't undo it." : "Withdraw this offer? They won't be able to accept it any more. Monte can't undo it."} />}
       {error && <ErrorBox message={error} />}
       {ask ? (
         <div className="row" style={{ gap: 8 }}>
-          <Btn kind="primary" label={busy ? 'Sending…' : ask === 'accept' ? 'Yes, accept' : ask === 'reject' ? 'Yes, reject' : 'Yes, withdraw'} disabled={busy} onClick={() => void answer(ask)} />
+          <Btn kind="primary" label={busy ? 'Sending…' : ask === 'accept' ? 'Yes, accept' : ask === 'reject' ? 'Yes, reject' : over ? 'Yes, remove it' : 'Yes, withdraw'} disabled={busy} onClick={() => void answer(ask)} />
           <Btn label="Back" disabled={busy} onClick={() => setAsk(null)} />
         </div>
       ) : role === 'sent' ? (
         <div className="row" style={{ gap: 8 }}>
-          <Btn label="Withdraw" onClick={() => setAsk('withdraw')} />
+          <Btn label={over ? 'Remove from Sleeper' : 'Withdraw'} onClick={() => setAsk('withdraw')} />
+        </div>
+      ) : over ? (
+        // Past its end time: there is nothing left to accept, only to clear away.
+        <div className="row" style={{ gap: 8 }}>
+          <Btn label="Reject and clear" onClick={() => setAsk('reject')} />
         </div>
       ) : (
         <div className="row" style={{ gap: 8 }}>
@@ -645,18 +663,22 @@ export function TradeCard({ t, onAnswered, marked, onMark }: { t: TradeTx; onAns
   const sides = [...t.sides].sort((a, b) => Number(b.rosterId === me) - Number(a.rosterId === me))
   const ends = t.status === 'proposed' ? endsIn(t.expiresAt) : null
   useCountdown(t.status === 'proposed' ? t.expiresAt : null)
+  // Sleeper files an offseason trade under week 1.
+  const offseason = t.week <= 1 && new Date(t.created).getMonth() < 8
+  const mineToo = t.status === 'complete' && me != null && t.sides.some(s => s.rosterId === me)
   const status =
     t.status === 'complete'
-      ? `Week ${t.week} · ${ago(t.created)}`
+      ? `${offseason ? 'Offseason' : `Week ${t.week}`} · ${ago(t.created)}`
       : `${t.creator === me ? 'You sent this' : t.creator != null ? `From ${teamName(t.creator)}` : 'Open'} · ${ago(t.created)}`
   return (
-    <div className="stack" style={{ gap: 12, padding: '16px 18px', borderRadius: 6, background: 'var(--card)', opacity: marked ? 0.75 : undefined }}>
+    <div className="stack" style={{ gap: 12, padding: '16px 18px', borderRadius: 6, background: 'var(--card)', opacity: marked ? 0.75 : undefined, boxShadow: mineToo ? RING_SOFT : undefined }}>
       <div className="row" style={{ justifyContent: 'space-between', gap: 10 }}>
         <span className="row" style={{ gap: 8 }}>
           {marked && <Tag label={markLabel(marked)} tone="mid" />}
           {t.status === 'proposed' && t.seen != null && (
             <span title={t.seen ? 'They have read your DM with them since this offer went out.' : 'They have not read your DM with them since this offer went out.'}>
-              <Tag label={t.seen ? 'Seen' : 'Not seen'} tone={t.seen ? 'acc' : 'mid'} />
+              {/* a quiet tag either way: the accent is for the countdown and the actions */}
+              <Tag label={t.seen ? 'Seen ✓' : 'Not seen'} tone="mid" />
             </span>
           )}
           <span className="small mute">{status}</span>
@@ -695,11 +717,19 @@ export function TradeCard({ t, onAnswered, marked, onMark }: { t: TradeTx; onAns
                 </GradCard>
               )
             })}
-            {s.picks.map((p, i) => (
-              <GradCard key={i} color={teamColor(p.orig)} minHeight={44} style={{ padding: '6px 12px' }}>
-                <Stack2 title={`${p.season} ${ORD[p.round] ?? `R${p.round}`}`} sub={p.orig === s.rosterId ? 'own' : `via ${teamName(p.orig)}`} size={14} />
-              </GradCard>
-            ))}
+            {s.picks.map((p, i) => {
+              const a = byId.get(pickAssetId(p))
+              return (
+                <GradCard key={i} color={teamColor(p.orig)} minHeight={44} style={{ padding: '6px 12px' }}>
+                  <Stack2 title={`${p.season} ${ORD[p.round] ?? `R${p.round}`}`} sub={p.orig === s.rosterId ? 'own pick' : `via ${teamName(p.orig)}`} size={14} />
+                  {a && (
+                    <span className="num" style={{ fontWeight: 700, fontSize: 13 }}>
+                      {num(a)}
+                    </span>
+                  )}
+                </GradCard>
+              )
+            })}
             {s.players.length === 0 && s.picks.length === 0 && <span className="small mute">Nothing</span>}
           </div>
         ))}
@@ -792,8 +822,9 @@ export function MyMoves() {
   const leagueId = context?.league.league_id
   const marks = tradeMarks(settings, leagueId)
   const all = (lt?.pending ?? []).filter(t => me != null && t.sides.some(s => s.rosterId === me))
-  const offers = all.filter(t => !marks.has(t.id))
-  const resolved = all.length - offers.length
+  const offers = all.filter(t => !marks.has(t.id) && !lapsed(t))
+  const gone = all.filter(t => !marks.has(t.id) && lapsed(t))
+  const resolved = all.filter(t => marks.has(t.id)).length
   const mark = (t: TradeTx, m: TradeMark | null) => {
     if (!leagueId || !m) return
     void setSettings({ resolvedTrades: resolveTrade(settings, leagueId, t.id, m) })
@@ -824,13 +855,23 @@ export function MyMoves() {
           <TradeCard key={t.id} t={t} onAnswered={reload} onMark={m => mark(t, m)} />
         ))}
         {lt && !offers.length && <span className="small mute">{lt.pendingNote ?? 'No open offers, sent or received.'}</span>}
+        {gone.length > 0 && (
+          <>
+            <span className="label" style={{ paddingTop: 8 }}>
+              Expired, still listed in Sleeper · {gone.length}
+            </span>
+            {gone.map(t => (
+              <TradeCard key={t.id} t={t} onAnswered={reload} onMark={m => mark(t, m)} />
+            ))}
+          </>
+        )}
         {resolved > 0 && (
           <span className="small mute">
             {resolved} more {resolved === 1 ? 'is' : 'are'} still open in Sleeper but marked resolved by you: see League › Trades to undo.
           </span>
         )}
         {trades.res && !trades.res.ok && <span className="small mute">Couldn’t read your offers: {trades.res.error}</span>}
-        {offers.some(t => t.seen != null) && (
+        {[...offers, ...gone].some(t => t.seen != null) && (
           <span className="small mute">Seen means they’ve read your DM with them since the offer went out: Sleeper doesn’t say whether an offer itself was opened.</span>
         )}
       </section>

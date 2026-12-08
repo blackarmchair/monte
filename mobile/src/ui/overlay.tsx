@@ -124,7 +124,10 @@ export function SheetHost() {
         <Animated.View
           style={{
             maxHeight: height * 0.86,
-            backgroundColor: t.bg,
+            // a step above the page, with a hairline along its top edge, so the sheet has an edge of its own
+            backgroundColor: t.raise,
+            borderTopWidth: 1,
+            borderColor: 'rgba(255,255,255,0.1)',
             borderTopLeftRadius: R.sheet,
             borderTopRightRadius: R.sheet,
             transform: [{ translateY: y }],

@@ -68,10 +68,26 @@ export function lineupItems(ss: StartSitData, now = Date.now(), dismissed: Reado
   const out: InboxItem[] = []
   const flagged = new Set<string>()
   const faceOf = (p: { id: string; name: string; team: string }) => ({ kind: 'player' as const, id: p.id, name: p.name, team: p.team })
+  // Every starter with a game has played it: nothing is left to set, so a bye or an empty slot is history.
+  const over = ss.slots.some(s => s.locked) && !ss.slots.some(s => !s.locked && s.current?.startable)
   for (const s of ss.slots) {
     if (s.locked || !s.supported) continue
     const better = s.best && s.best.id !== s.current?.id ? s.best : null
     const fix = better ? `Start ${better.name}.` : 'No better option on your bench.'
+    if (!better) {
+      // Nothing on the bench fixes it: worth knowing while the week is open, but not a "Fix lineup" button.
+      if (over || dismissed.has(s.current ? `bad:${s.current.id}` : `empty:${s.slot}`)) continue
+      if (s.current?.startable) continue
+      if (s.current) flagged.add(s.current.id)
+      out.push({
+        id: s.current ? `bad:${s.current.id}` : `empty:${s.slot}`,
+        tone: 'note',
+        title: s.current ? `${s.current.name} is in your lineup: ${s.current.flag}` : `Your ${s.label} slot is empty`,
+        detail: 'No better option on your bench',
+        action: { kind: 'lineup' },
+      })
+      continue
+    }
     if (!s.current) {
       if (dismissed.has(`empty:${s.slot}`)) continue
       out.push({ id: `empty:${s.slot}`, dismiss: { kind: 'lineup', keys: [{ key: `empty:${s.slot}`, label: `Empty ${s.label} slot. ${fix}` }] }, tone: 'act', title: `Empty ${s.label} slot`, detail: fix, action: { kind: 'lineup' }, face: better ? faceOf(better) : undefined, lead: `Your ${s.label} slot is empty. ${fix}`, cta: 'Fix lineup' })

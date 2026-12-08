@@ -1,58 +1,39 @@
 /* Monte desktop, the broadcast look: near-black ground, square-cornered blocks, Barlow for reading
    and heavy upper-case Barlow Condensed for headings, labels and buttons (its italic for scores),
    the logo's orange for actions and anything live. The phone's theme.ts carries the same tokens.
-   Settings.theme reaches the page through Electron's nativeTheme, which drives
-   prefers-color-scheme, so that media query is the only theme switch. Dark is the primary. */
+   One theme, dark: there is no light mode. */
 :root {
-  --bg: #efede8;
-  --surf: #ffffff;
-  --surf2: #e2e0da;
-  --card: #ffffff;
-  --ink: #0a0a0b;
-  --ink2: #3b3d41;
-  --mute: #63666b;
-  --acc: #d8400c;
-  --acc-ink: #ffffff;
-  --acc-tint: rgba(216, 64, 12, 0.12);
-  --good: #e5ca72;
-  --bad: #e8a491;
-  --mid: #e4e2dc;
-  --pos: #2f6b3b;
-  --neg: #b4301f;
-  --warn: #9a6210;
-  /* how much of a team's colour a tinted block (a team or player hero) takes */
-  --gs: 20%;
-  --gstop: 60%;
-  --shadow: 0 8px 24px rgba(20, 20, 20, 0.14);
+  --bg: #0a0a0b;
+  --surf: #1b1c1f;
+  --surf2: #292b2f;
+  --card: #1b1c1f;
+  --ink: #f5f2ea;
+  --ink2: #cbcdd1;
+  --mute: #a0a3a9;
+  --acc: #ff5a1f;
+  --acc-ink: #0a0a0b;
+  --acc-tint: rgba(255, 90, 31, 0.18);
+  --good: #d9b95e;
+  --bad: #d3735f;
+  --mid: #3a3c42;
+  --pos: #6dbe7e;
+  /* a cooler red than the accent, so a loss doesn't read as the brand orange */
+  --neg: #f76a7c;
+  --warn: #e0a14a;
+  /* dark fills deep enough for light text on every step, so the text colour never flips mid-scale */
+  --heat-good: #7d6820;
+  --heat-bad: #8c3a2d;
+  --heat-ink: #f5f2ea;
+  --modal: #131417;
+  --strip: #e2bd55;
+  --edge: rgba(255, 255, 255, 0.1);
+  --gs: 24%;
+  --gstop: 72%;
   --on-color: #16140f;
+  --shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
   --sans: 'Barlow', system-ui, sans-serif;
   --cond: 'Barlow Condensed', 'Barlow', system-ui, sans-serif;
-  color-scheme: light;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0a0a0b;
-    --surf: #1b1c1f;
-    --surf2: #292b2f;
-    --card: #1b1c1f;
-    --ink: #f5f2ea;
-    --ink2: #cbcdd1;
-    --mute: #a0a3a9;
-    --acc: #ff5a1f;
-    --acc-ink: #0a0a0b;
-    --acc-tint: rgba(255, 90, 31, 0.18);
-    --good: #d9b95e;
-    --bad: #d3735f;
-    --mid: #2f3135;
-    --pos: #6dbe7e;
-    --neg: #f0705c;
-    --warn: #e0a14a;
-    --gs: 38%;
-    --gstop: 72%;
-    --shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
-    color-scheme: dark;
-  }
+  color-scheme: dark;
 }
 
 * {
@@ -178,6 +159,9 @@ input[type='range'] {
 .nav-item:hover {
   color: var(--ink);
 }
+.nav-item.quiet {
+  color: var(--ink2);
+}
 .nav-item.on {
   background: var(--ink);
   color: var(--bg);
@@ -245,10 +229,16 @@ input[type='range'] {
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  /* what scrolls up under the top bar fades out over a few pixels instead of being sliced mid-line */
+  mask-image: linear-gradient(to bottom, transparent 0, #000 10px);
 }
 .page {
   max-width: 1280px;
-  padding: 4px 32px 40px;
+  padding: 10px 32px 40px;
+}
+/* a header row that stays put while a list scrolls under it: a hairline marks its lower edge */
+.stuck {
+  box-shadow: 0 1px 0 var(--surf2);
 }
 .page.wide {
   max-width: 1400px;
@@ -256,6 +246,28 @@ input[type='range'] {
 .sticky {
   position: sticky;
   top: 0;
+}
+/* Trade › Build's verdict card: no taller than the window, with its middle scrolling. 72px top bar,
+   the column heading and the footnote under the card make up the rest. */
+.build-card {
+  max-height: calc(100vh - 250px);
+  min-height: 0;
+}
+.build-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin-right: -10px;
+  padding-right: 10px;
+}
+/* a count that isn't a notification (assets in the trade being built) */
+.nav-badge.quiet {
+  background: var(--surf2);
+  color: var(--ink2);
+}
+.nav-item.on .nav-badge.quiet {
+  background: color-mix(in oklab, var(--bg) 22%, transparent);
+  color: var(--bg);
 }
 
 /* ---- controls ---------------------------------------------------------------------------- */
@@ -298,6 +310,12 @@ input[type='range'] {
 }
 .btn:disabled {
   opacity: 0.45;
+}
+/* A primary that can't be pressed goes neutral: a faded accent with its own text colour read as a live button (light) or a dirty one (dark). */
+.btn.primary:disabled {
+  background: var(--surf2);
+  color: var(--mute);
+  opacity: 1;
 }
 .link {
   color: var(--acc);
@@ -526,10 +544,10 @@ button.gcard:hover:not(:disabled),
   max-width: calc(100vw - 48px);
   max-height: 80%;
   overflow-y: auto;
-  background: var(--bg);
+  background: var(--modal);
   border-radius: 6px;
   padding: 22px;
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow), inset 0 0 0 1px var(--edge);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -792,7 +810,9 @@ button.gcard:hover:not(:disabled),
   display: flex;
   flex-direction: column;
   gap: 10px;
-  width: min(560px, 100%);
+  /* one width for every card in a thread, wide enough for two full names side by side */
+  width: 600px;
+  max-width: 100%;
   padding: 14px 16px;
   border-radius: 6px;
   background: var(--surf);

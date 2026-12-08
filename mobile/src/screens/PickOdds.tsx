@@ -139,7 +139,7 @@ export default function PickOdds() {
         <T v="head">{head}</T>
         {result && (
           <T c="ink2">
-            You own {firsts.length} first{firsts.length === 1 ? '' : 's'} in {context.draftSeason}.{firsts.length ? ` Expected top-3 picks: ${top3Firsts.toFixed(2)}` : ''}
+            You own {firsts.length} first{firsts.length === 1 ? '' : 's'} in {context.draftSeason}.{firsts.length ? ` Across the sims, ${top3Firsts.toFixed(1)} of them land in the top 3 on average` : ''}
             {firsts.length && Math.abs(top3Delta) >= 0.005 ? (
               <Text style={{ color: top3Delta > 0 ? t.pos : t.neg }}>
                 {' '}
@@ -155,7 +155,7 @@ export default function PickOdds() {
             weeks.length
               ? nSet
                 ? `What-if: ${nSet} result${nSet === 1 ? '' : 's'} in week${setWeeks.length === 1 ? '' : 's'} ${setWeeks.join(', ')}`
-                : `Try what-ifs, weeks ${weeks[0].week}${weeks.length > 1 ? `–${weeks[weeks.length - 1].week}` : ''}`
+                : `Try what-ifs for week${weeks.length > 1 ? `s ${weeks[0].week}–${weeks[weeks.length - 1].week}` : ` ${weeks[0].week}`}`
               : 'Simulation settings'
           }
           onPress={() => openSheet(<WhatIfSheet />)}
@@ -201,13 +201,31 @@ export default function PickOdds() {
 
         {result && (
           <>
-            <Section title="Projected order" style={{ paddingTop: 12 }} />
+            <Section title="Most likely order" style={{ paddingTop: 12 }} />
+            <T v="small" c="mute" style={{ marginTop: -4 }}>
+              The single most likely finish across the sims, which is where each projected pick comes from. The last number is a team’s average slot, so it can run out of step
+              with this order.
+            </T>
+            {/* the columns' names, once, over the rows */}
+            <Row gap={12} style={{ paddingHorizontal: 14 }}>
+              <T v="small" c="mute" style={{ flex: 1 }}>
+                Chance of picks 1 to {context.rosters.length}
+              </T>
+              {showPF && (
+                <T v="small" c="mute">
+                  Max PF
+                </T>
+              )}
+              <T v="small" c="mute" style={{ width: 40, textAlign: 'right' }}>
+                Avg
+              </T>
+            </Row>
             {order.map((x, i) => {
               const owner = context.firstOwner[x.roster_id] ?? x.roster_id
               const yours = x.roster_id === me
               const yourPick = owner === me
               return (
-                <GradCard key={x.roster_id} color={teamColor(x.roster_id)} selected={yourPick} minHeight={64} onPress={() => open(x.roster_id)} accessibilityLabel={x.team}>
+                <GradCard key={x.roster_id} color={teamColor(x.roster_id)} mine={yourPick} minHeight={64} onPress={() => open(x.roster_id)} accessibilityLabel={x.team}>
                   <T v="bold" c="mute" num style={{ width: 20 }}>
                     {i + 1}
                   </T>
@@ -222,7 +240,7 @@ export default function PickOdds() {
                     </Row>
                     <View style={{ flexDirection: 'row', gap: 3 }}>
                       {x.slotDist.map((d, k) => (
-                        <View key={k} style={{ flex: 1, height: 8, borderRadius: 3, backgroundColor: d < 0.02 ? t.surf2 : mix(t.good, t.surf2, Math.min(1, d * 2.2) * 100) }} />
+                        <View key={k} style={{ flex: 1, height: 8, borderRadius: 3, backgroundColor: d < 0.02 ? t.surf2 : mix('#E2BD55', t.surf2, 40 + Math.min(1, d * 2.2) * 60) }} />
                       ))}
                     </View>
                   </View>
@@ -243,7 +261,7 @@ export default function PickOdds() {
               )
             })}
             <T v="small" c="mute" style={{ paddingTop: 4 }}>
-              The strip shows how often each team lands at picks 1–{context.rosters.length} across sims; the number is the average slot.{showPF ? ' Beside it is max points for: the projected season total, with the total so far beneath (the playoff weeks do not count).' : ''} Teams are listed in the most likely order of the sims as a whole, which is where the projected picks come from.{' '}
+              The strip shows how often each team lands at picks 1–{context.rosters.length} across sims: the stronger the bar, the likelier the pick.{showPF ? ' Max PF is the projected season total, with the total so far beneath (the playoff weeks do not count).' : ''}{' '}
               {describeDraftOrder(result.draftOrder)} {num(result.simulations)} sims{result.model === 'B' ? ' · availability' : ''} · seed{' '}
               {result.seed} · {result.inProgressWeek ? `week ${result.inProgressWeek} in progress` : `through week ${result.lastScoredWeek}`}.
               {result.zeroed.length > 0 ? ` ${result.zeroed.length} injured players are held out of projections.` : ''}
@@ -489,8 +507,10 @@ function PickSheet({ team, slot, context, showPF }: { team: BBTeam; slot: number
         {team.team}
       </T>
       <T c="ink2">
-        Projects at {slot ? `1.${pad2(slot)}` : '—'}: average slot {team.meanDraftSlot.toFixed(1)}, likely {lo}–{hi}. {team.wins}-{team.losses}, projected{' '}
-        {team.projWins.toFixed(1)} wins, {Math.round(team.playoffPct)}% playoff odds.{showPF ? ` ${describeMaxPF(team)}` : ''}{mine.length ? ` You own their ${mine.join(', ')}.` : ''}
+        {lo === hi ? `All but locked at ${slot ? `1.${pad2(slot)}` : '—'}.` : `Projects at ${slot ? `1.${pad2(slot)}` : '—'}: average slot ${team.meanDraftSlot.toFixed(1)}, likely between ${lo} and ${hi}.`} Record {team.wins}-
+        {team.losses}, projected to finish on {team.projWins.toFixed(1)} wins, {team.playoffPct < 0.5 ? 'out of the playoffs' : `${Math.round(team.playoffPct)}% playoff odds`}.
+        {showPF ? ` ${describeMaxPF(team)}` : ''}
+        {mine.length ? (team.roster_id === context.myRosterId ? ` You hold your own ${mine.join(' and ')}.` : ` You own their ${mine.join(' and ')}.`) : ''}
       </T>
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 4, height: 130 }}>
         {d.map((p, i) => (

@@ -993,8 +993,11 @@ export function createMonteService(host: Host) {
       const state = await sleeper<any>('/state/nfl')
       const season = String(state.league_season || state.season)
       const currentWeek = Number(state.display_week || state.week) || 0
-      const [league, rosters, users] = await league4(leagueId, false)
+      const [[league, rosters, users], nfl] = await Promise.all([league4(leagueId, false), nflSchedule(season).catch(() => null)])
       const live = league.status === 'in_season' || league.status === 'post_season'
+      // This week's NFL games, when all of them are over: the week is played even though Sleeper still shows it.
+      const statuses = Object.values(nfl ?? {}).map(byWeek => byWeek[currentWeek]).filter(s => s != null)
+      const currentDone = statuses.length > 0 && statuses.every(s => s === 'complete')
       const matchups: Record<number, any[]> = {}
       await Promise.all(
         regularWeeks(league).map(async w => {
@@ -1007,7 +1010,7 @@ export function createMonteService(host: Host) {
           if (league.status === 'complete' || (live && w < currentWeek - 1)) schedMem.set(key, ms)
         }),
       )
-      return buildSchedule({ league, rosters, users, season: String(league.season ?? season), currentWeek, matchups })
+      return buildSchedule({ league, rosters, users, season: String(league.season ?? season), currentWeek, matchups, currentDone })
     },
 
     /** A week's head-to-head pairs (this week unless `pick` says another): scores so far, starters and

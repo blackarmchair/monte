@@ -44,7 +44,7 @@ export default function League() {
 }
 
 function Standings() {
-  const { context, sheet, findTargets, openTeam, hide, scouts } = useApp()
+  const { context, sheet, findTargets, openTeam, hide, scouts, guest } = useApp()
   // How each manager trades, once scouting has read them (never your own).
   const scoutOf = (rid: number) => {
     const owner = rid === context?.myRosterId ? null : context?.rosters.find(x => x.roster_id === rid)?.owner_id
@@ -70,13 +70,13 @@ function Standings() {
             {[context && context.week > 0 ? `Week ${context.week}` : null, record(myRow.team), myRow.tier?.name].filter(Boolean).join(' · ')}
           </div>
           <div style={{ fontSize: 28, fontWeight: 700, lineHeight: 1.15, letterSpacing: '-.01em', textWrap: 'pretty' }}>
-            You're #{myRow.ranks.overall} in value and {myRow.ranks.starter ? `#${myRow.ranks.starter}` : '…'} in starters.
+            {guest ? `${hide ? 'This team' : guest.name} is` : "You're"} #{myRow.ranks.overall} in value and {myRow.ranks.starter ? `#${myRow.ranks.starter}` : '…'} in starters.
           </div>
           <div className="sub" style={{ fontSize: 15 }}>
-            {need} is your thinnest spot, #{myRow.pos[need].rank} of {n}.{simBusy ? ' Simulating starters…' : ''}
+            {need} is {guest ? 'their' : 'your'} thinnest spot, #{myRow.pos[need].rank} of {n}.{simBusy ? ' Simulating starters…' : ''}
           </div>
           <div style={{ paddingTop: 6 }}>
-            <Btn kind="primary" label={`Find ${need} targets`} onClick={() => findTargets(need)} />
+            <Btn kind={guest ? 'secondary' : 'primary'} label={`Find ${need} targets`} onClick={() => findTargets(need)} />
           </div>
         </div>
       )}

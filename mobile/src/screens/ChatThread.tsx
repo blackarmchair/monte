@@ -188,25 +188,33 @@ function Body({ thread, hide }: { thread: Thread; hide: boolean }) {
       <AppHeader
         title={title}
         sub={`${thread.type === 'league' ? 'League chat' : thread.group ? `${thread.members.length + 1} people` : 'Direct message'} · not marked read in Sleeper`}
-        right={
-          <>
-            {behind && !!lastId && (
-              <Pressable onPress={() => void markRead(lastId)} disabled={marking} hitSlop={8} style={{ minHeight: 40, justifyContent: 'center', paddingLeft: 8, opacity: marking ? 0.5 : 1 }} accessibilityLabel="Mark read in Sleeper">
-                <T v="bold" size={13} c="acc">
-                  Mark read
-                </T>
-              </Pressable>
-            )}
-            {hasSystem && (
-              <Pressable onPress={() => setPeopleOnly(v => !v)} hitSlop={8} style={{ minHeight: 40, justifyContent: 'center', paddingLeft: 8 }}>
-                <T v="bold" size={13} c="acc">
-                  {peopleOnly ? 'Show all' : 'People only'}
-                </T>
-              </Pressable>
-            )}
-          </>
-        }
       />
+      {/* The thread's actions get a row of their own: in the header they cut the name and the line under it short. */}
+      {((behind && !!lastId) || hasSystem) && (
+        <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8, paddingHorizontal: 16, paddingBottom: 8 }}>
+          {hasSystem && (
+            <Pressable
+              onPress={() => setPeopleOnly(v => !v)}
+              hitSlop={6}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: peopleOnly }}
+              accessibilityLabel="People only: hide Sleeper’s own posts"
+              style={{ minHeight: 36, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 6, backgroundColor: peopleOnly ? t.ink : t.surf }}
+            >
+              <T v="smallSemi" color={peopleOnly ? t.bg : t.ink2}>
+                People only
+              </T>
+            </Pressable>
+          )}
+          {behind && !!lastId && (
+            <Pressable onPress={() => void markRead(lastId)} disabled={marking} hitSlop={6} style={{ minHeight: 36, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 6, backgroundColor: t.surf, opacity: marking ? 0.5 : 1 }} accessibilityLabel="Mark read in Sleeper">
+              <T v="smallSemi" c="acc">
+                Mark read
+              </T>
+            </Pressable>
+          )}
+        </View>
+      )}
       {error && (
         <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
           <ErrorBox message={error} onRetry={() => void read()} />
@@ -371,7 +379,7 @@ function Message(props: { m: ChatMessage; head: boolean; seen: string | null; hi
             )}
             <Words text={words} color={ink} />
             {m.edited && (
-              <T size={11} color={ink} style={{ opacity: 0.6 }}>
+              <T size={11} color={ink} style={{ opacity: 0.85 }}>
                 edited
               </T>
             )}
@@ -529,7 +537,7 @@ function TradeCard({ a, seen, time }: { a: ChatTrade; seen?: string | null; time
             </T>
           )}
           {!!a.state && (
-            <T v="bold" size={13} color={a.state === 'open' ? t.acc : a.state === 'done' ? t.pos : t.mute}>
+            <T v="bold" size={13} color={ends === 'Expired' ? t.warn : a.state === 'open' ? t.ink : a.state === 'done' ? t.pos : t.mute}>
               {ends === 'Expired' ? 'Expired' : `${offerStateLabel(a.state)}${ends ? ` · ${ends.replace('Ends', 'ends')}` : ''}`}
             </T>
           )}
@@ -559,7 +567,7 @@ function TradeCard({ a, seen, time }: { a: ChatTrade; seen?: string | null; time
                     {p.season} {ORD[p.round] ?? `R${p.round}`}
                   </T>
                   <T size={12} c="mute" lines={1}>
-                    {p.orig === s.rosterId ? 'own' : `via ${name(p.orig)}`}
+                    {p.orig === s.rosterId ? 'own pick' : `via ${name(p.orig)}`}
                   </T>
                 </View>
                 {asset && (

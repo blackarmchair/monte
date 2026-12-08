@@ -3,6 +3,7 @@
 // team's season, opponent by opponent. Click a team for its page.
 import { useEffect, useMemo, useState } from 'react'
 import { simWinPct, teamSchedule, type LeagueSchedule, type SchedSide, type TeamGame } from '@shared/schedule'
+import { winLabel } from '@shared/leagueWeek'
 import type { Result } from '@shared/types'
 import { teamLabel } from './names'
 import { useApp } from './store'
@@ -41,12 +42,27 @@ export function useSchedule() {
   const s = res?.ok ? res.value : null
   const name = (rid: number) => (hide ? teamLabel(rid) : s?.teams[rid]?.name ?? teamLabel(rid))
   const avatar = (rid: number) => (hide ? null : s?.teams[rid]?.avatar ?? null)
-  const winPct = (week: number, rid: number) => simWinPct(bbBase.result?.weekWinPct, week, rid)
+  // The sim leaves out the week it counts as under way (the one after a week whose games are all
+  // over, until Sleeper moves on). That week's chances come from its matchups instead, on Sleeper's projections.
+  const sim = bbBase.result?.weekWinPct
+  const gapWeek = bbBase.result ? s?.weeks.find(w => w.state !== 'final' && !sim?.[w.week])?.week ?? null : null
+  const [gap, setGap] = useState<{ week: number; pct: Record<number, number> } | null>(null)
+  useEffect(() => {
+    if (!leagueId || gapWeek == null) return setGap(null)
+    let live = true
+    void window.monte.leagueWeek(leagueId, gapWeek).then(r => {
+      if (live && r.ok) setGap({ week: gapWeek, pct: Object.fromEntries(r.value.matchups.flatMap(m => m.sides.map(x => [x.rosterId, x.winPct] as const))) })
+    })
+    return () => {
+      live = false
+    }
+  }, [leagueId, gapWeek])
+  const winPct = (week: number, rid: number) => simWinPct(sim, week, rid) ?? (gap?.week === week ? gap.pct[rid] ?? null : null)
   return { res, s, busy, load: () => setTick(x => x + 1), name, avatar, winPct, simBusy: !!bbBase.busy }
 }
 
 const fmt = (x: number) => x.toFixed(2)
-const pct = (p: number) => `${Math.round(p * 100)}%`
+const pct = winLabel
 
 /** League › Matchups: every week of the season from one row of week buttons; this week is the live view. */
 export function Schedule() {
@@ -80,13 +96,14 @@ export function Schedule() {
     )
   return (
     <div className="stack" style={{ gap: 14, maxWidth: 980 }}>
+      {/* The week buttons stay put from week to week; the heading under them is what changes. */}
+      {weeks}
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'baseline', gap: 12 }}>
         <span className="title-l">
-          {s.season} week {week} <span className="mute" style={{ fontWeight: 500 }}>· {sub}</span>
+          Week {week} <span className="mute" style={{ fontWeight: 500 }}>· {sub}</span>
         </span>
         <Link label={busy ? 'Refreshing…' : 'Refresh'} onClick={load} />
       </div>
-      {weeks}
       {games.length === 0 && <div className="mute">No head-to-head games this week.</div>}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(380px, 1fr))', gap: 10 }}>
         {games.map(g => {
@@ -111,7 +128,7 @@ export function Schedule() {
                       </span>
                     ) : (
                       <span className="num" style={{ fontWeight: 700, color: p != null && p > 0.5 ? 'var(--pos)' : 'var(--mute)' }}>
-                        {p == null ? (simBusy ? '…' : '—') : pct(p)}
+                        {p == null ? (simBusy ? '…' : '') : pct(p)}
                       </span>
                     )}
                   </button>
@@ -122,7 +139,13 @@ export function Schedule() {
         })}
       </div>
       <div className="small mute">
-        Win % for games not yet final is the share of Pick odds simulations each team won that week. Click a team for its page.
+        {w?.state === 'final'
+          ? 'Click a team for its page.'
+          : games.some(g => winPct(w!.week, g.sides[0].rosterId) != null)
+          ? 'Win % is the share of Pick odds simulations each team won that week. Click a team for its page.'
+          : simBusy
+          ? 'Simulating the rest of the season for each game’s win chance…'
+          : 'Win chances come from Pick odds: open Picks to run it. Click a team for its page.'}
       </div>
     </div>
   )
@@ -149,8 +172,8 @@ export function TeamSchedule({ rid }: { rid: number }) {
         <TeamGameRow key={g.week} g={g} name={name(g.opp)} avatar={avatar(g.opp)} record={record(g.opp)} p={g.state === 'final' ? null : winPct(g.week, rid)} simBusy={simBusy} onOpen={() => openTeam(g.opp, name(g.opp))} />
       ))}
       <div className="small mute">
-        {done.length ? `${rec[0]}-${rec[1]}${rec[2] ? `-${rec[2]}` : ''} in ${done.length} final game${done.length === 1 ? '' : 's'}. ` : ''}Win % for games not yet final is the share of Pick odds
-        simulations this team won that week.
+        {done.length ? `${rec[0]}-${rec[1]}${rec[2] ? `-${rec[2]}` : ''} in ${done.length} final game${done.length === 1 ? '' : 's'}. ` : ''}
+        {games.some(g => !g.result) ? 'Win % for games still to play is the share of Pick odds simulations this team won that week.' : ''}
       </div>
     </div>
   )
@@ -199,12 +222,19 @@ function TeamGameRow({ g, name, avatar, record, p, simBusy, onOpen }: { g: TeamG
         </span>
       ) : (
         <span className="stack" style={{ width: 220, gap: 5, paddingRight: 18, justifyContent: 'center' }}>
-          <span className="row" style={{ justifyContent: 'space-between' }}>
-            <span className="small mute">to win</span>
-            <span className="numx" style={{ fontSize: 24, color: p != null && p > 0.5 ? 'var(--pos)' : p != null ? 'var(--acc)' : 'var(--mute)' }}>
-              {p == null ? (simBusy ? '…' : '—') : pct(p)}
+          {p == null ? (
+            // No sim to read a chance from: say so, rather than a label beside a dash.
+            <span className="small mute" style={{ textAlign: 'right' }}>
+              {simBusy ? 'Simulating…' : 'Win chance comes with Pick odds'}
             </span>
-          </span>
+          ) : (
+            <span className="row" style={{ justifyContent: 'space-between' }}>
+              <span className="small mute">to win</span>
+              <span className="numx" style={{ fontSize: 24, color: p > 0.5 ? 'var(--pos)' : 'var(--acc)' }}>
+                {pct(p)}
+              </span>
+            </span>
+          )}
           {p != null && (
             <span style={{ display: 'flex', height: 8, borderRadius: 3, overflow: 'hidden' }}>
               <span style={{ width: `${Math.round(p * 100)}%`, background: p >= 0.5 ? 'var(--pos)' : 'var(--acc)' }} />

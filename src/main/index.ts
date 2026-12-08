@@ -44,19 +44,15 @@ const loadSettings = () => settingsDisk().load()
 
 async function saveSettings(patch: Partial<Settings>): Promise<Settings> {
   const next = await settingsDisk().save(patch)
-  if (patch.theme) applyTheme(next.theme)
   if ('keepRunning' in patch) syncTray(!!next.keepRunning)
   return next
 }
 
-/**
- * nativeTheme.themeSource drives the renderer's prefers-color-scheme, which is the only switch
- * the CSS reads, and it also themes the native title bar so the frame matches the page.
- */
-function applyTheme(theme: Settings['theme']) {
-  nativeTheme.themeSource = theme ?? 'dark'
-  const bg = nativeTheme.shouldUseDarkColors ? '#141210' : '#F3EFE7'
-  for (const w of BrowserWindow.getAllWindows()) w.setBackgroundColor(bg)
+/** Monte is dark only. This themes the native title bar and form controls to match the page. */
+const PAPER = '#0a0a0b'
+function applyTheme() {
+  nativeTheme.themeSource = 'dark'
+  for (const w of BrowserWindow.getAllWindows()) w.setBackgroundColor(PAPER)
 }
 
 // ---- Sleeper session (trade offers, lineups) -------------------------------------------
@@ -525,8 +521,8 @@ function createWindow() {
     minHeight: 600,
     title: 'Monte',
     icon: process.platform === 'win32' ? iconIco : iconPng,
-    // Matches the active theme's paper so there is no flash before the page paints.
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#141210' : '#F3EFE7',
+    // Matches the page's ground so there is no flash before it paints.
+    backgroundColor: PAPER,
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -558,7 +554,7 @@ app.on('before-quit', () => {
 })
 
 app.whenReady().then(async () => {
-  applyTheme((await loadSettings().catch(() => DEFAULT_SETTINGS)).theme)
+  applyTheme()
   ipcMain.handle('settings:get', () => loadSettings())
   ipcMain.handle('settings:set', (_e, patch: Partial<Settings>) => saveSettings(patch))
   ipcMain.handle('guest:set', (_e, on: boolean) => void (guestOpen = !!on))

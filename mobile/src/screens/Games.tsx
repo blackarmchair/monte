@@ -402,10 +402,7 @@ function Scoreboard({ g }: { g: NflScore }) {
 
 const CAM = fieldCamera(1200)
 const ART = fieldArt(CAM)
-const TURF = {
-  dark: { a: '#1d3a29', b: '#234430', line: 'rgba(255,255,255,0.3)', minor: 'rgba(255,255,255,0.13)', num: 'rgba(255,255,255,0.3)' },
-  light: { a: '#4c8a57', b: '#55955f', line: 'rgba(255,255,255,0.75)', minor: 'rgba(255,255,255,0.4)', num: 'rgba(255,255,255,0.7)' },
-}
+const TURF = { a: '#1d3a29', b: '#234430', line: 'rgba(255,255,255,0.3)', minor: 'rgba(255,255,255,0.13)', num: 'rgba(255,255,255,0.3)' }
 
 /** 0 to 1 over `ms` from the moment `key` changes: the clock a play is drawn against. */
 function useProgress(key: string, ms: number): number {
@@ -429,12 +426,12 @@ function useProgress(key: string, ms: number): number {
 /** The turf, drawn once per matchup: bands, yard lines, numbers, the end zones in team colours and the posts. */
 const Turf = memo(function Turf({ home, away }: { home: string; away: string }) {
   const t = useTheme()
-  const c = t.dark ? TURF.dark : TURF.light
+  const c = TURF
   return (
     <>
       <Defs>
         <LinearGradient id="turf-light" x1="0" y1="0" x2="0" y2="1">
-          <Stop offset="0" stopColor="#000" stopOpacity={t.dark ? 0.38 : 0.22} />
+          <Stop offset="0" stopColor="#000" stopOpacity={0.38} />
           <Stop offset="0.55" stopColor="#000" stopOpacity={0} />
           <Stop offset="1" stopColor="#fff" stopOpacity={0.06} />
         </LinearGradient>

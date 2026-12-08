@@ -147,7 +147,8 @@ export default function DraftPanel() {
     setDraftId(id)
   }
 
-  const draftPills = () => (
+  // Which draft: next season's provisional order, or one Sleeper has. First on the screen, in every view.
+  const yearPills = () => (
     <>
       {d && (d.drafts.length > 1 || nextMissing) && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
@@ -167,11 +168,16 @@ export default function DraftPanel() {
           })}
         </ScrollView>
       )}
+    </>
+  )
+  const draftPills = () => (
+    <>
+      {yearPills()}
       <Field
         value={otherId}
         onChangeText={setOtherId}
         onSubmitEditing={() => otherId.trim() && pickDraft(otherId.trim(), false)}
-        placeholder="Other draft ID (mocks)"
+        placeholder="A mock draft’s Sleeper ID"
         autoCapitalize="none"
         returnKeyType="go"
         boxStyle={{ backgroundColor: t.surf2 }}
@@ -191,6 +197,7 @@ export default function DraftPanel() {
     const whatIfs = !!projected && Object.values(projected.forced ?? {}).some(w => w.length)
     return (
       <>
+        {yearPills()}
         <Hero gap={8}>
           <T v="head">{nextSeason} draft: provisional order.</T>
           {nextOrder.length > 0 && <T c="ink2">{mine.length ? `Your picks: ${mine.map(s => s.label).join(', ')}.` : `You don't own a ${nextSeason} pick in this league.`}</T>}
@@ -208,7 +215,7 @@ export default function DraftPanel() {
                 const range = !dist ? '' : lo === hi ? `slot ${lo}` : `slots ${lo}–${hi}`
                 const via = s.originalRosterId != null && s.originalRosterId !== s.rosterId ? `via ${teamName(s.originalRosterId)}` : ''
                 return (
-                  <GradCard key={s.pickNo} color={s.rosterId != null ? teamColor(s.rosterId) : null} selected={s.rosterId === myRid} minHeight={64} style={{ paddingVertical: 8 }}>
+                  <GradCard key={s.pickNo} color={s.rosterId != null ? teamColor(s.rosterId) : null} mine={s.rosterId === myRid} minHeight={64} style={{ paddingVertical: 8 }}>
                     <T v="bold" size={14} c="mute" num style={{ width: 34 }}>
                       {s.label}
                     </T>
@@ -220,7 +227,6 @@ export default function DraftPanel() {
           </>
         )}
         <Card gap={12} style={{ marginTop: 8 }}>
-          {draftPills()}
           <T v="small" c="mute">
             Sleeper hasn't created the {nextSeason} draft yet. Slots follow the projected order on Pick odds{whatIfs ? ', including its what-ifs' : ''}, with traded picks applied,
             so they move as the season does. Ranges are where each pick lands in 80% of simulations.

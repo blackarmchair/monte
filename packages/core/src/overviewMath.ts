@@ -172,8 +172,10 @@ export function verdict(r: TeamRow): string {
   const S = r.ranks.starter
   const O = r.ranks.overall
   const s1 = S == null ? `Total value #${O}; starter rank is still simulating.` : `Starters #${S}, total value #${O}.`
-  const parts = [r.deep.length ? `Deepest at ${joinAnd(r.deep)}` : '', r.needs.length ? `thin at ${joinAnd(r.needs)}` : ''].filter(Boolean)
-  const s2 = parts.length ? `${parts.join(', ')}.` : 'No thin spots.'
+  // With no room in the bottom three, the weakest one is still named: it is what the page's next move points at.
+  const weak = thinnest(r)
+  const parts = [r.deep.length ? `Deepest at ${joinAnd(r.deep)}` : '', r.needs.length ? `thin at ${joinAnd(r.needs)}` : `weakest at ${weak} (#${r.pos[weak].rank})`].filter(Boolean)
+  const s2 = `${parts.join(', ')}.`
   return `${s1} ${s2.charAt(0).toUpperCase()}${s2.slice(1)}`
 }
 

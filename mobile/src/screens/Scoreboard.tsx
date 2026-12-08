@@ -8,7 +8,7 @@ import { router, useFocusEffect } from 'expo-router'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { AppState, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 import { Image } from 'expo-image'
-import { canPlace, hasKickedOff, matchupPollMs, place, type LeagueWeek, type MatchPlayer, type MatchSide } from '@monte/core/leagueWeek'
+import { canPlace, hasKickedOff, isFinal, matchupPollMs, place, winLabel, type LeagueWeek, type MatchPlayer, type MatchSide } from '@monte/core/leagueWeek'
 import { teamLabel } from '@monte/core/names'
 import { gameLine, gameShort, gamesByTeam, type NflScore } from '@monte/core/nflLive'
 
@@ -85,7 +85,7 @@ export function Scoreboard({ you, them, big = 58 }: { you: BoardSide; them: Boar
         {s.score}
       </Text>
       <Text numberOfLines={1} style={{ fontFamily: font.sansBold, fontSize: 13, color: lead ? t.accInk : t.mute }}>
-        {[s.win != null ? `${Math.round(s.win * 100)}% to win` : null, s.sub].filter(Boolean).join(' · ')}
+        {[s.win != null ? `${winLabel(s.win)} to win` : null, s.sub].filter(Boolean).join(' · ')}
       </Text>
     </View>
   )
@@ -103,12 +103,14 @@ export function Scoreboard({ you, them, big = 58 }: { you: BoardSide; them: Boar
 /** A side of the board from the league's read: points once anyone has played, Monte's expected final until then. */
 export function boardSides(me: MatchSide, opp: MatchSide, names: { me: string; opp: string }, records: { me?: string; opp?: string }): { you: BoardSide; them: BoardSide } {
   const started = hasKickedOff([me, opp])
+  // Every starter on both sides is done: a result, with no odds or projection left to show.
+  const over = isFinal([me, opp])
   const side = (s: MatchSide, name: string, record: string | undefined, win: number): BoardSide => ({
     name,
     record,
     score: (started ? s.points : s.projected).toFixed(1),
-    sub: started ? `proj ${s.projected.toFixed(1)}` : 'proj',
-    win,
+    sub: over ? 'Final' : started ? `on pace ${s.projected.toFixed(1)}` : 'proj',
+    win: over ? null : win,
   })
   return { you: side(me, names.me, records.me, me.winPct), them: side(opp, names.opp, records.opp, opp.winPct) }
 }
@@ -205,31 +207,43 @@ const shortName = (n: string) => {
   return parts.length > 1 ? `${parts[0][0]}. ${parts.slice(1).join(' ')}` : n
 }
 
-/** Half a matchup row: name over the game's state, and the points beside it (outermost: the portrait). */
-function Half({ p, right, games }: { p: MatchPlayer | undefined; right?: boolean; games: Record<string, NflScore> }) {
+/** The number on half a matchup row: points once his game has started, his projection (grey) before
+ *  it, and a quiet dash when there is nothing to show (a bye, an empty slot, or a finished game he
+ *  had no part in): never a 0.0 that reads as a score. */
+function halfNumber(p: MatchPlayer | undefined): { text: string; dim: boolean } {
+  if (!p || p.state === 'empty' || p.state === 'bye') return { text: '–', dim: true }
+  if (p.state === 'pre') return { text: p.proj.toFixed(1), dim: true }
+  if (p.points === 0 && p.proj === 0) return { text: '–', dim: true }
+  return { text: p.points.toFixed(1), dim: false }
+}
+
+/** Half a matchup row: name over the game's state, and the points beside it (outermost: the portrait).
+ *  A bench row (`bench`) also says his position and whether he is on IR or the taxi squad. */
+function Half({ p, right, games, bench }: { p: MatchPlayer | undefined; right?: boolean; games: Record<string, NflScore>; bench?: boolean }) {
   const t = useTheme()
   const { openPlayer } = useApp()
   const empty = !p || p.state === 'empty'
-  const pre = !p || p.state === 'pre' || p.state === 'bye' || empty
+  const n = halfNumber(p)
   const game = p && !empty ? gameLine(p.team, games).game : null
-  const face = <Portrait id={empty ? null : p!.id} team={p?.team} w={40} h={56} />
+  const face = <Portrait id={empty ? null : p!.id} team={p?.team} w={36} h={56} />
   const words = (
     <View style={{ flex: 1, minWidth: 0, justifyContent: 'center', gap: 2, paddingHorizontal: 6, alignItems: right ? 'flex-end' : 'flex-start' }}>
-      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ fontFamily: font.sansBold, fontSize: 14, lineHeight: 19, color: empty ? t.mute : t.ink }}>
+      {/* two lines for a long surname rather than cutting it short */}
+      <Text numberOfLines={2} style={{ fontFamily: font.sansBold, fontSize: 14, lineHeight: 16, color: empty ? t.mute : t.ink, textAlign: right ? 'right' : 'left' }}>
         {empty ? 'Empty' : shortName(p!.name)}
       </Text>
       {/* His game in a few characters; a tap on it opens the game. */}
       <Pressable onPress={() => game && openGame(game)} disabled={!game} hitSlop={{ top: 4, bottom: 10, left: 6, right: 6 }} accessibilityRole="link" accessibilityHint="Opens the game">
         <T size={11} color={p?.state === 'live' ? t.acc : t.mute} lines={1} v="smallSemi">
-          {p && !empty ? gameShort(p.team, p.state, games) : ''}
+          {p && !empty ? [bench ? p.pos : '', bench ? p.off ?? '' : '', gameShort(p.team, p.state, games)].filter(Boolean).join(' · ') : ''}
         </T>
       </Pressable>
     </View>
   )
   const pts = (
-    <View style={{ width: 50, justifyContent: 'center', alignItems: right ? 'flex-start' : 'flex-end', paddingLeft: right ? 7 : 0, paddingRight: right ? 0 : 7 }}>
-      <T v="num" size={22} color={pre ? t.mute : t.ink}>
-        {empty ? '—' : pre ? p!.proj.toFixed(1) : p!.points.toFixed(1)}
+    <View style={{ width: 46, justifyContent: 'center', alignItems: right ? 'flex-start' : 'flex-end', paddingLeft: right ? 6 : 0, paddingRight: right ? 0 : 6 }}>
+      <T v="num" size={22} color={n.dim ? t.mute : t.ink}>
+        {n.text}
       </T>
     </View>
   )
@@ -412,13 +426,18 @@ export default function MatchupView() {
     const x = context?.rosters.find(q => q.roster_id === r)
     return x ? `${x.wins}-${x.losses}` : undefined
   }
-  const board = me && opp ? boardSides(me, opp, { me: 'You', opp: label(opp) }, week == null ? { me: record(me.rosterId), opp: record(opp.rosterId) } : {}) : null
+  const over = !!me && !!opp && isFinal([me, opp])
+  const board = me && opp ? boardSides(me, opp, { me: guest ? (hide ? 'A friend' : guest.name) : 'You', opp: label(opp) }, week == null ? { me: record(me.rosterId), opp: record(opp.rosterId) } : {}) : null
   // A week already played has no chance left to show: the scores say it.
   if (board && lw && lw.week < (lw.currentWeek ?? lw.week)) board.you.win = board.them.win = null
   if (board && lw && lw.week < (lw.currentWeek ?? lw.week)) board.you.sub = board.them.sub = ''
   const others = useMemo(() => (lw?.matchups ?? []).filter(m => !m.sides.some(s => s.rosterId === rid)), [lw, rid])
   // The matchup read carries players, not slots: the row is tagged with who is in it.
-  const slotLabel = (i: number) => me?.starters[i]?.pos || opp?.starters[i]?.pos || ''
+  // The league's slot when the read has it (FLX, SF), else the position of whoever is in the row.
+  const slotLabel = (i: number) => {
+    const slot = lw?.slots?.[i]
+    return slot ? SLOT_SHORT[slot] ?? slot : me?.starters[i]?.pos || opp?.starters[i]?.pos || ''
+  }
   const rows = Math.max(me?.starters.length ?? 0, opp?.starters.length ?? 0)
 
   return (
@@ -510,11 +529,11 @@ export default function MatchupView() {
               message={future ? `Week ${lw?.week} as the lineups are set now, on Sleeper’s projections.` : `Week ${lw?.week}, as it was played.`}
             />
           )}
-          <Section title="Starters" style={{ paddingBottom: 2 }} right={canSheetEdit || canEdit ? <Btn size="sm" label="Edit lineup" bg={t.surf} onPress={() => (canSheetEdit ? setMyTeamTab('lineup') : setEditing(true))} /> : undefined} />
+          <Section title="Starters" style={{ paddingBottom: 2 }} right={(canSheetEdit || canEdit) && !over && !guest ? <Btn size="sm" label="Edit lineup" bg={t.surf} onPress={() => (canSheetEdit ? setMyTeamTab('lineup') : setEditing(true))} /> : undefined} />
           {Array.from({ length: rows }, (_, i) => (
             <View key={i} style={{ flexDirection: 'row', alignItems: 'stretch', height: 56, borderRadius: R.card, backgroundColor: t.surf, overflow: 'hidden' }}>
               <Half p={me.starters[i]} games={games} />
-              <View style={{ width: 34, alignSelf: 'center', alignItems: 'center', backgroundColor: t.bg, borderRadius: 3, paddingVertical: 3, marginHorizontal: 2 }}>
+              <View style={{ width: 30, alignSelf: 'center', alignItems: 'center', backgroundColor: t.bg, borderRadius: 3, paddingVertical: 3, marginHorizontal: 2 }}>
                 <Text style={{ fontFamily: font.cond, fontSize: 12, textTransform: 'uppercase', color: t.mute }}>{slotLabel(i) || i + 1}</Text>
               </View>
               <Half p={opp.starters[i]} right games={games} />
@@ -523,13 +542,13 @@ export default function MatchupView() {
           {Math.max(me.bench?.length ?? 0, opp.bench?.length ?? 0) > 0 && <Section title="Bench" style={{ paddingTop: 10, paddingBottom: 2 }} />}
           {Array.from({ length: Math.max(me.bench?.length ?? 0, opp.bench?.length ?? 0) }, (_, i) => (
             <View key={`b${i}`} style={{ flexDirection: 'row', alignItems: 'stretch', height: 56, borderRadius: R.card, backgroundColor: t.surf, overflow: 'hidden' }}>
-              {me.bench?.[i] ? <Half p={me.bench[i]} games={games} /> : <View style={{ flex: 1 }} />}
+              {me.bench?.[i] ? <Half p={me.bench[i]} games={games} bench /> : <View style={{ flex: 1 }} />}
               <View style={{ width: 2, backgroundColor: t.bg }} />
-              {opp.bench?.[i] ? <Half p={opp.bench[i]} right games={games} /> : <View style={{ flex: 1 }} />}
+              {opp.bench?.[i] ? <Half p={opp.bench[i]} right games={games} bench /> : <View style={{ flex: 1 }} />}
             </View>
           ))}
           <T v="small" c="mute" style={{ paddingTop: 6 }}>
-            Points are Sleeper’s, read every minute while a game is on. A grey number is a projection for a game not yet played.
+            Points are Sleeper’s, read every minute while a game is on. A grey number is a projection for a game not yet played; a dash is a bye, or a player who didn’t take part.
           </T>
         </View>
       )}

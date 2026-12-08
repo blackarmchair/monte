@@ -47,6 +47,16 @@ export type Matchup = { id: number; sides: [MatchSide, MatchSide] }
 export const hasKickedOff = (sides: readonly MatchSide[]): boolean =>
   sides.some(s => s.points > 0 || s.starters.some(p => p.state === 'live' || p.state === 'done'))
 
+/** These sides' game is over: every starter has finished (or sat on a bye, or the slot was empty) and
+ *  at least one played. From then on it reads as a result, with no odds, projections or lineup advice. */
+export const isFinal = (sides: readonly MatchSide[]): boolean => {
+  const all = sides.flatMap(s => s.starters)
+  return all.some(p => p.state === 'done') && !all.some(p => p.state === 'pre' || p.state === 'live')
+}
+
+/** A win chance in words. A game still to be decided never reads a flat 0% or 100%. */
+export const winLabel = (p: number): string => (p < 0.01 ? '<1%' : p > 0.99 ? '>99%' : `${Math.round(p * 100)}%`)
+
 /** `playoffs`: the week is at or past the league's playoff start, where only bracket games pair up. */
 export type LeagueWeek = {
   season: string

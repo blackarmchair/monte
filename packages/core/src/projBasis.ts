@@ -7,7 +7,7 @@
 //   - games played: Matchups banks what started games have scored; Lineup ignores the scoreboard.
 //   - spread: Matchups spreads each unplayed starter around his projection; Lineup a flat ±WIN_SD.
 // The basis line and the comparison are both built here so the desktop and the phone say the same.
-import { expectedOf, type GameState, type MatchSide } from './leagueWeek'
+import { expectedOf, isFinal, type GameState, type MatchSide } from './leagueWeek'
 import type { StartSitData } from './types'
 
 export type Basis = {
@@ -19,13 +19,15 @@ export type Basis = {
   win: number | null
   /** your starters whose games have started, counted at what they scored */
   played: number
+  /** every starter on both sides is done: these are results, not projections */
+  over?: boolean
 }
 
 export function basisLabel(b: Basis): string {
   return [
     b.lineup === 'submitted' ? 'Submitted lineup' : 'Proposed lineup',
-    b.source === 'sleeper' ? 'Sleeper projections' : 'Monte projections',
-    b.played ? `${b.played} game${b.played === 1 ? '' : 's'} under way` : '',
+    b.over ? 'Final scores' : b.source === 'sleeper' ? 'Sleeper projections' : 'Monte projections',
+    b.played && !b.over ? `${b.played} of your starters under way or done` : '',
   ]
     .filter(Boolean)
     .join(' · ')
@@ -39,6 +41,7 @@ export function matchupBasis(me: MatchSide, opp: MatchSide): Basis {
     opp: opp.projected,
     win: me.winPct,
     played: me.starters.filter(p => p.state === 'live' || p.state === 'done').length,
+    over: isFinal([me, opp]),
   }
 }
 
@@ -75,8 +78,8 @@ export function compareBases(o: {
   const p = o.proposed ?? null
   const rows: CompareRow[] = [
     { label: 'Lineup', matchups: m ? 'In Sleeper' : '—', lineup: l ? arrow('In Sleeper', p ? 'proposed' : null) : '—' },
-    { label: 'Projections', matchups: m ? 'Sleeper weekly' : '—', lineup: l ? 'Sheet rank → PPG' : '—' },
-    { label: 'Games started', matchups: m ? (m.played ? `${m.played} at their score` : 'none yet') : '—', lineup: l ? 'not counted' : '—' },
+    { label: 'Projections', matchups: m ? 'Sleeper weekly' : '—', lineup: l ? 'The sheet’s rank, as points' : '—' },
+    { label: 'Games started', matchups: m ? (m.played ? `${m.played} at what they scored` : 'none yet') : '—', lineup: l ? 'not counted' : '—' },
     { label: 'You', matchups: m ? f1(m.you) : '—', lineup: l ? arrow(f1(l.you), p ? f1(p.you) : null) : '—' },
     { label: 'Opponent', matchups: m ? f1(m.opp) : '—', lineup: l ? f1(l.opp) : '—' },
     { label: 'Win', matchups: m ? pct(m.win) : '—', lineup: l ? arrow(pct(l.win), p ? pct(p.win) : null) : '—' },
@@ -99,7 +102,7 @@ export function compareBases(o: {
   const reasons: string[] = []
   if (m && l) {
     // Only players both screens price can say anything about the sources; K / DEF / IDP have no
-    // Monte number and sit in Matchups' total alone.
+    // Monte number and sit in League's total alone.
     let src = 0
     let live = 0
     let only = 0
@@ -114,21 +117,21 @@ export function compareBases(o: {
     if (Math.abs(src) >= 0.5)
       parts.push({
         size: Math.abs(src),
-        text: `Projection source (${sgn(src)} in Matchups): Matchups uses Sleeper’s weekly projections; Lineup maps the sheet’s rank to what that rank scored per game last season.`,
+        text: `Projection source (${sgn(src)} in League): League uses Sleeper’s weekly projections; My team maps the sheet’s rank to what that rank scored per game last season.`,
       })
     if (m.played && Math.abs(live) >= 0.5)
       parts.push({
         size: Math.abs(live),
-        text: `Games under way (${sgn(live)} in Matchups): Matchups counts what ${m.played} of your starters have already scored; Lineup still prices them by rank.`,
+        text: `Games played (${sgn(live)} in League): League counts what ${m.played} of your starters have already scored; My team still prices them by rank.`,
       })
     if (only >= 0.5)
-      parts.push({ size: only, text: `Slots Lineup doesn’t rank (K, DEF, IDP) add ${only.toFixed(1)} in Matchups and nothing in Lineup.` })
+      parts.push({ size: only, text: `Slots My team doesn’t rank (K, DEF, IDP) add ${only.toFixed(1)} in League and nothing in My team.` })
     parts.sort((a, b) => b.size - a.size)
     reasons.push(...parts.map(x => x.text))
     if (p && Math.abs(p.you - l.you) >= 0.05)
-      reasons.push(`Proposed changes (${sgn(p.you - l.you)} in Lineup): Lineup shows the lineup on screen; Matchups only sees what’s set in Sleeper.`)
+      reasons.push(`Proposed changes (${sgn(p.you - l.you)} in My team): My team shows the lineup on screen; League only sees what’s set in Sleeper.`)
     if (m.win != null && l.win != null && Math.abs(m.win - l.win) >= 0.05)
-      reasons.push('Win %: Matchups spreads each unplayed starter around his own projection; Lineup uses one fixed spread for the whole week.')
+      reasons.push('Win %: League spreads each unplayed starter around his own projection; My team uses one fixed spread for the whole week.')
   }
   return { rows, reasons, players }
 }

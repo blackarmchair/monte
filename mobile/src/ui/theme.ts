@@ -1,8 +1,7 @@
 // The hybrid design's warm skin, for React Native. Token names match the handoff (bg, surf, surf2,
-// card, ink, ink2, mute, acc, good / bad / mid for heat, pos / neg / warn for verdicts). Dark is
-// the primary theme. Colours mix in oklab, as the handoff's color-mix(in oklab, …) does.
-import { Platform, useColorScheme, type ViewStyle } from 'react-native'
-import { useApp } from '@/lib/store'
+// card, ink, ink2, mute, acc, good / bad / mid for heat, pos / neg / warn for verdicts). One theme,
+// dark: there is no light mode. Colours mix in oklab, as the handoff's color-mix(in oklab, …) does.
+import { Platform, type ViewStyle } from 'react-native'
 
 export const dark = {
   bg: '#0A0A0B',
@@ -17,40 +16,26 @@ export const dark = {
   accTint: 'rgba(255,90,31,0.18)',
   good: '#D9B95E',
   bad: '#D3735F',
-  mid: '#2F3135',
+  mid: '#3A3C42',
   pos: '#6DBE7E',
-  neg: '#F0705C',
+  /** a cooler red than the accent, so a loss doesn't read as the brand orange */
+  neg: '#F76A7C',
   warn: '#E0A14A',
+  /** heat cells (ranks, grades): the two ends of the scale, deep enough on dark for light text on every step */
+  heatGood: '#7D6820',
+  heatBad: '#8C3A2D',
+  /** the one text colour on a heat cell, so it never flips mid-scale */
+  heatInk: '#F5F2EA',
+  /** where the heat scale starts beside its middle (percent), so near-middle ranks keep a hue on dark */
+  heatFloor: 32,
+  /** a sheet or modal's ground, a step above the page */
+  raise: '#131417',
   /** how much of a team's colour a tinted block (a team or player hero) takes */
-  gs: 38,
+  gs: 24,
   /** unused since the gradients went; kept so old call sites type-check */
   gstop: 72,
-  /** heat text turns dark past this distance from the middle */
-  heatCut: 0.36,
 }
 export type Palette = typeof dark
-
-export const light: Palette = {
-  bg: '#EFEDE8',
-  surf: '#FFFFFF',
-  surf2: '#E2E0DA',
-  card: '#FFFFFF',
-  ink: '#0A0A0B',
-  ink2: '#3B3D41',
-  mute: '#63666B',
-  acc: '#D8400C',
-  accInk: '#FFFFFF',
-  accTint: 'rgba(216,64,12,0.12)',
-  good: '#E5CA72',
-  bad: '#E8A491',
-  mid: '#E4E2DC',
-  pos: '#2F6B3B',
-  neg: '#B4301F',
-  warn: '#9A6210',
-  gs: 20,
-  gstop: 60,
-  heatCut: 0.2,
-}
 
 /** Text on a strong heat cell, team avatar or tag, in both themes. */
 export const ON_COLOR = '#16140F'
@@ -137,7 +122,7 @@ export const edgeFade = (c: string, side: 'left' | 'right'): ViewStyle =>
 export const grad = (t: Palette, c: string): ViewStyle => ({ backgroundColor: mix(c, t.card, t.gs) })
 
 /** The player hero: the same block, stronger. */
-export const heroGrad = (t: Palette & { dark?: boolean }, c: string): ViewStyle => ({ backgroundColor: mix(c, t.card, t.dark === false ? 34 : 55) })
+export const heroGrad = (t: Palette, c: string): ViewStyle => ({ backgroundColor: mix(c, t.card, 55) })
 
 /** Selected / yours: a 2px accent ring inside the card. `thin` is a candidate's 1px ring. */
 export const ring = (t: Palette, thin = false): ViewStyle => ({ boxShadow: `inset 0 0 0 ${thin ? 1 : 2}px ${t.acc}` })
@@ -145,19 +130,17 @@ export const ring = (t: Palette, thin = false): ViewStyle => ({ boxShadow: `inse
 /** Heat cell for t in 0 (bad) … 1 (good): bad, through mid, to good. */
 export function heat(t: Palette, v: number): { bg: string; fg: string } {
   const x = Math.max(0, Math.min(1, v))
-  const bg = x >= 0.5 ? mix(t.good, t.mid, (x - 0.5) * 200) : mix(t.bad, t.mid, (0.5 - x) * 200)
-  return { bg, fg: Math.abs(x - 0.5) > t.heatCut ? ON_COLOR : t.ink }
+  const d = Math.abs(x - 0.5) * 2
+  const pct = d > 0.02 ? t.heatFloor + d * (100 - t.heatFloor) : d * 100
+  return { bg: mix(x >= 0.5 ? t.heatGood : t.heatBad, t.mid, pct), fg: t.heatInk }
 }
 
 /** Heat for a league rank: #1 is best, #n worst. */
 export const rankHeat = (t: Palette, rank: number | null | undefined, n: number) =>
   rank == null ? { bg: t.surf2, fg: t.mute } : heat(t, 1 - (rank - 1) / Math.max(1, n - 1))
 
-/** The active palette: Settings.theme, or the OS when it is 'system' (Auto). Dark when unset. */
+/** The palette. Monte is dark only; `dark` stays so call sites that once branched on the theme still read. */
 export function useTheme(): Palette & { dark: boolean } {
-  const os = useColorScheme()
-  const { settings } = useApp()
-  const pref = settings?.theme ?? 'dark'
-  const isDark = pref === 'dark' || (pref === 'system' && os !== 'light')
-  return { ...(isDark ? dark : light), dark: isDark }
+  return DARK
 }
+const DARK = { ...dark, dark: true }

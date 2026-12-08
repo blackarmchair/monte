@@ -13,7 +13,7 @@ import { deadlineNote, MODE_LABEL, PHASE_LINE, type Chain, type Idea, type IdeaD
 import { useApp } from './store'
 import { assetMeta, marketTag, mineOf, useTrade, verdictText, type Deal, type VerdictTone } from './tradeModel'
 import SleeperSend from './SleeperSend'
-import { Btn, Check, ErrorBox, GradCard, grad, Headshot, Icon, HeatTiles, kfmt, Loading, NeedsSheet, nflColor, Notice, num, RING, Seg, signed, Stack2, StatTile, TeamAvatar, teamColor, useHeat } from './ui'
+import { Btn, Check, ErrorBox, GradCard, Headshot, Icon, HeatTiles, kfmt, Loading, NeedsSheet, nflColor, Notice, num, RING, Seg, signed, Stack2, StatTile, TeamAvatar, teamColor, useHeat } from './ui'
 
 const tone = (t: VerdictTone) => `var(--${t})`
 /** Build's three column headings share one height (the partner side's Change button sets it), so
@@ -27,8 +27,9 @@ const assetName = (a: Asset) => (a.kind === 'pick' && a.slot ? `${a.name.split('
 
 function AssetFace({ a, size = 38 }: { a: Asset; size?: number }) {
   if (a.kind === 'player') return <Headshot id={a.id} name={a.name} size={size} />
+  // The tile is the pick's original team's colour, so the label takes the dark on-colour ink in both themes.
   return (
-    <span className="face" style={{ width: size, height: size, fontSize: 12 }}>
+    <span className="face team" style={{ width: size, height: size, fontSize: 12 }}>
       R{a.round}
     </span>
   )
@@ -59,7 +60,7 @@ export default function Trade() {
   const partnerName = partner == null ? null : x.teamName(partner)
   const theirs = partner == null ? [] : x.assets.filter(a => a.owner === partner).sort((a, b) => mineOf(b) - mineOf(a))
   const row = (a: Asset) => {
-    const tag = marketTag(a)
+    const tag = marketTag(a, a.owner === x.me)
     return (
       <GradCard key={a.id} color={assetColor(a)} ring={on(a.id) ? RING : undefined} minHeight={58} style={{ gap: 10, padding: '6px 8px 6px 10px', borderRadius: 6 }}>
         <AssetFace a={a} />
@@ -108,7 +109,8 @@ export default function Trade() {
         </div>
       )}
 
-      {d && deadlineNote(d.deadline) && (
+      {/* Vacuum has no teams and no calendar, so the deadline says nothing there. */}
+      {d && tab !== 'vacuum' && deadlineNote(d.deadline) && (
         <div style={{ gridColumn: '1 / -1' }}>
           <Notice message={deadlineNote(d.deadline)!} tone={d.deadline.closed ? 'warn' : 'acc'} />
         </div>
@@ -138,12 +140,15 @@ export default function Trade() {
 
           <div className="sticky stack" style={{ gap: 8 }}>
             <div aria-hidden style={HEAD} />
-              <div className="hero" style={{ padding: 22, gap: 16 }}>
+              {/* The card never outgrows the window: its middle scrolls, the verdict and Send stay in view. */}
+              <div className="hero build-card" style={{ padding: 22, gap: 16 }}>
                 <div style={{ fontSize: 30, fontWeight: 700, lineHeight: 1.1, color: tone(x.tone) }}>{x.label}</div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                  <StatTile k="You" v={v ? signed(v.em) : '—'} size={26} bg="var(--surf2)" color={v ? (v.em >= 0 ? 'var(--pos)' : 'var(--neg)') : undefined} />
-                  <StatTile k="Them" v={v ? signed(v.et) : '—'} size={26} bg="var(--surf2)" color={v ? (v.et >= 0 ? 'var(--pos)' : 'var(--neg)') : undefined} />
+                  <StatTile k="You gain" v={v ? signed(v.em) : '—'} size={26} bg="var(--surf2)" color={v ? (v.em >= 0 ? 'var(--pos)' : 'var(--neg)') : undefined} />
+                  <StatTile k="They gain, on their values" v={v ? signed(v.et) : '—'} size={26} bg="var(--surf2)" color={v ? (v.et >= 0 ? 'var(--pos)' : 'var(--neg)') : undefined} />
                 </div>
+                <div className="build-scroll stack" style={{ gap: 16 }}>
+                {v && (give.length > 0 || get.length > 0) && <Bridge v={v} spotMe={x.extra * d.spotCost} />}
                 {(
                   [
                     ['You give', give, 'Click + on your roster'],
@@ -153,7 +158,7 @@ export default function Trade() {
                   <div key={title} className="stack" style={{ gap: 6 }}>
                     <div className="row" style={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
                       <span style={{ fontWeight: 700 }}>{title}</span>
-                      <span className="small mute num">{items.length ? num(items.reduce((s, a) => s + mineOf(a), 0)) : ''}</span>
+                      <span className="small mute num">{items.length ? `${num(items.reduce((s, a) => s + mineOf(a), 0))} on the sheet` : ''}</span>
                     </div>
                     {items.map(a => (
                       <GradCard key={a.id} color={assetColor(a)} minHeight={52} style={{ gap: 10, padding: '4px 4px 4px 10px', borderRadius: 6 }}>
@@ -230,6 +235,7 @@ export default function Trade() {
                     {Math.round(x.beta * 100)}%
                   </span>
                 </div>
+                </div>
                 {x.counter && <Notice tone="acc" message={`Countering ${partnerName}'s offer. Change anything, then send: it replaces theirs.`} />}
                 {guest && <span className="small mute">A guest's trade stays here: pass it on to {hide ? 'them' : guest.name}. Monte only sends your own.</span>}
                 <div className="row" style={{ gap: 8 }}>
@@ -250,6 +256,12 @@ export default function Trade() {
                   />}
                   <Btn size="lg" label="Clear" onClick={x.clear} />
                 </div>
+                {/* Why Send is off, beside it: the deadline banner is a scroll away. */}
+                {!guest && (!v || partner == null || d.deadline.closed) && (
+                  <span className="small mute">
+                    {d.deadline.closed ? `Trades closed after week ${d.deadline.week}, so this can’t be sent.` : partner == null ? 'Choose a partner on the right to send an offer.' : 'Add something to both sides to send an offer.'}
+                  </span>
+                )}
               </div>
             <span className="small mute" style={{ paddingTop: 8 }}>
               Your side is the sheet; theirs is the market, blended by Market influence. Verdicts use effective value: one star beats a bundle of the same raw total.
@@ -298,8 +310,22 @@ export default function Trade() {
 }
 
 const MODES: Mode[] = ['contend', 'middle', 'rebuild']
-const dealText = (dl: IdeaDeal) =>
-  `Give ${dl.give.map(a => (a.kind === 'pick' && a.slot ? a.slot : a.name)).join(' + ')}. Get ${dl.get.map(a => (a.kind === 'pick' && a.slot ? a.slot : a.name)).join(' + ')}.`
+// A pick is named as Build names it ("2027 2nd (2.09)"), and the sentence ends on one full stop even after a "Jr.".
+const listed = (xs: Asset[]) => xs.map(assetName).join(' + ').replace(/\.$/, '')
+const dealText = (dl: IdeaDeal) => `Give ${listed(dl.give)}. Get ${listed(dl.get)}.`
+
+/** How the "You gain" figure is reached from the sheet's raw totals, so the numbers on the card add up. */
+function Bridge({ v, spotMe }: { v: NonNullable<ReturnType<typeof useTrade>['verdict']>; spotMe: number }) {
+  const raw = v.getSheet - v.giveSheet
+  const shape = v.em + spotMe - raw
+  const parts = [`${signed(raw)} on the sheet`, Math.abs(shape) >= 1 ? `${signed(shape)} for how it’s bundled (one star beats several lesser pieces)` : '', spotMe ? `−${num(spotMe)} for the roster spot` : ''].filter(Boolean)
+  if (parts.length < 2) return null
+  return (
+    <span className="small mute num" style={{ textWrap: 'pretty' }}>
+      You gain {signed(v.em)}: {parts.join(', ')}.
+    </span>
+  )
+}
 
 /** Build's options for the empty side: click one to load it. */
 function Suggestions({ side, deals }: { side: 'give' | 'get'; deals: Deal[] }) {
@@ -360,7 +386,7 @@ function IdeasView({ onOpen }: { onOpen: () => void }) {
           />
         </div>
         <span className="sub">
-          {direction.override ? `Set by you. Auto would say ${MODE_LABEL[direction.auto.mode]}${direction.auto.why ? ` (${direction.auto.why})` : ''}.` : direction.auto.why}
+          {direction.override ? `Set by you. Auto would say ${MODE_LABEL[direction.auto.mode]}${direction.auto.why ? ` (${direction.auto.why})` : ''}.` : (w => w.charAt(0).toUpperCase() + w.slice(1))(direction.auto.why)}
         </span>
         <span className="small mute">{PHASE_LINE[d.phase]}</span>
       </div>
@@ -391,7 +417,7 @@ function IdeasView({ onOpen }: { onOpen: () => void }) {
         {ideas.chains.length > 0 && <span className="small mute">A chain is two ordinary trades: send the first, and only once it’s accepted offer the second. Step one is a win on its own, so you’re fine holding the middle player if the second falls through.</span>}
       </div>
       <span className="small mute">
-        Ideas follow the strategy rules: values stay the board and the market, the rules pick what to shop, what to chase and who to aim at. Picks the rules say to hold never appear.
+        Ideas follow the strategy rules. Values still come from your sheet and the market; the rules only pick what to shop, what to chase and who to aim at. Picks the rules say to hold never appear.
         Ask is the most you can take while they still say yes; Settle is what they clearly say yes to. Greed is good: open with the ask.
       </span>
     </div>
@@ -407,20 +433,25 @@ function IdeaCard({ i, onOpen }: { i: Idea; onOpen: () => void }) {
     onOpen()
   }
   const deal = (label: string, dl: IdeaDeal) => (
-    <button className="gcard" onClick={() => open(dl)} style={{ flexDirection: 'column', alignItems: 'stretch', gap: 4, padding: '10px 14px', background: 'var(--surf2)', minHeight: 0 }}>
+    <button className="gcard" onClick={() => open(dl)} title="Open this deal in Build" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 4, padding: '10px 14px', background: 'var(--surf2)', minHeight: 0 }}>
       <span className="row small" style={{ justifyContent: 'space-between', gap: 8 }}>
         <span style={{ fontWeight: 700 }}>
           {label} · {x.teamName(dl.partner)}
         </span>
-        <span className="num mute">
-          You {signed(dl.verdict.em)} · Them {signed(dl.verdict.et)}
+        <span className="num">
+          <b>You {signed(dl.verdict.em)}</b> <span className="mute">· Them {signed(dl.verdict.et)}</span>
         </span>
       </span>
-      <span style={{ fontSize: 14, fontWeight: 600, lineHeight: 1.35 }}>{dealText(dl)}</span>
+      <span className="row" style={{ gap: 10, alignItems: 'baseline' }}>
+        <span style={{ flex: 1, fontSize: 14, fontWeight: 600, lineHeight: 1.35 }}>{dealText(dl)}</span>
+        <span className="cap" style={{ fontSize: 13, color: 'var(--acc)', flex: 'none' }}>
+          Build ›
+        </span>
+      </span>
     </button>
   )
   return (
-    <div className="gcard" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10, padding: '14px 16px', background: grad(assetColor(a)) }}>
+    <div className="gcard" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10, padding: '14px 16px', ['--tile' as string]: assetColor(a) }}>
       <div className="row" style={{ gap: 10 }}>
         <AssetFace a={a} />
         <button onClick={() => a.kind === 'player' && openPlayer(a.id, a.name)} style={{ flex: 1, minWidth: 0, cursor: a.kind === 'player' ? 'pointer' : 'default', textAlign: 'left' }}>
@@ -437,13 +468,14 @@ function IdeaCard({ i, onOpen }: { i: Idea; onOpen: () => void }) {
           </span>
         ))}
       </div>
-      {deal('Ask', i.ask)}
-      {i.settle && deal('Settle', i.settle)}
+      {/* a caution about the deal reads with the reasons, above the deal it qualifies */}
       {i.notes.map(n => (
         <span key={n} className="small" style={{ color: 'var(--warn)', fontWeight: 600 }}>
           {n}
         </span>
       ))}
+      {deal('Ask', i.ask)}
+      {i.settle && deal('Settle', i.settle)}
     </div>
   )
 }
@@ -470,7 +502,7 @@ function ChainCard({ ch, onOpen }: { ch: Chain; onOpen: () => void }) {
   )
   const a = ch.first.give[0]
   return (
-    <div className="gcard" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10, padding: '14px 16px', background: grad(assetColor(a)) }}>
+    <div className="gcard" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10, padding: '14px 16px', ['--tile' as string]: assetColor(a) }}>
       <div className="row" style={{ gap: 10 }}>
         <AssetFace a={a} />
         <Stack2 title={`${assetName(a)} → ${ch.first.get[0].name} → ${ch.second.get.map(g => g.name).join(' + ')}`} size={15} sub={`You ${signed(ch.total)} over both steps · selling ${a.name} directly: ${signed(ch.direct)}`} subStyle={{ fontSize: 12 }} />
@@ -527,9 +559,13 @@ function VacuumView() {
           <Icon name="search" size={18} stroke={2} style={{ color: 'var(--mute)' }} />
           <input autoFocus placeholder="Any player or pick" value={q} onChange={e => setQ(e.target.value)} />
         </label>
-        <span className="small mute" style={{ padding: '0 4px' }}>
-          the sheet’s value over the market’s. Add to the side that gets him.
-        </span>
+        <div className="row small mute" style={{ padding: '0 4px', gap: 10, justifyContent: 'space-between' }}>
+          <span>Add each player or pick to the side that gets it.</span>
+          {/* names the two figures on every row: the 96px on the right is the A and B buttons */}
+          <span style={{ paddingRight: 96, textAlign: 'right', flex: 'none' }}>
+            <b style={{ color: 'var(--ink)' }}>Sheet</b> over market
+          </span>
+        </div>
         {hits.map(a => (
           <GradCard key={a.id} color={assetColor(a)} minHeight={56} style={{ gap: 10, padding: '6px 8px 6px 10px', borderRadius: 6 }}>
             <AssetFace a={a} />
@@ -578,7 +614,10 @@ function VacuumView() {
           <Notice bg="var(--surf2)" message={`No market price for ${v.unpriced.map(a => a.name).join(', ')}: the market lens uses the sheet’s value for them.`} />
         )}
         {(vac.a.length > 0 || vac.b.length > 0) && <Btn size="lg" label="Clear" onClick={x.vacClear} />}
-        <span className="small mute">Vacuum ignores teams: no partner, no demand, no roster spots. The sheet’s lens is the sheet as-is, the market’s is KeepTradeCut’s price, both in this league’s scoring and in effective value (one star beats a bundle).</span>
+        <span className="small mute">
+          Vacuum ignores teams: no partner, no demand, no roster spots. It scores the two sides twice, once on your sheet’s values and once on KeepTradeCut’s prices, both in this
+          league’s scoring. One star counts for more than a bundle with the same total.
+        </span>
       </div>
     </div>
   )

@@ -6,7 +6,6 @@ import { askBatteryExempt, batteryExempt, disableOfferAlerts, enableOfferAlerts 
 import { injuryLabel, injurySeason, isAvailableOverride, isCurrentInjury, isExpiredInjury } from '@monte/core/injuries'
 import { useEffect, useState } from 'react'
 import { AppState, Linking, Pressable, ScrollView, View } from 'react-native'
-import type { Theme } from '@monte/core/types'
 import { monte } from '@/lib/monte'
 import { useApp } from '@/lib/store'
 import { Btn, Card, Choice, ErrorBox, Field, Notice, Row, Seg, T, Toggle } from '@/ui/kit'
@@ -29,6 +28,7 @@ export default function Settings() {
     return () => sub.remove()
   }, [])
   const [link, setLink] = useState(settings?.sheetLink ?? '')
+  const [askDisconnect, setAskDisconnect] = useState(false)
   const [linkBusy, setLinkBusy] = useState(false)
   const [linkError, setLinkError] = useState<string | null>(null)
   const saveLink = async (value: string | null) => {
@@ -60,7 +60,7 @@ export default function Settings() {
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: t.bg }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 28, gap: 10 }}>
-      <Card radius={18} gap={6}>
+      <Card gap={6}>
         <T v="small" c="mute">
           Rankings sheet
         </T>
@@ -94,21 +94,6 @@ export default function Settings() {
         />
       </Card>
 
-      <View style={line}>
-        <T v="semi" style={{ flex: 1 }}>
-          Theme
-        </T>
-        <Seg<Theme>
-          track={t.surf2}
-          value={settings.theme ?? 'dark'}
-          onChange={theme => setSettings({ theme })}
-          options={[
-            { value: 'dark', label: 'Dark' },
-            { value: 'light', label: 'Light' },
-            { value: 'system', label: 'Auto' },
-          ]}
-        />
-      </View>
       <Pressable
         onPress={() => setSettings({ hideNames: !hide })}
         style={({ pressed }) => [line, { paddingVertical: 14, opacity: pressed ? 0.85 : 1 }]}
@@ -208,7 +193,7 @@ export default function Settings() {
         />
       </View>
 
-      <Card radius={18} gap={8}>
+      <Card gap={8}>
         <T v="small" c="mute">
           Injury overrides
         </T>
@@ -246,7 +231,7 @@ export default function Settings() {
         )}
       </Card>
 
-      <Card radius={18} gap={8}>
+      <Card gap={8}>
         <T v="small" c="mute">
           Keep the sheet current
         </T>
@@ -255,7 +240,8 @@ export default function Settings() {
             ? 'Monte checks your linked Google Sheet when you open it, at most every 6 hours, and updates when its data changes.'
             : 'Paste the Google Sheets link and Monte keeps the sheet current for you. The link must be viewable by anyone who has it.'}
         </T>
-        <Field placeholder="https://docs.google.com/spreadsheets/d/…" value={link} onChangeText={setLink} autoCapitalize="none" keyboardType="url" />
+        {/* filled, like every other field on a card: on the card's own colour the placeholder read as body text */}
+        <Field placeholder="https://docs.google.com/spreadsheets/d/…" value={link} onChangeText={setLink} autoCapitalize="none" keyboardType="url" boxStyle={{ backgroundColor: t.surf2 }} />
         {linkError && <ErrorBox message={linkError} />}
         <Btn size="sm" label={linkBusy ? 'Checking…' : 'Use this link'} disabled={linkBusy || !link.trim()} style={{ minHeight: 40 }} onPress={() => void saveLink(link.trim())} />
         {!!settings.sheetLink && <Btn size="sm" label="Stop using the link" disabled={linkBusy} style={{ minHeight: 40 }} onPress={() => void saveLink(null)} />}
@@ -263,7 +249,7 @@ export default function Settings() {
 
       <TrackRecord />
 
-      <Card radius={18} gap={8}>
+      <Card gap={8}>
         <T v="small" c="mute">
           Monte {appVersion}
         </T>
@@ -273,7 +259,7 @@ export default function Settings() {
         {update && <Btn size="sm" kind="primary" label={`Download ${update.version}`} style={{ minHeight: 40 }} onPress={() => void Linking.openURL(update.url)} />}
       </Card>
 
-      <Card radius={18} gap={8}>
+      <Card gap={8}>
         <T v="small" c="mute">
           Sleeper connection
         </T>
@@ -346,15 +332,35 @@ export default function Settings() {
                 <Toggle on={!!settings.notifyMessages} />
               </Pressable>
             )}
-            <Btn
-              size="sm"
-              label="Disconnect"
-              onPress={() => {
-                void disableOfferAlerts()
-                void disconnectSleeper()
-              }}
-              style={{ minHeight: 40 }}
-            />
+            {/* set apart from the alert buttons above it, and asked twice */}
+            <View style={{ marginTop: 10, paddingTop: 12, borderTopWidth: 1, borderTopColor: t.surf2, gap: 8 }}>
+              {askDisconnect ? (
+                <>
+                  <T v="smallSemi" c="warn">
+                    Disconnect? Offers, lineups, messages and alerts stop working until you connect again.
+                  </T>
+                  <Row gap={8}>
+                    <Btn
+                      size="sm"
+                      label="Yes, disconnect"
+                      style={{ minHeight: 40 }}
+                      onPress={() => {
+                        setAskDisconnect(false)
+                        void disableOfferAlerts()
+                        void disconnectSleeper()
+                      }}
+                    />
+                    <Btn size="sm" label="Stay connected" style={{ minHeight: 40 }} onPress={() => setAskDisconnect(false)} />
+                  </Row>
+                </>
+              ) : (
+                <Pressable onPress={() => setAskDisconnect(true)} hitSlop={8} style={{ minHeight: 36, justifyContent: 'center', alignSelf: 'flex-start' }} accessibilityRole="button">
+                  <T v="smallSemi" c="neg">
+                    Disconnect Sleeper
+                  </T>
+                </Pressable>
+              )}
+            </View>
           </>
         ) : connecting ? (
           <SleeperConnect onDone={() => setConnecting(false)} />
@@ -368,7 +374,7 @@ export default function Settings() {
         )}
       </Card>
 
-      <View style={[line, { paddingVertical: 14, borderRadius: R.card + 2 }]}>
+      <View style={[line, { paddingVertical: 14, borderRadius: R.card }]}>
         <View style={{ flex: 1 }}>
           <T v="small" c="mute">
             {guest ? 'Guest mode' : 'Sleeper account'}

@@ -11,7 +11,7 @@ import { newSeed, sameRunParams } from '@shared/seed'
 import { projectedSlots } from '@shared/slots'
 import { clearWeek, forcedCount, pruneForced, toggleWinner, whatIfWeeks } from '@shared/whatIf'
 import { useApp, type Forced } from './store'
-import { Btn, DistBars, Empty, ErrorBox, grad, Histogram, Link, Loading, num, pad2, RING, RING_SOFT, Seg, teamColor } from './ui'
+import { Btn, DistBars, Empty, ErrorBox, grad, Histogram, Link, Loading, MINE, num, pad2, RING, Seg, teamColor } from './ui'
 
 const DEBOUNCE_MS = 350
 
@@ -166,7 +166,7 @@ export default function PickOdds() {
           {result && (
             <div className="sub" style={{ fontSize: 15 }}>
               You own {firsts.length} first{firsts.length === 1 ? '' : 's'} in {context.draftSeason}.
-              {firsts.length ? ` Expected top-3 picks: ${top3Firsts.toFixed(2)}` : ''}
+              {firsts.length ? ` Across the sims, ${top3Firsts.toFixed(1)} of them land in the top 3 on average` : ''}
               {firsts.length > 0 && Math.abs(top3Delta) >= 0.005 && (
                 <span style={{ color: top3Delta > 0 ? 'var(--pos)' : 'var(--neg)' }}>
                   {' '}
@@ -201,7 +201,7 @@ export default function PickOdds() {
                     }}
                     style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6, padding: 14, background: grad(teamColor(p.originalRosterId)), boxShadow: ringed ? RING : undefined }}
                   >
-                    <span className="trunc" style={{ fontSize: 12, color: 'var(--ink2)' }}>
+                    <span style={{ fontSize: 12, color: 'var(--ink2)', overflowWrap: 'anywhere', lineHeight: 1.25 }}>
                       Rd {p.round} · {p.originalRosterId === me ? 'own' : `via ${p.originalName}`}
                     </span>
                     <span className="num" style={{ fontSize: 28, fontWeight: 700, lineHeight: 1 }}>
@@ -216,9 +216,24 @@ export default function PickOdds() {
 
           {result && (
             <div className="stack" style={{ gap: 8 }}>
-              <div className="row" style={{ gap: 14, padding: '4px 16px 0 0', alignItems: 'baseline' }}>
-                <span className="title-l" style={{ flex: 1 }}>
-                  Projected order
+              <div className="stack" style={{ gap: 2 }}>
+                <span className="title-l">Most likely order</span>
+                <span className="small mute" style={{ textWrap: 'pretty' }}>
+                  The single most likely finish across the sims, which is where each projected pick comes from. Avg is a team’s average slot, so it can run out of step with this order.
+                </span>
+              </div>
+              {/* the columns' names, over the columns: the strip's slots are numbered here */}
+              <div className="row" style={{ gap: 14, padding: '4px 16px 0', alignItems: 'baseline' }}>
+                <span style={{ width: 20, flex: 'none' }} />
+                <span className="small mute trunc" style={{ width: 'min(220px, 30%)', flex: 'none' }}>
+                  Chance of each pick
+                </span>
+                <span style={{ flex: 1, display: 'grid', gridTemplateColumns: `repeat(${order[0]?.slotDist.length ?? 1}, 1fr)`, gap: 4 }}>
+                  {(order[0]?.slotDist ?? []).map((_, k) => (
+                    <span key={k} className="small mute num" style={{ textAlign: 'center' }}>
+                      {k + 1}
+                    </span>
+                  ))}
                 </span>
                 {showPF && (
                   <span className="small mute" style={{ width: 96, textAlign: 'right' }}>
@@ -240,12 +255,13 @@ export default function PickOdds() {
                       setSel(x.roster_id)
                       setSelCard(null)
                     }}
-                    style={{ gap: 14, minHeight: 58, padding: '8px 16px', background: grad(teamColor(x.roster_id)), boxShadow: selId === x.roster_id ? RING : yourPick ? RING_SOFT : undefined }}
+                    // The ring is the selected team only; a pick you own is marked by its tag and a bar on the left.
+                    style={{ gap: 14, minHeight: 58, padding: '8px 16px', background: grad(teamColor(x.roster_id)), boxShadow: selId === x.roster_id ? RING : yourPick ? MINE : undefined }}
                   >
                     <span className="num mute" style={{ width: 20, fontWeight: 700 }}>
                       {i + 1}
                     </span>
-                    <span className="row" style={{ width: 220, flex: 'none', gap: 8, alignItems: 'baseline', minWidth: 0 }}>
+                    <span className="row" style={{ width: 'min(220px, 30%)', flex: 'none', gap: 8, alignItems: 'baseline', minWidth: 0 }}>
                       <span className="trunc" style={{ fontWeight: 700 }}>
                         {x.team}
                       </span>
@@ -253,7 +269,7 @@ export default function PickOdds() {
                     </span>
                     <span style={{ flex: 1, display: 'grid', gridTemplateColumns: `repeat(${x.slotDist.length}, 1fr)`, gap: 4 }}>
                       {x.slotDist.map((d, k) => (
-                        <span key={k} title={`Pick ${k + 1}: ${Math.round(d * 100)}%`} style={{ height: 12, borderRadius: 4, background: d < 0.02 ? 'var(--surf2)' : `color-mix(in oklab, var(--good) ${Math.round(Math.min(1, d * 2.2) * 100)}%, var(--surf2))` }} />
+                        <span key={k} title={`Pick ${k + 1}: ${Math.round(d * 100)}%`} style={{ height: 12, borderRadius: 4, background: d < 0.02 ? 'color-mix(in oklab, var(--ink) 9%, transparent)' : `color-mix(in oklab, var(--strip) ${Math.round(40 + Math.min(1, d * 2.2) * 60)}%, transparent)` }} />
                       ))}
                     </span>
                     {showPF && (
@@ -275,7 +291,7 @@ export default function PickOdds() {
                 )
               })}
               <div className="small mute" style={{ paddingTop: 4 }}>
-                The strip shows how often each team lands at picks 1–{context.rosters.length} across sims; the number is the average slot.{showPF ? ' Max PF is the projected season total, with the total so far beneath; the playoff weeks do not count.' : ''} Teams are listed in the most likely order of the sims as a whole, which is where the projected picks come from.{' '}
+                The strip shows how often each team lands at picks 1–{context.rosters.length} across sims: the stronger the bar, the likelier the pick.{showPF ? ' Max PF is the projected season total, with the total so far beneath; the playoff weeks do not count.' : ''}{' '}
                 {describeDraftOrder(result.draftOrder)} {num(result.simulations)} sims{result.model === 'B' ? ' · availability' : ''} · seed{' '}
                 {result.seed} · {result.inProgressWeek ? `week ${result.inProgressWeek} in progress` : `through week ${result.lastScoredWeek}`}.
                 {result.zeroed.length > 0 ? ` ${result.zeroed.length} injured players are held out of projections.` : ''}
@@ -290,12 +306,18 @@ export default function PickOdds() {
           <div className="hero" style={{ padding: 22, gap: 12 }}>
             <div style={{ fontSize: 22, fontWeight: 700 }}>{selTeam.team}</div>
             <div className="sub" style={{ fontSize: 14, textWrap: 'pretty' }}>
-              Projects at {slotOf.get(selTeam.roster_id) ? `1.${pad2(slotOf.get(selTeam.roster_id)!)}` : '—'}: average slot {selTeam.meanDraftSlot.toFixed(1)}, likely{' '}
-              {quantileSlot(selTeam.slotDist, 0.1)}–{quantileSlot(selTeam.slotDist, 0.9)}. {selTeam.wins}-{selTeam.losses}, projected {selTeam.projWins.toFixed(1)} wins,{' '}
-              {Math.round(selTeam.playoffPct)}% playoff odds.{showPF ? ` ${describeMaxPF(selTeam)}` : ''}
+              {(() => {
+                const [lo, hi] = [quantileSlot(selTeam.slotDist, 0.1), quantileSlot(selTeam.slotDist, 0.9)]
+                const at = slotOf.get(selTeam.roster_id) ? `1.${pad2(slotOf.get(selTeam.roster_id)!)}` : '—'
+                return lo === hi ? `All but locked at ${at}.` : `Projects at ${at}: average slot ${selTeam.meanDraftSlot.toFixed(1)}, likely between ${lo} and ${hi}.`
+              })()}{' '}
+              Record {selTeam.wins}-{selTeam.losses}, projected to finish on {selTeam.projWins.toFixed(1)} wins, {selTeam.playoffPct < 0.5 ? 'out of the playoffs' : `${Math.round(selTeam.playoffPct)}% playoff odds`}.
+              {showPF ? ` ${describeMaxPF(selTeam)}` : ''}
               {(() => {
                 const mine = context.myPicks.filter(p => p.originalRosterId === selTeam.roster_id).map(p => `Rd ${p.round}`)
-                return mine.length ? ` You own their ${mine.join(', ')}.` : ''
+                if (!mine.length) return ''
+                const list = mine.length > 1 ? `${mine.slice(0, -1).join(', ')} and ${mine[mine.length - 1]}` : mine[0]
+                return selTeam.roster_id === me ? ` You hold your own ${list}.` : ` You own their ${list}.`
               })()}
             </div>
             <DistBars dist={selTeam.slotDist} at={slotOf.get(selTeam.roster_id) ?? 0} />
@@ -341,7 +363,11 @@ export default function PickOdds() {
                 )}
               </div>
               {whatIf.pairs.map(([a, b]) => (
-                <div key={`${a}:${b}`} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                <div key={`${a}:${b}`} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, position: 'relative' }}>
+                  {/* each row is one game */}
+                  <span aria-hidden className="mute" style={{ position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%, -50%)', zIndex: 1, padding: '1px 5px', borderRadius: 4, background: 'var(--surf)', fontSize: 11, fontWeight: 700 }}>
+                    vs
+                  </span>
                   {[a, b].map((rid, i) => {
                     const won = winners.includes(rid)
                     const lost = !won && winners.includes(i === 0 ? b : a)
@@ -377,7 +403,7 @@ export default function PickOdds() {
             </span>
             <Btn size="sm" label="Change" title="How this league orders its draft" onClick={() => setRuleOpen(true)} />
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr 40px', gap: 10, alignItems: 'center' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr 40px', gap: 10, alignItems: 'center' }} title="How far a team’s real strength can sit from its projection: 0.04 is about ±4%. Higher spreads the odds out.">
             <span className="sub" style={{ fontSize: 14 }}>
               Projection error
             </span>

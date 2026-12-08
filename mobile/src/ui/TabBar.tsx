@@ -1,11 +1,13 @@
 // Bottom tabs on surf: My team · League · Trade · Players · Picks, worded in condensed capitals.
 // The active tab gets an accent bar along its top edge and ink for its icon and label; Trade carries a badge with the number of
-// assets in the draft trade. Team, Player and Settings are hidden routes pushed over a tab, so the
-// tab they were opened from stays lit.
+// assets in the draft trade. Team and Player are hidden routes pushed over a tab, so the tab they
+// were opened from stays lit. Games, Messages and Settings are reached from the header on any tab
+// and belong to none of them, so no tab is lit while one is open.
 import { useRef } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import type { BottomTabBarProps } from 'expo-router/js-tabs'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useApp } from '@/lib/store'
 import { useTrade } from '@/lib/trade'
 import { Icon, type IconName } from './icons'
 import { TAB_H } from './overlay'
@@ -19,14 +21,18 @@ export const TABS: Array<{ name: string; label: string; icon: IconName }> = [
   { name: 'picks', label: 'Picks', icon: 'picks' },
 ]
 
+/** Opened from the header's icons, from any tab. */
+const HEADER_ROUTES = new Set(['games', 'game', 'messages', 'chat', 'settings'])
+
 export default function TabBar({ state, navigation }: BottomTabBarProps) {
   const t = useTheme()
   const insets = useSafeAreaInsets()
   const { count } = useTrade()
   const route = state.routes[state.index]?.name
+  const { guest } = useApp()
   const last = useRef('index')
   if (TABS.some(x => x.name === route)) last.current = route
-  const current = last.current
+  const current = HEADER_ROUTES.has(route ?? '') ? null : last.current
   return (
     <View style={{ flexDirection: 'row', backgroundColor: t.surf, paddingHorizontal: 4, paddingBottom: Math.max(insets.bottom, 8) }}>
       {TABS.map(tab => {
@@ -48,7 +54,8 @@ export default function TabBar({ state, navigation }: BottomTabBarProps) {
           >
             <View style={{ alignSelf: 'stretch', height: 4, backgroundColor: on ? t.acc : 'transparent', marginBottom: 5 }} />
             <Icon name={tab.icon} color={color} stroke={on ? 2.2 : 1.8} />
-            <Text style={{ fontFamily: font.cond, fontSize: 14, letterSpacing: 0.4, textTransform: 'uppercase', color }}>{tab.label}</Text>
+            {/* in guest mode the team on show is the friend's */}
+            <Text style={{ fontFamily: font.cond, fontSize: 14, letterSpacing: 0.4, textTransform: 'uppercase', color }}>{tab.name === 'index' && guest ? 'Their team' : tab.label}</Text>
             {badge > 0 && (
               <View
                 style={{

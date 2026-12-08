@@ -14,7 +14,7 @@ import { ScrollView, Text, View } from 'react-native'
 import { useLocalSearchParams } from 'expo-router'
 import { useApp, type MyTeamTab } from '@/lib/store'
 import AppHeader from '@/ui/AppHeader'
-import { Btn, Card, Choice, ErrorBox, GradCard, Headshot, HeatTiles, Loading, NeedsSheet, ORD, Pills, Screen, Section, Seg, Stack2, T, Tag, TeamAvatar, num } from '@/ui/kit'
+import { Btn, Card, Choice, ErrorBox, GradCard, Headshot, HeatChip, HeatTiles, Loading, NeedsSheet, ORD, Pills, Screen, Section, Seg, Stack2, T, Tag, TeamAvatar, num } from '@/ui/kit'
 import { lineupSections, OWN_ROSTER_VIEWS, ROSTER_SORT, ROSTER_VIEWS, rosterViewFor, type LineupRow, type RosterView } from '@monte/core/rosterSort'
 import { ovFigure, type OvPlayer } from '@monte/core/types'
 import { alpha, font, grad, nflColor, R, rankHeat, teamColor, useTheme } from '@/ui/theme'
@@ -133,8 +133,38 @@ function TeamBody({ row, rows, n, load, tab: fixed }: { row: TeamRow; rows: Team
     ? `${row.picks.length} pick${row.picks.length === 1 ? '' : 's'}: ${num(row.pickValue)} total value`
     : `${team.players.length} players`
 
+  const tiles = [
+    { k: 'Value', v: `#${row.ranks.overall}`, colors: rankHeat(t, row.ranks.overall, n) },
+    { k: 'Starters', v: row.ranks.starter ? `#${row.ranks.starter}` : '…', colors: rankHeat(t, row.ranks.starter, n) },
+    { k: 'Age', v: row.avgAge?.toFixed(1) ?? '—', colors: rankHeat(t, row.ranks.youngest, n) },
+    { k: 'Picks', v: `#${row.ranks.picks}`, colors: rankHeat(t, row.ranks.picks, n) },
+  ]
+  // Schedule and Scouting get the summary as a short strip, so their own content starts near the top.
+  const strip = top === 'schedule' || top === 'scouting'
+
   return (
     <Screen pad={false} gap={14} onRefresh={pull.onRefresh} refreshing={pull.refreshing}>
+      {/* On another team's page the tabs sit on top, so they stay put when the summary under them changes size. */}
+      {!fixed && <Seg fill fit value={top} onChange={setTop} style={{ marginHorizontal: 16 }} options={TEAM_TABS} />}
+      {strip && (
+        <View style={[{ marginHorizontal: 16, paddingVertical: 10, paddingHorizontal: 12, borderRadius: R.hero, gap: 8 }, grad(t, teamColor(team.roster_id))]}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <TeamAvatar rid={team.roster_id} name={team.team_name} size={32} />
+            <T v="bold" size={15} lines={1} style={{ flexShrink: 1 }}>
+              {team.team_name}
+            </T>
+            <T v="small" c="ink2" lines={1} style={{ flexShrink: 0 }}>
+              {record(team)}
+            </T>
+          </View>
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            {tiles.map(x => (
+              <HeatChip key={x.k} label={`${x.k} ${x.v}`} colors={x.colors} height={26} size={12} minWidth={0} style={{ flex: 1, paddingHorizontal: 4 }} />
+            ))}
+          </View>
+        </View>
+      )}
+      {!strip && (
       <View style={[{ marginHorizontal: 16, padding: 16, borderRadius: R.hero, gap: 12 }, grad(t, teamColor(team.roster_id))]}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <TeamAvatar rid={team.roster_id} name={team.team_name} size={48} />
@@ -155,14 +185,7 @@ function TeamBody({ row, rows, n, load, tab: fixed }: { row: TeamRow; rows: Team
             </T>
           </View>
         </View>
-        <HeatTiles
-          items={[
-            { k: 'Value', v: `#${row.ranks.overall}`, colors: rankHeat(t, row.ranks.overall, n) },
-            { k: 'Starters', v: row.ranks.starter ? `#${row.ranks.starter}` : '…', colors: rankHeat(t, row.ranks.starter, n) },
-            { k: 'Age', v: row.avgAge?.toFixed(1) ?? '—', colors: rankHeat(t, row.ranks.youngest, n) },
-            { k: 'Picks', v: `#${row.ranks.picks}`, colors: rankHeat(t, row.ranks.picks, n) },
-          ]}
-        />
+        <HeatTiles items={tiles} />
         {!mine && (
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <Btn kind="primary" label="Start a trade" style={{ flex: 1 }} onPress={() => tradeWith(team.roster_id)} />
@@ -189,8 +212,8 @@ function TeamBody({ row, rows, n, load, tab: fixed }: { row: TeamRow; rows: Team
           </T>
         )}
       </View>
+      )}
 
-      {!fixed && <Seg fill fit value={top} onChange={setTop} style={{ marginHorizontal: 16 }} options={TEAM_TABS} />}
       {onRoster && (
         <Pills
           padX={16}
@@ -226,7 +249,13 @@ function TeamBody({ row, rows, n, load, tab: fixed }: { row: TeamRow; rows: Team
           ? groups.map(([pos, ps], i) => [
               <Section
                 key={`g${pos}`}
-                title={`${pos} ${ps.length}`}
+                title={pos}
+                // worded as a count: beside a "QB #4" rank pill a bare "QB 4" read as the same number
+                right={
+                  <T v="small" c="mute">
+                    {ps.length} {ps.length === 1 ? 'player' : 'players'}
+                  </T>
+                }
                 style={i ? { marginTop: 8, paddingTop: 14, borderTopWidth: 1, borderTopColor: t.surf2 } : { paddingTop: 0 }}
               />,
               ...ps.map(x => <PlayerCard key={x.id} x={x} showPos={false} block={onBlock(x.id)} onOpen={openPlayer} />),
@@ -361,7 +390,7 @@ function ShareRadarView({ row, rows, n }: { row: TeamRow; rows: TeamRow[]; n: nu
   const pt = (i: number, f: number) => radarPoint(i, count, f, cx, cy, RAD)
   const poly = (fs: number[]) => fs.map((f, i) => pt(i, f).join(',')).join(' ')
   const color = teamColor(row.team.roster_id)
-  const grid = alpha(t.ink, 0.12)
+  const grid = alpha(t.ink, 0.22)
   const tap = (k: string) => setPicked(p => (p === k ? null : k))
 
   return (
@@ -377,7 +406,7 @@ function ShareRadarView({ row, rows, n }: { row: TeamRow; rows: TeamRow[]; n: nu
           </T>
         </View>
         <T size={12} c="mute" style={{ textAlign: 'right', maxWidth: 150 }}>
-          Dashed ring = even split ({fmtPct(r.even)}); rim = 2×
+          Dashed ring: an even split ({fmtPct(r.even)}). Outer ring: twice that.
         </T>
       </View>
       <Svg width="100%" height={H} viewBox={`0 0 ${W} ${H}`} accessibilityLabel={`${r.title}: ${r.spokes.map(s => `${s.key} ${fmtPct(s.share)}`).join(', ')}`}>
@@ -399,10 +428,10 @@ function ShareRadarView({ row, rows, n }: { row: TeamRow; rows: TeamRow[]; n: nu
             <G key={s.key} onPress={() => tap(s.key)}>
               <Circle cx={x} cy={y} r={18} fill="transparent" />
               <Circle cx={x} cy={y} r={on ? 6.5 : 5} fill={color} stroke={t.card} strokeWidth={2} />
-              <SvgText x={lx} y={ly - 2} textAnchor={anchor} fontSize={12} fontWeight="700" fill={t.ink}>
+              <SvgText x={lx} y={ly - 2} textAnchor={anchor} fontSize={12} fontFamily={font.sansBold} fill={t.ink}>
                 {s.key}
               </SvgText>
-              <SvgText x={lx} y={ly + 12} textAnchor={anchor} fontSize={12} fill={t.ink2}>
+              <SvgText x={lx} y={ly + 12} textAnchor={anchor} fontSize={12} fontFamily={font.sans} fill={t.ink2}>
                 {fmtTimes(s.times)}
               </SvgText>
             </G>

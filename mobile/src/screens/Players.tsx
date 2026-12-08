@@ -8,14 +8,14 @@ import { Animated, FlatList, PanResponder, Pressable, ScrollView, Text, View } f
 import { tepBoardFor, type RanksData, type Result } from '@monte/core/types'
 import { teamLabel } from '@monte/core/names'
 import { value as rankValue } from '@monte/core/tradeMath'
-import { moveOf, sampleDots, usageRead } from '@monte/core/usageRead'
+import { injuryShort, moveOf, sampleDots, usageRead } from '@monte/core/usageRead'
 import { monte } from '@/lib/monte'
 import { useApp, type PlayersUi } from '@/lib/store'
 import { marketTag, mineOf, useAddToTrade, useTrade } from '@/lib/trade'
 import { Icon } from '@/ui/icons'
-import { ErrorBox, Field, Headshot, HeatChip, kfmt, Loading, NeedsSheet, Pills, Seg, Stack2, T, useTopOnFocus } from '@/ui/kit'
+import { About, ErrorBox, Field, Headshot, HeatChip, kfmt, Loading, NeedsSheet, Pills, Seg, Stack2, T, Tag, useTopOnFocus } from '@/ui/kit'
 import { useOverlay } from '@/ui/overlay'
-import { font, grad, nflColor, R, useTheme } from '@/ui/theme'
+import { font, nflColor, R, useTheme } from '@/ui/theme'
 
 const ACTION_W = 112
 
@@ -38,6 +38,8 @@ type Line = {
   note?: string
   /** trade asset id, when he can be traded */
   assetId: string | null
+  /** Sleeper injury status, '' when healthy */
+  injury: string
 }
 
 export default function Players() {
@@ -93,7 +95,7 @@ export default function Players() {
         .filter(r => (ui.pos === 'All' || r.pos === ui.pos) && (ui.who !== 'fa' || r.owner == null) && (!q || r.name.toLowerCase().includes(q)))
         .map(r => {
           const a = byId.get(r.id!)
-          const tag = a ? marketTag(a) : null
+          const tag = a ? marketTag(a, a.owner === me) : null
           // Free agents aren't trade assets: the sheet's rank through the same value curve.
           const v = a ? mineOf(a) : rankValue(r.rank) * (r.pos === 'TE' ? teAdj : 1)
           return {
@@ -107,9 +109,11 @@ export default function Players() {
             rank: bySheet ? `${r.pos}${r.posRank}` : rankOf.get(r.id!) ?? null,
             v: bySheet ? `#${r.rank}` : kfmt(v),
             h: 1 - (r.rank - 1) / (last - 1),
-            tag: tag && tag.label !== 'No market' ? tag.label : r.owner == null ? 'Free agent' : '',
+            // a free agent's ownership is already in his meta line
+            tag: tag && tag.label !== 'No market' ? tag.label : '',
             tagColor: tag?.tone === 'acc' ? t.acc : tag?.tone === 'pos' ? t.pos : t.mute,
             assetId: a ? a.id : null,
+            injury: r.injury || a?.injury || '',
           }
         })
     }
@@ -140,7 +144,8 @@ export default function Players() {
           pos: r.pos,
           team: r.team,
           owner,
-          meta: [rankOf.has(r.player_id) ? null : r.pos, r.team, `${r.usagePPG?.toFixed(1) ?? '—'} → ${r.sleeperPPG?.toFixed(1) ?? '—'}`, ...share].filter(Boolean).join(' · '),
+          // "role 16.1, proj 8.2": the two figures named, since an arrow between them read as a change over time
+          meta: [rankOf.has(r.player_id) ? null : r.pos, r.team, ownerName(owner), `role ${r.usagePPG?.toFixed(1) ?? '—'}, proj ${r.sleeperPPG?.toFixed(1) ?? '—'}`, ...share].filter(Boolean).join(' · '),
           rank: rankOf.get(r.player_id) ?? null,
           v: `${d > 0 ? '+' : d < 0 ? '−' : ''}${Math.abs(d).toFixed(1)}`,
           h: read.heat,
@@ -148,6 +153,7 @@ export default function Players() {
           tagColor: t[read.tone],
           note: `${sampleDots(read.sample)} ${r.games}g`,
           assetId: byId.has(r.player_id) ? r.player_id : null,
+          injury: byId.get(r.player_id)?.injury ?? '',
         }
       })
   }, [ui, ranks, pw.result, byId, ownerOf, me, hide, teamNames, settings?.rankBoard, settings?.valueDisplay, t]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -166,7 +172,7 @@ export default function Players() {
   const usage = ui.mode === 'usage'
   const note = usage
     ? pw.result
-      ? `${lines.length} players · usage PPG → Sleeper's week ${pw.result.targetWeek} projection. Usage PPG is what his role is worth per game: every game this season (weeks ${pw.result.usageWeeks[0]}–${pw.result.usageWeeks[pw.result.usageWeeks.length - 1]}), weighted toward recent ones; the projection is that one week. Shares are the last 3 games, ▲▼ against the season. Snap share shown; route data unavailable. Sample size: ●○○ under 3 games, ●●● 5+.`
+      ? `${lines.length} players · what his role is worth a game, against Sleeper's week ${pw.result.targetWeek} projection`
       : ''
     : ranks
     ? `${lines.length} players · values from ${sheetName(ranks.sheet.name, hide)}`
@@ -182,7 +188,8 @@ export default function Players() {
           placeholder="Search players"
           returnKeyType="search"
         />
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        {/* Two rows, so nothing runs off the side: what to show and whose, then the position. */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <Seg
             value={ui.mode}
             onChange={mode => set({ mode, pos: mode === 'usage' && !['All', 'WR', 'TE'].includes(ui.pos) ? 'All' : ui.pos })}
@@ -191,17 +198,24 @@ export default function Players() {
               { value: 'usage', label: 'Usage' },
             ]}
           />
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', gap: 4 }}>
-            <Pills bare small value={ui.pos} onChange={pos => set({ pos })} options={(usage ? ['All', 'WR', 'TE'] : ['All', 'QB', 'RB', 'WR', 'TE']).map(v => ({ value: v, label: v }))} />
-            <Seg
-              value={ui.who ?? 'all'}
-              onChange={who => set({ who })}
-              options={[
-                { value: 'all', label: 'Anyone' },
-                { value: 'fa', label: 'FAs' },
-              ]}
-            />
-          </ScrollView>
+          <Seg
+            value={ui.who ?? 'all'}
+            onChange={who => set({ who })}
+            options={[
+              { value: 'all', label: 'Everyone' },
+              { value: 'fa', label: 'FAs only' },
+            ]}
+          />
+        </View>
+        <View style={{ flexDirection: 'row', gap: 6 }}>
+          {(usage ? ['All', 'WR', 'TE'] : ['All', 'QB', 'RB', 'WR', 'TE']).map(v => {
+            const on = ui.pos === v
+            return (
+              <Pressable key={v} onPress={() => set({ pos: v as PlayersUi['pos'] })} accessibilityRole="button" accessibilityState={{ selected: on }} style={{ flex: 1, minHeight: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 6, backgroundColor: on ? t.ink : t.surf }}>
+                <Text style={{ fontFamily: font.sansSemi, fontSize: 14, color: on ? t.bg : t.ink2 }}>{v}</Text>
+              </Pressable>
+            )
+          })}
         </View>
       </View>
 
@@ -220,9 +234,19 @@ export default function Players() {
             {usage && pw.error && <ErrorBox message={`Usage board failed: ${pw.error}`} onRetry={runPW} />}
             {((!usage && !res) || (usage && !pw.result && pw.busy)) && <Loading label={usage ? 'Building the usage board…' : 'Reading the board…'} />}
             {!!note && (
-              <T v="small" c="mute" style={{ paddingBottom: 8 }}>
+              <T v="small" c="mute" style={{ paddingBottom: usage ? 0 : 8 }}>
                 {note}
               </T>
+            )}
+            {usage && !!pw.result && (
+              <View style={{ paddingBottom: 4 }}>
+                <About title="Reading the Usage board" label="What these numbers mean">
+                  Role is what his usage is worth per game: his target and air-yard share over every game this season (weeks {pw.result.usageWeeks[0]}–
+                  {pw.result.usageWeeks[pw.result.usageWeeks.length - 1]}), weighted toward recent ones, turned into points. Proj is Sleeper’s projection for week{' '}
+                  {pw.result.targetWeek} only. The chip is role minus projection: positive means his role says more than Sleeper does. Tgt and Snap are his shares over the last 3
+                  games, with ▲ or ▼ when they have moved from his season. The dots are sample size: ●○○ under 3 games, ●●● 5 or more.
+                </About>
+              </View>
             )}
           </View>
         }
@@ -251,9 +275,10 @@ export default function Players() {
             onPress={() => (swiped ? setSwiped(null) : openPlayer(l.id, l.name))}
             onLongPress={() => act(l)}
           >
-            <Headshot id={l.id} name={l.name} />
+            <Headshot id={l.id} name={l.name} color={nflColor(t, l.team)} />
             <Stack2
               title={l.name}
+              right={l.injury ? <Tag label={injuryShort(l.injury)} tone={/^(Out|IR|PUP|Sus)/i.test(l.injury) ? 'bad' : 'warn'} /> : undefined}
               sub={
                 <>
                   {!!l.rank && <Text style={{ fontFamily: font.sansBold, color: t.ink }}>{l.rank} · </Text>}
@@ -337,8 +362,8 @@ function SwipeCard(props: {
           onLongPress={props.onLongPress}
           delayLongPress={480}
           style={({ pressed }) => [
-            { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 68, paddingVertical: 10, paddingHorizontal: 14, borderRadius: R.card, opacity: pressed ? 0.85 : 1 },
-            grad(t, props.color),
+            // a plain card, like every other list: the team's colour is the portrait's tile
+            { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 68, paddingVertical: 10, paddingHorizontal: 14, borderRadius: R.card, opacity: pressed ? 0.85 : 1, backgroundColor: t.surf },
           ]}
         >
           {props.children}

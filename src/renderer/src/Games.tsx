@@ -10,7 +10,7 @@ import { downText, kickoffText, spotText, type NflGameView, type NflPlay, type N
 import type { Result } from '@shared/types'
 import { useApp } from './store'
 import { useTrade } from './tradeModel'
-import { ErrorBox, Headshot, headshotUrl, Link, Loading, nflColor, Pills, RING_SOFT, Tag, useDark } from './ui'
+import { ErrorBox, Headshot, headshotUrl, Link, Loading, MINE, nflColor, Pills, RING_SOFT, Tag } from './ui'
 
 const LIVE_MS = 10_000
 const LIST_LIVE_MS = 20_000
@@ -259,7 +259,7 @@ function Game({ id, onBack }: { id: string; onBack: () => void }) {
                   key={p.id}
                   className="gcard"
                   onClick={() => openPlayer(p.id, p.name)}
-                  style={{ minHeight: 56, padding: '8px 14px', borderRadius: 6, gap: 12, textAlign: 'left', boxShadow: own.mine(p.id) ? RING_SOFT : undefined }}
+                  style={{ minHeight: 56, padding: '8px 14px', borderRadius: 6, gap: 12, textAlign: 'left', boxShadow: own.mine(p.id) ? MINE : undefined }}
                 >
                   <Headshot id={p.id} name={p.name} size={36} />
                   <span className="stack" style={{ flex: 1, minWidth: 0, gap: 1 }}>
@@ -354,10 +354,7 @@ function playTone(p: NflPlay, home: string): string {
 
 const CAM = fieldCamera(1200)
 const ART = fieldArt(CAM)
-const TURF = {
-  dark: { a: '#1d3a29', b: '#234430', line: 'rgba(255,255,255,.3)', minor: 'rgba(255,255,255,.13)', num: 'rgba(255,255,255,.3)' },
-  light: { a: '#4c8a57', b: '#55955f', line: 'rgba(255,255,255,.75)', minor: 'rgba(255,255,255,.4)', num: 'rgba(255,255,255,.7)' },
-}
+const TURF = { a: '#1d3a29', b: '#234430', line: 'rgba(255,255,255,.3)', minor: 'rgba(255,255,255,.13)', num: 'rgba(255,255,255,.3)' }
 
 /** 0 to 1 over `ms` from the moment `key` changes: the clock a play is drawn against. */
 /** 0 to 1 over `ms`, restarting when `key` changes. With the system's animations off a play just
@@ -381,8 +378,8 @@ function useProgress(key: string, ms: number, force = false): number {
 }
 
 /** The turf, drawn once per matchup: bands, yard lines, numbers, the end zones in team colours and the posts. */
-const Turf = memo(function Turf({ home, away, dark }: { home: string; away: string; dark: boolean }) {
-  const c = dark ? TURF.dark : TURF.light
+const Turf = memo(function Turf({ home, away }: { home: string; away: string }) {
+  const c = TURF
   return (
     <>
       {ART.bands.map((b, i) => (
@@ -451,7 +448,6 @@ function Marker({ at, who, tone, size = 1, dim }: { at: { x: number; y: number; 
  *  it happened: the line of scrimmage and the line to gain, a run as an arrow on the turf, a pass or
  *  kick as an arc with the ball in flight, and whoever ended up with the ball standing where it ended. */
 function Field({ g, play, following, onFollow }: { g: NflScore; play: NflPlay | null; following: boolean; onFollow: () => void }) {
-  const dark = useDark()
   const legs = useMemo(() => (play ? playLegs(play, g.home) : []), [play?.id, g.home]) // eslint-disable-line react-hooks/exhaustive-deps
   // Which play Replay was pressed on, and how many times: only that play is forced to animate.
   const [replay, setReplay] = useState<{ id: string; n: number }>({ id: '', n: 0 })
@@ -473,12 +469,12 @@ function Field({ g, play, following, onFollow }: { g: NflScore; play: NflPlay | 
       <svg viewBox={`0 0 ${CAM.width} ${CAM.height}`} style={{ width: '100%', height: 'auto', borderRadius: 6, background: 'var(--card)', display: 'block' }} role="img" aria-label={play ? play.text : 'The field'}>
         <defs>
           <linearGradient id="turf-light" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="#000" stopOpacity={dark ? 0.38 : 0.22} />
+            <stop offset="0" stopColor="#000" stopOpacity={0.38} />
             <stop offset="0.55" stopColor="#000" stopOpacity={0} />
             <stop offset="1" stopColor="#fff" stopOpacity={0.06} />
           </linearGradient>
         </defs>
-        <Turf home={g.home} away={g.away} dark={dark} />
+        <Turf home={g.home} away={g.away} />
         {play && frame && from != null && (
           <g>
             {gain != null && gain > 0 && gain < 100 && <line {...across(gain)} stroke="#ffd23f" strokeWidth={4} opacity={0.95} />}

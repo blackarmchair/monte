@@ -40,7 +40,7 @@ export default function Onboarding() {
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: t.bg }}>
       <ScrollView contentContainerStyle={{ flexGrow: 1, gap: 32, paddingHorizontal: 24, paddingTop: 96, paddingBottom: 32 }} keyboardShouldPersistTaps="handled">
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <Image source={t.dark ? require('../../assets/splash-icon-dark.png') : require('../../assets/splash-icon.png')} style={{ width: 48, height: 48 }} />
+          <Image source={require('../../assets/splash-icon-dark.png')} style={{ width: 48, height: 48 }} />
           <View>
             <T v="bold" size={30} style={{ lineHeight: 32 }}>
               Monte

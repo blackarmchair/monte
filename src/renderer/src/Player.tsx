@@ -195,7 +195,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 function ValueTab({ id, usage, ranks }: { id: string; usage: Usage | undefined; ranks?: { sheetRank: number | null; marketRank: number | null } }) {
-  const { byId } = useTrade()
+  const { byId, me } = useTrade()
   const a = byId.get(id)
   const head = (text: string) => <div style={{ fontSize: 20, fontWeight: 700, lineHeight: 1.3, textWrap: 'pretty' }}>{text}</div>
   if (!a)
@@ -210,7 +210,7 @@ function ValueTab({ id, usage, ranks }: { id: string; usage: Usage | undefined; 
   const gap = mine > 0 ? Math.round(Math.abs(a.val / mine - 1) * 100) : 0
   const line =
     tag.label === 'Sell high'
-      ? `Sell high. The market pays ${gap}% more than the sheet.`
+      ? `${a.owner === me ? 'Sell high' : 'Overpriced'}. The market pays ${gap}% more than the sheet.`
       : tag.label === 'Undervalued'
       ? `Undervalued. The market is ${gap}% below the sheet.`
       : tag.label === 'No market'
@@ -522,7 +522,8 @@ function InjuryTab({ id, name, pos, team, sleeperTag }: { id: string; name: stri
             <Stepper value={wk} onDec={() => setWk(w => Math.max(first, w - 1))} onInc={() => setWk(w => Math.min(18, w + 1))} />
           </div>
           <div className="row" style={{ gap: 8 }}>
-            <Btn kind="primary" label="Save" onClick={() => save(wk)} style={{ flex: 1, minHeight: 42 }} />
+            {/* the accent only when there is something to save: an override that already says this week is saved */}
+            <Btn kind={o?.returnWeek === wk ? 'secondary' : 'primary'} label={o?.returnWeek === wk ? `Saved: back in week ${wk}` : `Save: back in week ${wk}`} disabled={o?.returnWeek === wk} onClick={() => save(wk)} style={{ flex: 1, minHeight: 42 }} />
             <Btn label="Out for season" onClick={() => save(null)} style={{ flex: 1, minHeight: 42 }} />
           </div>
           {/* Sleeper (or your own override) says he's out, but you know he plays. */}

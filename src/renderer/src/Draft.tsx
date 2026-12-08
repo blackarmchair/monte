@@ -14,7 +14,7 @@ import { buildPositionalRankIndex, gradePicks, gradeTeam, type GradeLetter, type
 import { teamLabel } from './names'
 import { useApp } from './store'
 import { quantileSlot } from './PickOdds'
-import { Btn, Empty, ErrorBox, GradCard, grad, Headshot, HeatChip, Link, Loading, NeedsSheet, Notice, Pills, RING, RING_SOFT, Seg, Stack2, Tag, TeamAvatar, teamColor, useHeat } from './ui'
+import { Btn, Empty, ErrorBox, GradCard, grad, Headshot, HeatChip, Link, Loading, NeedsSheet, Notice, Pills, MINE, RING, Seg, Stack2, Tag, TeamAvatar, teamColor, useHeat } from './ui'
 
 const POSITIONS = ['QB', 'RB', 'WR', 'TE'] as const
 /** A new tier starts where 12+ players sit between two pool players on the sheet's overall board. */
@@ -28,7 +28,7 @@ const PAGE = 150
 const CARDS: CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 8 }
 const CARD_PAD: CSSProperties = { padding: '6px 12px' }
 const LETTERS: GradeLetter[] = ['A+', 'A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'C-', 'D', 'F']
-/** Grade points for the heat scale: C and below read as bad, A+ as fully good. */
+/** Grade points for the heat scale, spread over the whole of it: C sits in the middle, D and F each get their own red, A+ is fully good. */
 const GPA: Record<string, number> = { 'A+': 4.3, A: 4, 'A-': 3.7, 'B+': 3.3, B: 3, 'B-': 2.7, 'C+': 2.3, C: 2, 'C-': 1.7, D: 1, F: 0 }
 
 function whyOf(g: PickGrade): string {
@@ -44,7 +44,7 @@ function GradeChip({ g, big, small }: { g: string | null | undefined; big?: bool
   return (
     <HeatChip
       label={g ?? '–'}
-      colors={g ? heat((GPA[g] - 2) / 2.3) : { bg: 'var(--surf2)', fg: 'var(--mute)' }}
+      colors={g ? heat(GPA[g] / 4.3) : { bg: 'var(--surf2)', fg: 'var(--mute)' }}
       minWidth={big ? 48 : small ? 32 : 38}
       height={big ? 40 : small ? 24 : 32}
       size={big ? 20 : small ? 13 : 15}
@@ -317,7 +317,15 @@ export default function DraftPanel() {
     const tied = others.some(x => LETTERS.indexOf(x.grade.letter!) === mine)
     head = `You graded ${myTeam.grade.letter}, ${tied ? 'tied for ' : ''}#${better + 1} of ${teamGrades.length}.`
     const g = myBest && graded(myBest.pickNo)
-    if (myBest && g) sub = `Best value: ${myBest.name} at ${myBest.label}, sheet ${g.position}${g.userRank}.`
+    // "Best value" only when a pick actually beat its rank; otherwise it is the one that came closest.
+    const diff = g ? g.posPick - g.userRank : 0
+    if (myBest && g)
+      sub =
+        diff > 0
+          ? `Best value: ${myBest.name} at ${myBest.label}, sheet ${g.position}${g.userRank}.`
+          : diff === 0
+          ? `Best pick: ${myBest.name} at ${myBest.label}, right at his sheet rank (${g.position}${g.userRank}).`
+          : `Closest to value: ${myBest.name} at ${myBest.label}, ${-diff} spot${diff === -1 ? '' : 's'} ahead of his sheet rank (${g.position}${g.userRank}).`
   } else if (status === 'pre_draft' && d?.draft.startTime) {
     sub = `Starts ${new Date(d.draft.startTime).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}.`
   }
@@ -337,9 +345,11 @@ export default function DraftPanel() {
       <span style={{ flex: 1 }} />
       {d && !provisional && (
         <>
-          <Tag label={STATUS_LABEL[status]} tone={status === 'drafting' ? 'acc' : status === 'paused' ? 'warn' : 'mid'} />
-          <span className="small mute">{POLL_MS[status] ? `checking every ${POLL_MS[status]! / 1000}s` : sheetName(d.sheet.name, hide)}</span>
-          <Link label={busy ? 'Loading…' : 'Refresh'} onClick={() => load()} disabled={busy} />
+          {/* the draft's pill already says "complete"; a status tag is for one that is live or paused */}
+          {status !== 'complete' && <Tag label={STATUS_LABEL[status]} tone={status === 'drafting' ? 'acc' : status === 'paused' ? 'warn' : 'mid'} />}
+          <span className="small mute" title={`Graded against ${sheetName(d.sheet.name, hide)}`}>
+            {POLL_MS[status] ? `checking every ${POLL_MS[status]! / 1000}s` : 'Grade against'}
+          </span>
           <Seg
             value={pool}
             onChange={setPool}
@@ -348,6 +358,7 @@ export default function DraftPanel() {
               { value: 'all', label: 'All players' },
             ]}
           />
+          <Link label={busy ? 'Loading…' : 'Refresh'} onClick={() => load()} disabled={busy} />
         </>
       )}
     </div>
@@ -409,7 +420,7 @@ export default function DraftPanel() {
                   borderRadius: 6,
                   textAlign: 'left',
                   background: p.rosterId != null ? grad(teamColor(p.rosterId)) : 'var(--surf)',
-                  boxShadow: p.rosterId === myRid ? RING_SOFT : undefined,
+                  boxShadow: p.rosterId === myRid ? MINE : undefined,
                   display: 'flex',
                   flexDirection: 'column',
                   gap: 3,
@@ -596,7 +607,7 @@ export default function DraftPanel() {
           const counts = POSITIONS.map(p => [p, theirs.filter(x => x.pos === p).length] as const).filter(([, n]) => n)
           const line = [counts.map(([p, n]) => `${p} ${n}`).join(' · '), next ? `next ${next.label}` : ''].filter(Boolean).join(' · ')
           return (
-            <div key={rid} className="card stack" style={{ gap: 10, background: grad(teamColor(rid)), boxShadow: rid === myRid ? RING_SOFT : undefined }}>
+            <div key={rid} className="card stack" style={{ gap: 10, background: grad(teamColor(rid)), boxShadow: rid === myRid ? MINE : undefined }}>
               <div className="row" style={{ gap: 10 }}>
                 <TeamAvatar rid={rid} name={teamName(rid)} size={34} src={avatarOf(rid)} />
                 <Stack2 title={`${teamName(rid)}${rid === myRid ? ' (you)' : ''}`} sub={line || 'No picks yet'} size={15} />
@@ -634,7 +645,7 @@ export default function DraftPanel() {
         <GradCard
           key={p.pickNo}
           color={p.rosterId != null ? teamColor(p.rosterId) : null}
-          ring={ring ? RING : p.rosterId === myRid ? RING_SOFT : undefined}
+          ring={ring ? RING : p.rosterId === myRid ? MINE : undefined}
           onClick={() => {
             setSelPick(p.pickNo)
             setSelTeam(null)
@@ -661,6 +672,11 @@ export default function DraftPanel() {
                 {sub}
               </div>
             )}
+            {/* what a grade is, where the grades start rather than under the last card */}
+            <div className="small mute">
+              A grade is how far a player went after (good) or before (a reach) his position rank on your sheet, within the {pool === 'rookies' ? 'rookie' : 'whole-board'} pool.
+              {pool === 'all' ? ' Against the whole board most rookies go early, so grades run low here.' : ''}
+            </div>
           </div>
           {rounds.map(rd => (
             <div key={rd} className="stack" style={{ gap: 8 }}>
@@ -687,8 +703,13 @@ export default function DraftPanel() {
                     minHeight={54}
                     style={CARD_PAD}
                   >
-                    <span className="num mute" style={{ width: 22, fontSize: 14, fontWeight: 700 }}>
-                      {i + 1}
+                    <span className="num mute" style={{ width: 30, fontSize: 14, fontWeight: 700 }}>
+                      {/* teams on the same letter share a place */}
+                      {(() => {
+                        const at = (y: typeof x) => (y.grade.letter ? LETTERS.indexOf(y.grade.letter) : 99)
+                        const place = teamGrades.filter(y => at(y) < at(x)).length + 1
+                        return teamGrades.some(y => y !== x && at(y) === at(x)) ? `T${place}` : place
+                      })()}
                     </span>
                     <TeamAvatar rid={x.rid} name={teamName(x.rid)} size={36} src={avatarOf(x.rid)} />
                     <Stack2 title={teamName(x.rid)} sub={`${x.picks.length} pick${x.picks.length === 1 ? '' : 's'}${x.rid === myRid ? ' · you' : ''}`} />
@@ -698,9 +719,6 @@ export default function DraftPanel() {
               </div>
             )}
           </div>
-          <span className="small mute">
-            Grades: how far a player went past (or ahead of) his position rank on the sheet, within the {pool === 'rookies' ? 'rookie' : 'whole-board'} pool.
-          </span>
         </div>
 
         <div className="sticky stack" style={{ gap: 16 }}>

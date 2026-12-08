@@ -40,6 +40,14 @@ describe('schedule', () => {
     assert.equal(teamSchedule(s, 3)[0].result, 'T')
   })
 
+  it('counts the current week as final once all its NFL games are over', () => {
+    const played = { ...matchups, 3: wk([[1, 4, 88, 91], [2, 3, 70, 60]]) }
+    const s = buildSchedule({ league, rosters, users, season: '2026', currentWeek: 3, matchups: played, currentDone: true })
+    assert.equal(s.weeks[2].state, 'final')
+    assert.equal(s.currentWeek, 3)
+    assert.deepEqual(teamSchedule(s, 1).at(-1), { week: 3, state: 'final', opp: 4, me: 88, them: 91, result: 'L' })
+  })
+
   it('has no current week before the season', () => {
     const s = buildSchedule({ league: { ...league, status: 'pre_draft' }, rosters, users, season: '2027', currentWeek: 10, matchups })
     assert.equal(s.currentWeek, 0)

@@ -143,7 +143,9 @@ export function teamMode(t: { wins: number; losses: number; playoffPct: number |
   if (phase === 'inSeason') {
     if (t.wins === 0 && t.losses >= 4) return { mode: 'rebuild', why: `0-${t.losses}: time to pivot hard` }
     if (t.playoffPct != null) {
-      const pct = `${Math.round(t.playoffPct * 100)}% to make the playoffs`
+      // a rounded 0% or 100% is said in words: a bare "0%" reads as a number that failed to load
+      const whole = Math.round(t.playoffPct * 100)
+      const pct = whole <= 0 ? 'all but out of the playoffs' : whole >= 100 ? 'all but in the playoffs' : `${whole}% to make the playoffs`
       if (t.playoffPct >= CONTEND_PCT) return { mode: 'contend', why: pct }
       if (t.playoffPct <= REBUILD_PCT) return { mode: 'rebuild', why: pct }
       return { mode: 'middle', why: pct }

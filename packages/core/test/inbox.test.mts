@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { connectionItems, irItems, lineupItems, lowestNote, offerItems, orderInbox, waiverItems } from '../src/inbox.ts'
-import { matchupPollMs, type LeagueWeek, type TradeTx } from '../src/leagueWeek.ts'
+import { isFinal, matchupPollMs, winLabel, type LeagueWeek, type MatchSide, type TradeTx } from '../src/leagueWeek.ts'
 import type { Asset } from '../src/tradeMath.ts'
 import type { SSPlayer, SSSlot, StartSitData } from '../src/types.ts'
 
@@ -31,9 +31,17 @@ describe('lineupItems', () => {
     assert.match(i.lead ?? '', /A is in your lineup: Out\. Start B/)
   })
 
-  it('says so when the bench has nobody better', () => {
+  it('says so when the bench has nobody better, as a note with no Fix lineup button', () => {
     const [i] = lineupItems(ss({ slots: [slot({ current: player('a', { startable: false, flag: 'On bye' }) })] }), NOW)
     assert.match(i.detail, /No better option/)
+    assert.equal(i.tone, 'note')
+    assert.equal(i.cta, undefined)
+    assert.match(i.title, /A is in your lineup: On bye/)
+  })
+
+  it('says nothing about a bye once the rest of the lineup has played', () => {
+    const bye = slot({ current: player('a', { startable: false, flag: 'On bye' }) })
+    assert.deepEqual(lineupItems(ss({ slots: [slot({ current: player('c'), locked: true }), bye] }), NOW), [])
   })
 
   it('ignores locked and unsupported slots: nothing can be done there', () => {
@@ -138,6 +146,19 @@ describe('matchupPollMs', () => {
   it('polls slowly until kickoff', () => assert.equal(matchupPollMs(week('done', 'pre')), 300000))
   it('stops when the week is over', () => assert.equal(matchupPollMs(week('done', 'bye', 'empty')), null))
   it('has nothing to poll without data', () => assert.equal(matchupPollMs(null), null))
+})
+
+describe('isFinal and winLabel', () => {
+  const sides = (...states: string[]) => [{ starters: states.map(state => ({ state })) }, { starters: [] }] as unknown as MatchSide[]
+  it('is final once every starter is done, on a bye or an empty slot', () => assert.equal(isFinal(sides('done', 'bye', 'empty')), true))
+  it('is not final with a game on or still to come', () => {
+    assert.equal(isFinal(sides('done', 'live')), false)
+    assert.equal(isFinal(sides('done', 'pre')), false)
+  })
+  it('is not final before anyone has played', () => assert.equal(isFinal(sides('bye', 'empty')), false))
+  it('never words an undecided game as a flat 0% or 100%', () => {
+    assert.deepEqual([0, 0.004, 0.31, 0.996, 1].map(winLabel), ['<1%', '<1%', '31%', '>99%', '>99%'])
+  })
 })
 
 describe('irItems', () => {

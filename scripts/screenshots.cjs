@@ -21,7 +21,6 @@ fs.writeFileSync(
     displayName: 'You',
     lastLeagueId: process.env.SHOTS_LEAGUE,
     ranksFile: process.env.SHOTS_RANKS,
-    theme: 'light',
     hideNames: !showNames,
   }),
 )
@@ -92,9 +91,10 @@ app.on('browser-window-created', (_e, win) => {
 
     try {
       await waitFor(`!!document.querySelector('.nav-item')`, 60000)
-      for (const theme of ['light', 'dark']) {
-        const t = theme === 'light' ? '' : '-dark'
-        if (theme === 'dark') {
+      // Monte is dark only: one pass, and the names carry no theme suffix.
+      for (const theme of ['dark']) {
+        const t = ''
+        if (theme === 'light') {
           await clickIn('.nav-item', 'Settings')
           await sleep(300)
           await tab('Dark')
@@ -150,7 +150,7 @@ app.on('browser-window-created', (_e, win) => {
 
         await go('Picks')
         await shot(`12-pick-odds${t}`)
-        await scrollToText('Projected order')
+        await scrollToText('Most likely order')
         await shot(`13-pick-odds-order${t}`)
 
         await go('Draft', 'Board')
@@ -158,7 +158,7 @@ app.on('browser-window-created', (_e, win) => {
         await go('Draft', 'Teams')
         await shot(`15-draft-teams${t}`)
         await tab('Board')
-        if (theme === 'light') {
+        if (theme === 'dark') {
           await tab('All players')
           await settle()
           await shot('16-draft-all-players')

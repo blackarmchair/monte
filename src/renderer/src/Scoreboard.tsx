@@ -3,7 +3,7 @@
 // of his NFL team's colour), the opponent's starters and the league's other games. Scores come from
 // the league's matchups, and each player's game line from the NFL week's scores.
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { canPlace, hasKickedOff, matchupPollMs, place, type LeagueWeek, type MatchPlayer, type MatchSide } from '@shared/leagueWeek'
+import { canPlace, hasKickedOff, isFinal, matchupPollMs, place, winLabel, type LeagueWeek, type MatchPlayer, type MatchSide } from '@shared/leagueWeek'
 import { teamLabel } from '@shared/names'
 import { gameLine, gamesByTeam, type NflScore } from '@shared/nflLive'
 import type { Result } from '@shared/types'
@@ -56,7 +56,7 @@ export function Scoreboard({ you, them }: { you: BoardSide; them: BoardSide | nu
       <span className="numx" style={{ fontSize: 84 }}>
         {s.score}
       </span>
-      <span className="slab-sub">{[s.win != null ? `${Math.round(s.win * 100)}% to win` : null, s.sub].filter(Boolean).join(' · ')}</span>
+      <span className="slab-sub">{[s.win != null ? `${winLabel(s.win)} to win` : null, s.sub].filter(Boolean).join(' · ')}</span>
     </div>
   )
   return (
@@ -164,11 +164,21 @@ export function PlayerBlock(props: {
   )
 }
 
+/** The numbers on a matchup player's block. Points once his game has started, his projection (grey)
+ *  before it. With nothing to show (a bye, an empty slot, or a finished game he had no part in and no
+ *  projection for) the slot holds a quiet dash and no "proj" label, never a row of zeros. */
+export function sideNumbers(p: MatchPlayer | undefined): { big: string; small: string; dim: boolean } {
+  if (!p || p.state === 'empty' || p.state === 'bye') return { big: '–', small: '', dim: true }
+  if (p.state === 'pre') return { big: p.proj.toFixed(1), small: p.proj > 0 ? 'proj' : '', dim: true }
+  if (p.points === 0 && p.proj === 0) return { big: '–', small: '', dim: true }
+  return { big: p.points.toFixed(1), small: p.proj > 0 ? `proj ${p.proj.toFixed(1)}` : '', dim: false }
+}
+
 /** One of the other side's starters, as the same block: points, or his projection before his game. */
 export function OpponentBlock({ p, games, onOpen, onGame, bench }: { p: MatchPlayer; games: Record<string, NflScore>; onOpen: (id: string, name: string) => void; onGame: (id: string) => void; bench?: boolean }) {
   const empty = p.state === 'empty'
-  const pre = p.state === 'pre' || p.state === 'bye' || empty
   const game = gameLine(p.team, games)
+  const n = sideNumbers(p)
   return (
     <PlayerBlock
       id={empty ? null : p.id}
@@ -184,9 +194,9 @@ export function OpponentBlock({ p, games, onOpen, onGame, bench }: { p: MatchPla
       line={empty ? '' : p.state === 'bye' ? 'Bye week' : game.text}
       live={game.live}
       onLine={!empty && p.state !== 'bye' && game.game ? () => onGame(game.game!.id) : undefined}
-      big={empty ? '—' : pre ? p.proj.toFixed(1) : p.points.toFixed(1)}
-      dimBig={pre}
-      small={pre ? (empty ? '' : 'proj') : `proj ${p.proj.toFixed(1)}`}
+      big={n.big}
+      dimBig={n.dim}
+      small={n.small}
       onClick={empty ? undefined : () => onOpen(p.id, p.name)}
     />
   )
@@ -318,6 +328,7 @@ export function OtherWeek({ head, week }: { head: ReactNode; week: number }) {
   }
 
   const started = !!me && !!opp && hasKickedOff([me, opp])
+  const over = !!me && !!opp && isFinal([me, opp])
   const mineRec = context?.rosters.find(r => r.roster_id === me?.rosterId)
   const oppRec = context?.rosters.find(r => r.roster_id === opp?.rosterId)
   const rec = (r: typeof mineRec) => (r && !future && lw?.week === lw?.currentWeek ? `${r.wins}-${r.losses}` : undefined)
@@ -326,14 +337,14 @@ export function OtherWeek({ head, week }: { head: ReactNode; week: number }) {
   const board =
     me && opp
       ? {
-          you: { name: 'You', record: rec(mineRec), score: (started ? me.points : myProj).toFixed(1), sub: started ? '' : 'projected', win: started || changed ? null : me.winPct },
-          them: { name: oppName, record: rec(oppRec), score: (started ? opp.points : opp.projected).toFixed(1), sub: started ? '' : 'projected', win: started || changed ? null : opp.winPct },
+          you: { name: guest ? (hide ? 'A friend' : guest.name) : 'You', record: rec(mineRec), score: (started ? me.points : myProj).toFixed(1), sub: over ? 'Final' : started ? '' : 'projected', win: started || changed ? null : me.winPct },
+          them: { name: oppName, record: rec(oppRec), score: (started ? opp.points : opp.projected).toFixed(1), sub: over ? 'Final' : started ? '' : 'projected', win: started || changed ? null : opp.winPct },
         }
       : null
   const mineBlock = (p: MatchPlayer | undefined, badge: string, onClick: () => void, state: 'idle' | 'on' | 'cand' | 'dim', benchRow?: boolean) => {
     const empty = !p || p.state === 'empty'
-    const pre = !p || p.state === 'pre' || p.state === 'bye' || empty
     const game = gameLine(p?.team, live.games)
+    const n = sideNumbers(p)
     return (
       <PlayerBlock
         id={empty ? null : p!.id}
@@ -349,9 +360,9 @@ export function OtherWeek({ head, week }: { head: ReactNode; week: number }) {
         line={empty ? (canEdit ? 'Click a bench player to fill it' : '') : p!.state === 'bye' ? 'Bye week' : p!.off ? `${game.text} · ${p!.off}` : game.text}
         live={game.live}
         onLine={!empty && game.game ? () => openGame(game.game!.id) : undefined}
-        big={empty ? '—' : pre ? p!.proj.toFixed(1) : p!.points.toFixed(1)}
-        dimBig={pre}
-        small={pre ? (empty ? '' : 'proj') : `proj ${p!.proj.toFixed(1)}`}
+        big={n.big}
+        dimBig={n.dim}
+        small={n.small}
         cue={state === 'cand' ? (benchRow ? 'Swap in' : 'Put here') : ''}
         onClick={empty && !canEdit ? undefined : !canEdit && p ? () => openPlayer(p.id, p.name) : onClick}
       />
@@ -400,7 +411,7 @@ export function OtherWeek({ head, week }: { head: ReactNode; week: number }) {
             <div className="stack" style={{ gap: 8, paddingRight: 20 }}>
               <div className="row" style={{ gap: 10, minHeight: 40 }}>
                 <TeamAvatar rid={me.rosterId} name="You" size={34} />
-                <span className="title-l">Your lineup</span>
+                <span className="title-l">{guest ? 'Lineup' : 'Your lineup'}</span>
                 {sel && canEdit && <Link label="Cancel" onClick={() => setSel(null)} />}
               </div>
               {now.map((id, i) => {
@@ -410,7 +421,7 @@ export function OtherWeek({ head, week }: { head: ReactNode; week: number }) {
                 return <div key={`s${i}`}>{mineBlock(p, SLOT_SHORT[slots[i]] ?? slots[i] ?? p?.pos ?? '', () => tapSlot(i), on ? 'on' : cand ? 'cand' : sel ? 'dim' : 'idle')}</div>
               })}
               <span className="title-l" style={{ fontSize: 20, color: 'var(--mute)', padding: '14px 0 2px' }}>
-                Your bench
+                {guest ? 'Bench' : 'Your bench'}
               </span>
               {bench.map(p => {
                 const on = p.id === sel
