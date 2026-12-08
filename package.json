@@ -1,6 +1,6 @@
 {
   "name": "monte",
-  "version": "0.9.23",
+  "version": "0.9.24",
   "description": "Dynasty fantasy football desk: pick odds, trade gaps, usage boards",
   "private": true,
   "main": "./out/main/index.js",
