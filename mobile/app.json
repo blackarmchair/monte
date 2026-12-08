@@ -2,10 +2,10 @@
   "expo": {
     "name": "Monte",
     "slug": "monte",
-    "version": "1.7.24",
+    "version": "1.7.25",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "dark",
     "ios": {
       "supportsTablet": true
     },
@@ -17,7 +17,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.blackarmchair.monte",
-      "versionCode": 33
+      "versionCode": 34
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -30,14 +30,10 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/splash-icon.png",
+          "image": "./assets/splash-icon-dark.png",
           "imageWidth": 180,
           "resizeMode": "contain",
-          "backgroundColor": "#f3efe7",
-          "dark": {
-            "image": "./assets/splash-icon-dark.png",
-            "backgroundColor": "#171513"
-          }
+          "backgroundColor": "#0a0a0b"
         }
       ],
       "expo-secure-store",
