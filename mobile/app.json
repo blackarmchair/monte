@@ -2,7 +2,7 @@
   "expo": {
     "name": "Monte",
     "slug": "monte",
-    "version": "1.7.26",
+    "version": "1.7.27",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -17,7 +17,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.blackarmchair.monte",
-      "versionCode": 35
+      "versionCode": 36
     },
     "web": {
       "favicon": "./assets/favicon.png"
