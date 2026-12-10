@@ -13,7 +13,7 @@ import { deadlineNote, MODE_LABEL, PHASE_LINE, type Chain, type Idea, type IdeaD
 import { monte } from '@/lib/monte'
 import { useApp } from '@/lib/store'
 import { assetMeta, marketTag, mineOf, useTrade, type VerdictTone } from '@/lib/trade'
-import { Btn, Card, Check, ErrorBox, Field, GradCard, Headshot, HeatTiles, kfmt, Loading, NeedsSheet, Notice, Pills, Row, Section, Seg, Slider, StatTile, Stack2, T, TeamAvatar, num, signed, useKeyboardHeight, useTopOnFocus } from '@/ui/kit'
+import { Btn, Card, Check, ErrorBox, Field, GradCard, Headshot, HeatTiles, kfmt, Loading, NeedsSheet, Notice, Pills, Row, Section, Slider, Tabs, Tag, StatTile, Stack2, T, TeamAvatar, num, signed, useKeyboardHeight, useTopOnFocus } from '@/ui/kit'
 import { useOverlay } from '@/ui/overlay'
 import { font, heat, nflColor, R, teamColor, useTheme, type Palette } from '@/ui/theme'
 import SleeperConnect from './SleeperConnect'
@@ -69,8 +69,7 @@ export default function Trade() {
         {!res && <Loading label="Pricing every roster…" />}
 
         {d && (
-          <Seg
-            fill
+          <Tabs
             value={tab}
             onChange={setTab}
             options={[
@@ -513,6 +512,7 @@ function IdeasView({ onOpen }: { onOpen: () => void }) {
           {PHASE_LINE[d.phase]}
         </T>
       </Card>
+      <MarketInfluence />
       {(
         [
           ['Sell', ideas.sells, 'Nothing to sell right now: no asset of yours where the market pays more, or the strategy says move on, and a partner says yes.'],
@@ -559,10 +559,57 @@ function IdeasView({ onOpen }: { onOpen: () => void }) {
   )
 }
 
+/**
+ * How this league prices players, saved per league (the same setting as Review's slider). At 100%
+ * the other side of every idea is the market, so ideas hunt for gaps between it and your sheet; at
+ * 0% your league-mates are taken to trade off the sheet too, which leaves the strategy rules, team
+ * needs and the trade block. The ideas are rebuilt when the slider is let go, not while it moves.
+ */
+function MarketInfluence() {
+  const x = useTrade()
+  const [pct, setPct] = useState(Math.round(x.beta * 100))
+  useEffect(() => setPct(Math.round(x.beta * 100)), [x.beta])
+  const source = x.d?.market.source ?? 'KeepTradeCut'
+  return (
+    <Card gap={8}>
+      <Row gap={10}>
+        <T v="bold" size={16} style={{ flexShrink: 1 }}>
+          Market influence
+        </T>
+        <View style={{ flex: 1 }} />
+        <T v="bold" size={16} num>
+          {pct}%
+        </T>
+      </Row>
+      <Slider
+        value={pct}
+        min={0}
+        max={100}
+        step={5}
+        onChange={setPct}
+        onDone={v => {
+          x.setBeta(v / 100)
+          x.commitBeta(v / 100)
+        }}
+      />
+      <T v="small" c="ink2">
+        {pct === 0
+          ? 'This league trades off the sheet, as you do. Ideas come from the strategy rules, team needs and the trade block, with nothing built on the market disagreeing with the sheet.'
+          : pct === 100
+          ? `This league prices players like the market (${source}). Ideas look for where it and your sheet disagree.`
+          : `This league prices players ${pct}% like the market (${source}) and ${100 - pct}% like your sheet.`}
+      </T>
+      <T v="small" c="mute">
+        Set it per league: low where your league-mates use the same sheet, high where they trade off market values. It also prices their side of a trade you build.
+      </T>
+    </Card>
+  )
+}
+
 function IdeaCard({ i, onOpen }: { i: Idea; onOpen: () => void }) {
   const t = useTheme()
   const x = useTrade()
-  const { openPlayer } = useApp()
+  const { openPlayer, onBlock } = useApp()
   const a = i.asset
   const deal = (label: string, dl: IdeaDeal) => (
     <Card
@@ -598,6 +645,7 @@ function IdeaCard({ i, onOpen }: { i: Idea; onOpen: () => void }) {
         <Pressable onPress={a.kind === 'player' ? () => openPlayer(a.id, a.name) : undefined} disabled={a.kind !== 'player'} style={{ flex: 1, minWidth: 0 }}>
           <Stack2 title={assetName(a)} sub={`${assetMeta(a)}${i.kind === 'buy' ? ` · ${x.teamName(a.owner)}` : ''}`} />
         </Pressable>
+        {i.kind === 'buy' && a.kind === 'player' && onBlock(a.id) && <Tag label="Block" tone="acc" />}
         <T v="bold" num>
           {x.num(a)}
         </T>

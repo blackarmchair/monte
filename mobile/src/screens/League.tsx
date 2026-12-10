@@ -5,10 +5,11 @@ import { sheetName } from '@monte/core/names'
 import { useMemo, useState } from 'react'
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 import { useApp } from '@/lib/store'
-import { Btn, ErrorBox, GradCard, HeatChip, Hero, kfmt, Loading, NeedsSheet, Section, Seg, Stack2, T, TeamAvatar, useTopOnFocus } from '@/ui/kit'
+import { Btn, ErrorBox, GradCard, HeatChip, Hero, kfmt, Loading, NeedsSheet, Section, Seg, Stack2, T, Tabs, TeamAvatar, num, useTopOnFocus } from '@/ui/kit'
 import { font, R, rankHeat, ring, teamColor, useTheme } from '@/ui/theme'
 import { Matchups, ThisWeek, Trades } from './LeagueTabs'
 import { Schedule } from './Schedule'
+import { Playoffs } from './Playoffs'
 import { record, thinnest, useOverview, usePullRefresh, type TeamRow } from './overviewLogic'
 import { roomLine, scoutTag } from '@monte/core/scout/view'
 
@@ -28,13 +29,21 @@ export default function League() {
     const owner = rid === context?.myRosterId ? null : context?.rosters.find(x => x.roster_id === rid)?.owner_id
     return owner ? scouts[owner] : undefined
   }
+  // What Sleeper's own standings carry beside the record: points for, and FAAB left (or the waiver order).
+  const standingOf = (rid: number) => {
+    const x = context?.rosters.find(q => q.roster_id === rid)
+    if (!x || x.pf == null) return null
+    return [`PF ${num(x.pf)}`, x.pa ? `PA ${num(x.pa)}` : null, x.faab != null ? `$${x.faab} FAAB` : x.waiverPosition != null ? `Waiver #${x.waiverPosition}` : null].filter(Boolean).join(' · ')
+  }
+  // A team's name wherever it is known: the overview's team name, else the manager's.
+  const teamNameOf = (rid: number) => rows.find(q => q.team.roster_id === rid)?.team.team_name ?? context?.rosters.find(q => q.roster_id === rid)?.display_name ?? `Team #${rid}`
   const room = roomLine((context?.rosters ?? []).flatMap(x => scoutOf(x.roster_id) ?? []))
   const { res, data, rows, n, load, simBusy, simError, runBB } = useOverview()
   const pull = usePullRefresh(load)
   const [sort, setSort] = useState<Sort>('overall')
   const [tab, setTab] = useState<'week' | 'standings' | 'matchups' | 'trades'>('week')
-  // A fifth League tab doesn't fit a phone, so the season schedule sits under Matchups.
-  const [games, setGames] = useState<'week' | 'season'>('week')
+  // A fifth League tab doesn't fit a phone, so the season schedule and the playoff bracket sit under Matchups.
+  const [games, setGames] = useState<'week' | 'season' | 'playoffs'>('week')
   const scroll = useTopOnFocus<ScrollView>()
   const by = sort === 'map' ? 'overall' : sort
   const ordered = useMemo(() => [...rows].sort((a, b) => (a.ranks[by] ?? 99) - (b.ranks[by] ?? 99)), [rows, by])
@@ -52,9 +61,7 @@ export default function League() {
       contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 28, gap: 20 }}
       refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={t.mute} colors={[t.acc]} />}
     >
-      <Seg
-        fill
-        fit
+      <Tabs
         value={tab}
         onChange={setTab}
         options={[
@@ -72,10 +79,11 @@ export default function League() {
           options={[
             { value: 'week', label: 'This week' },
             { value: 'season', label: 'Season' },
+            { value: 'playoffs', label: 'Playoffs' },
           ]}
         />
       )}
-      {tab === 'matchups' && (games === 'week' ? <Matchups /> : <Schedule onMatchups={() => setGames('week')} />)}
+      {tab === 'matchups' && (games === 'week' ? <Matchups /> : games === 'season' ? <Schedule onMatchups={() => setGames('week')} /> : <Playoffs teamName={teamNameOf} />)}
       {tab === 'trades' && <Trades />}
       {tab === 'standings' && myRow && need && (
         <Hero>
@@ -107,7 +115,7 @@ export default function League() {
           )}
           {sort !== 'map' &&
             ordered.map((r, i) => (
-              <TeamCard key={r.team.roster_id} i={i + 1} r={r} n={n} sort={sort} mine={r.team.roster_id === me} tag={scoutTag(scoutOf(r.team.roster_id))} onPress={() => openTeam(r.team.roster_id)} />
+              <TeamCard key={r.team.roster_id} i={i + 1} r={r} n={n} sort={sort} mine={r.team.roster_id === me} tag={scoutTag(scoutOf(r.team.roster_id))} standing={standingOf(r.team.roster_id)} onPress={() => openTeam(r.team.roster_id)} />
             ))}
           {sort === 'map' &&
             (rows.some(r => r.ranks.starter == null) ? (
@@ -125,7 +133,7 @@ export default function League() {
   )
 }
 
-function TeamCard({ i, r, n, sort, mine, tag, onPress }: { i: number; r: TeamRow; n: number; sort: Exclude<Sort, 'map'>; mine: boolean; tag: string | null; onPress: () => void }) {
+function TeamCard({ i, r, n, sort, mine, tag, standing, onPress }: { i: number; r: TeamRow; n: number; sort: Exclude<Sort, 'map'>; mine: boolean; tag: string | null; /** under Record: points for and what's left for waivers */ standing: string | null; onPress: () => void }) {
   const t = useTheme()
   const rank = r.ranks[sort]
   const metric = sort === 'overall' ? kfmt(r.value) : sort === 'starter' ? (r.starterPPG != null ? `${r.starterPPG.toFixed(0)}/wk` : '…') : record(r.team)
@@ -134,14 +142,14 @@ function TeamCard({ i, r, n, sort, mine, tag, onPress }: { i: number; r: TeamRow
       ? `${record(r.team)} · Starters ${r.ranks.starter ? `#${r.ranks.starter}` : '…'}`
       : sort === 'starter'
       ? `${record(r.team)} · Value #${r.ranks.overall}`
-      : `${r.tier?.name ?? 'Tier pending'} · Value #${r.ranks.overall}`
+      : standing ?? `${r.tier?.name ?? 'Tier pending'} · Value #${r.ranks.overall}`
   return (
     <GradCard color={teamColor(r.team.roster_id)} selected={mine} minHeight={72} onPress={onPress} accessibilityLabel={r.team.team_name}>
       <T v="semi" size={14} c="mute" num style={{ width: 20 }}>
         {i}
       </T>
       <TeamAvatar rid={r.team.roster_id} name={r.team.team_name} />
-      <Stack2 title={r.team.team_name} sub={tag ? `${sub} · ${tag}` : sub} />
+      <Stack2 title={r.team.team_name} sub={tag && !(sort === 'record' && standing) ? `${sub} · ${tag}` : sub} />
       <HeatChip label={metric} colors={rankHeat(t, rank, n)} />
     </GradCard>
   )

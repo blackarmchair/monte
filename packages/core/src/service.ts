@@ -59,6 +59,8 @@ import type {
   TradeData,
 } from './types'
 import { userAvatar } from './values'
+import { playerHistory, type PlayerEvent, type SeasonLog } from './playerHistory'
+import { buildPlayoffs, roundWeeks, type Playoffs } from './playoffs'
 import type { Book } from './xlsx'
 
 const SLEEPER = 'https://api.sleeper.app/v1'
@@ -418,6 +420,42 @@ export function createMonteService(host: Host) {
   const marketTradeMem = new Map<string, { at: number; trades: MarketTrade[] }>()
   const newsMem = new Map<string, { at: number; items: NewsItem[] }>()
 
+  // One season of a league's transactions and drafts, for a player's history. A finished season
+  // never changes, so it is read once; the live one is good for two minutes.
+  type SeasonRead = { log: SeasonLog; previous: string | null; settled: boolean }
+  const SEASON_LOG_MS = 2 * 60 * 1000
+  /** How far back a player's history goes: each season is some twenty requests the first time. */
+  const HISTORY_SEASONS = 6
+  const seasonLogs = new Map<string, { at: number; settled: boolean; value: Promise<SeasonRead> }>()
+  function seasonLog(leagueId: string): Promise<SeasonRead> {
+    const hit = seasonLogs.get(leagueId)
+    if (hit && (hit.settled || Date.now() - hit.at < SEASON_LOG_MS)) return hit.value
+    const entry = { at: Date.now(), settled: false, value: null as unknown as Promise<SeasonRead> }
+    entry.value = (async (): Promise<SeasonRead> => {
+      const [league, rosters, users, drafts, byLeg] = await Promise.all([
+        sleeper<any>(`/league/${leagueId}`),
+        sleeper<any[]>(`/league/${leagueId}/rosters`),
+        sleeper<any[]>(`/league/${leagueId}/users`),
+        sleeper<any[]>(`/league/${leagueId}/drafts`).catch(() => [] as any[]),
+        Promise.all(Array.from({ length: 18 }, (_, i) => sleeper<any[]>(`/league/${leagueId}/transactions/${i + 1}`).catch(() => [] as any[]))),
+      ])
+      const picks = await Promise.all((drafts ?? []).map(d => sleeper<any[]>(`/draft/${d.draft_id}/picks`).then(ps => ({ startedAt: Number(d.start_time ?? d.last_picked ?? 0), picks: ps ?? [] }), () => ({ startedAt: 0, picks: [] as any[] }))))
+      const userOf = new Map((users ?? []).map(u => [u.user_id, u]))
+      const teamNames: Record<number, string> = {}
+      for (const r of rosters ?? []) {
+        const u = userOf.get(r.owner_id)
+        teamNames[r.roster_id] = u?.metadata?.team_name || u?.display_name || `Roster ${r.roster_id}`
+      }
+      const previous = league?.previous_league_id && String(league.previous_league_id) !== '0' ? String(league.previous_league_id) : null
+      const settled = league?.status === 'complete'
+      entry.settled = settled
+      return { log: { season: String(league?.season ?? ''), transactions: byLeg.flat(), drafts: picks, teamNames, faab: Number(league?.settings?.waiver_type) === 2 }, previous, settled }
+    })()
+    entry.value.catch(() => seasonLogs.delete(leagueId))
+    seasonLogs.set(leagueId, entry)
+    return entry.value
+  }
+
   /** Sleeper's public GraphQL (scores, plays, news): no session, so nothing here can write. */
   async function sleeperPublic(body: unknown, what: string): Promise<any> {
     const res = await get(SLEEPER_GRAPHQL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
@@ -657,6 +695,49 @@ export function createMonteService(host: Host) {
       return items
     },
 
+    /** The league's playoff bracket and consolation bracket (see playoffs.ts), with each round's
+     *  scores so far. Before the playoffs start it is the bracket as the standings are now. */
+    async leaguePlayoffs(leagueId: string): Promise<Playoffs> {
+      const [league, rosters, winners, losers, state] = await Promise.all([
+        sleeper<any>(`/league/${leagueId}`),
+        sleeper<any[]>(`/league/${leagueId}/rosters`),
+        sleeper<any[]>(`/league/${leagueId}/winners_bracket`).catch(() => [] as any[]),
+        sleeper<any[]>(`/league/${leagueId}/losers_bracket`).catch(() => [] as any[]),
+        sleeper<any>('/state/nfl'),
+      ])
+      // A finished league has played every week; a live one is at the week Sleeper is showing.
+      const week = league?.status === 'complete' ? 18 : Number(state?.display_week || state?.week) || 0
+      const start = Number(league?.settings?.playoff_week_start) || 0
+      const rounds = Math.max(0, ...(winners ?? []).map(g => Number(g?.r) || 0), ...(losers ?? []).map(g => Number(g?.r) || 0))
+      const weeks = start && rounds ? [...new Set(Array.from({ length: rounds }, (_, i) => roundWeeks(start, Number(league?.settings?.playoff_round_type) || 0, i + 1, rounds)).flat())].filter(w => w <= week && w <= 18) : []
+      const points: Record<number, Record<number, number>> = {}
+      await Promise.all(
+        weeks.map(async w => {
+          const ms = (await sleeper<any[]>(`/league/${leagueId}/matchups/${w}`).catch(() => [] as any[])) ?? []
+          points[w] = Object.fromEntries(ms.map(m => [m.roster_id, Number(m.points ?? 0)]))
+        }),
+      )
+      return buildPlayoffs({ league, rosters: rosters ?? [], winners: winners ?? [], losers: losers ?? [], points, week })
+    },
+
+    /** Everything that moved a player in this league (see playerHistory.ts), newest first, back
+     *  through its earlier seasons. An earlier season that can't be read ends the history there. */
+    async playerHistory(leagueId: string, playerId: string): Promise<PlayerEvent[]> {
+      const meta = await playersMeta()
+      const logs: SeasonLog[] = []
+      let id: string | null = leagueId
+      for (let i = 0; id && i < HISTORY_SEASONS; i++) {
+        const read: SeasonRead | null = await seasonLog(id).catch(e => {
+          if (i === 0) throw e
+          return null
+        })
+        if (!read) break
+        logs.push(read.log)
+        id = read.previous
+      }
+      return playerHistory(playerId, logs, meta)
+    },
+
     /** A week of NFL games with their scores as they stand (see nflLive.ts); no `week` = the one
      *  Sleeper is showing. Read fresh every time: the caller polls while a game is live. */
     async nflWeek(week?: number): Promise<NflWeekView> {
@@ -749,6 +830,10 @@ export function createMonteService(host: Host) {
         players: r.players ?? [],
         wins: Number(r.settings?.wins ?? 0),
         losses: Number(r.settings?.losses ?? 0),
+        pf: Number(r.settings?.fpts ?? 0) + Number(r.settings?.fpts_decimal ?? 0) / 100,
+        pa: Number(r.settings?.fpts_against ?? 0) + Number(r.settings?.fpts_against_decimal ?? 0) / 100,
+        faab: faabLeft(league, r),
+        waiverPosition: r.settings?.waiver_position != null ? Number(r.settings.waiver_position) : null,
       }))
       const mine = rosters.find(r => r.owner_id === userId || (r.co_owners ?? []).includes(userId))
       // Before the rookie draft the next draft is this season's; after it, next season's.

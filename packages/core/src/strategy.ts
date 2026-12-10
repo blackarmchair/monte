@@ -88,6 +88,8 @@ export type StrategyCtx = {
   starterLine: Record<string, number>
   /** what scouting says this manager pays over or under the market for an asset (scout/lean.ts) */
   scout?: ScoutDemand
+  /** players their own teams have listed on Sleeper's trade block */
+  block?: string[]
 }
 /** A manager's own lean on an asset, from how they trade in every league they play in. */
 export type ScoutDemand = (a: Asset, rid: number, name: string) => Array<{ text: string; x: number }>
@@ -207,9 +209,13 @@ export function sellReasons(a: Asset, c: StrategyCtx): Reason[] {
   return out
 }
 
+export const BLOCK_RULE = 'On the block'
+
 export function buyReasons(a: Asset, c: StrategyCtx): Reason[] {
   const out: Reason[] = []
   const m = mineOf(a)
+  // Listed by his own team: a reason to ask, though the deal still has to be one you win.
+  if (a.kind === 'player' && c.block?.includes(a.id)) out.push({ rule: BLOCK_RULE, text: 'His team listed him on their trade block in Sleeper, so they’re open to moving him.' })
   if (a.market != null && gapOf(m, a.val))
     out.push({ rule: 'Undervalued', text: `The market is ${Math.round((1 - a.val / Math.max(m, 1)) * 100)}% below the sheet’s value.` })
   if (a.kind === 'pick') {

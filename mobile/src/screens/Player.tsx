@@ -3,31 +3,35 @@
 // headline, Trade (who has him, the one action, who pays, a deal Monte found) and Injury (the
 // override that every model uses). Stats: his NFL team's schedule, then a season's games (this one,
 // or an earlier one from the season pills), points and finish heat-coloured within each column.
-// News: what the outlets Sleeper follows have written about him lately.
+// News: what the outlets Sleeper follows have written about him lately. History: every move that
+// brought him to or from a team in this league.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Claim from './Claim'
-import { Linking, Pressable, ScrollView, Text, View } from 'react-native'
+import { Linking, ScrollView, Text, View } from 'react-native'
 import { Image } from 'expo-image'
 import { useLocalSearchParams } from 'expo-router'
 import { gameTable } from '@monte/core/gameLog'
 import type { MarketTrade } from '@monte/core/marketTrades'
 import { shortDate } from '@monte/core/nflSchedule'
 import { newsAge, type NewsItem } from '@monte/core/playerNews'
+import { eventDetail, eventTitle, type PlayerEvent } from '@monte/core/playerHistory'
+import { teamLabel } from '@monte/core/names'
 import { injuryLabel, isAvailableOverride, isCurrentInjury } from '@monte/core/injuries'
 import { tepBoardFor, boardRankFor, boardRankLabel, type GameLog, type ManualInjury, type PlayerInfo, type Result } from '@monte/core/types'
 import { monte } from '@/lib/monte'
 import { useApp } from '@/lib/store'
 import { marketTag, mineOf, useAddToTrade, useTrade, verdictText } from '@/lib/trade'
 import AppHeader from '@/ui/AppHeader'
-import { Btn, Card, ErrorBox, Fold, headshotUrl, Loading, Pills, Row, StatTile, Stepper, T, Tag, num } from '@/ui/kit'
+import { Btn, Card, ErrorBox, Fold, headshotUrl, Loading, Pills, Row, StatTile, Stepper, T, Tabs, Tag, num } from '@/ui/kit'
 import { useOverlay } from '@/ui/overlay'
 import { font, heat, heroGrad, nflColor, R, ring, useTheme } from '@/ui/theme'
 
-type Tab = 'overview' | 'stats' | 'news'
-const TABS: Array<[Tab, string]> = [
-  ['overview', 'Overview'],
-  ['stats', 'Stats'],
-  ['news', 'News'],
+type Tab = 'overview' | 'stats' | 'news' | 'history'
+const TABS: Array<{ value: Tab; label: string }> = [
+  { value: 'overview', label: 'Overview' },
+  { value: 'stats', label: 'Stats' },
+  { value: 'news', label: 'News' },
+  { value: 'history', label: 'History' },
 ]
 /** A headline this recent is worth a line on Overview. */
 const FRESH_NEWS_MS = 7 * 24 * 3600 * 1000
@@ -144,16 +148,8 @@ function PlayerBody({ id, fallbackName, onPast }: { id: string; fallbackName: st
       {/* Sticky child: React Native moves this View's style onto its own wrapper and gives the
           child a plain fill, so the row direction has to live on an inner View or the tabs stack. */}
       <View style={{ backgroundColor: t.bg }}>
-        <View style={{ flexDirection: 'row', paddingTop: 10, paddingHorizontal: 16 }}>
-          {TABS.map(([k, label]) => {
-            const on = tab === k
-            return (
-              <Pressable key={k} onPress={() => setTab(k)} accessibilityRole="tab" accessibilityState={{ selected: on }} style={{ flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center' }}>
-                <Text style={{ fontFamily: font.sansSemi, fontSize: 15, color: on ? t.ink : t.mute }}>{label}</Text>
-                <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: on ? 3 : 1, backgroundColor: on ? t.acc : t.surf2 }} />
-              </Pressable>
-            )
-          })}
+        <View style={{ paddingTop: 10, paddingHorizontal: 16 }}>
+          <Tabs value={tab} onChange={setTab} options={TABS} />
         </View>
       </View>
 
@@ -185,8 +181,68 @@ function PlayerBody({ id, fallbackName, onPast }: { id: string; fallbackName: st
             </>
           ))}
         {tab === 'news' && <NewsTab news={news} name={name} onRefresh={refreshNews} />}
+        {tab === 'history' && <HistoryTab id={id} name={name} />}
       </View>
     </ScrollView>
+  )
+}
+
+const eventDay = (ms: number) => new Date(ms).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })
+const EVENT_KIND: Record<PlayerEvent['kind'], string> = { draft: 'Draft', trade: 'Trade', waiver: 'Waivers', free_agent: 'Free agency', commissioner: 'Commissioner' }
+
+/** History: every draft pick, trade, claim, add and drop that moved him in this league, newest
+ *  first, a season at a time. Read when the tab is first opened. */
+function HistoryTab({ id, name }: { id: string; name: string }) {
+  const { context, hide } = useApp()
+  const leagueId = context?.league.league_id
+  const [res, setRes] = useState<Result<PlayerEvent[]> | null>(null)
+  const load = () => {
+    if (!leagueId) return
+    setRes(null)
+    void monte.playerHistory(leagueId, id).then(setRes)
+  }
+  useEffect(load, [leagueId, id]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!leagueId) return <T c="mute">Open a league to see his history in it.</T>
+  if (!res) return <Loading label="Reading the league’s moves, season by season…" />
+  if (!res.ok) return <ErrorBox message={res.error} onRetry={load} />
+  const events = res.value
+  if (!events.length)
+    return (
+      <Card>
+        <T c="mute" size={14}>
+          Nothing on record: {name} hasn’t been drafted, traded, added or dropped in this league in the seasons Sleeper keeps.
+        </T>
+      </Card>
+    )
+  // A slot can change hands between seasons, so each event names the team as it was then.
+  const teamName = (x: { rosterId: number; name: string }) => (hide ? teamLabel(x.rosterId) : x.name)
+  const seasons = [...new Set(events.map(e => e.season))]
+  return (
+    <View style={{ gap: 8 }}>
+      {seasons.map(season => [
+        <SectionLabel key={season}>{`${season} season`}</SectionLabel>,
+        ...events
+          .filter(e => e.season === season)
+          .map(e => {
+            const detail = eventDetail(e, teamName)
+            return (
+              <Card key={`${season}${e.id}`} gap={2} pad={14}>
+                <T v="small" c="mute">
+                  {[e.at ? eventDay(e.at) : null, EVENT_KIND[e.kind]].filter(Boolean).join(' · ')}
+                </T>
+                <T v="bold" size={16}>
+                  {eventTitle(e, teamName)}
+                </T>
+                {!!detail && (
+                  <T v="small" c="ink2">
+                    {detail}
+                  </T>
+                )}
+              </Card>
+            )
+          }),
+      ])}
+    </View>
   )
 }
 

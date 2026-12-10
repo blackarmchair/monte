@@ -139,3 +139,11 @@ describe('IR and roster on the desk', () => {
   })
   it('has no IR picture in a league without IR', () => assert.equal(desk({ roster: { ...roster, reserve: [] } }).ir, null))
 })
+
+describe('the season’s moves', () => {
+  it('keeps the newest eight as recent and the rest as earlier, newest first', () => {
+    const d = desk({ transactions: Array.from({ length: 11 }, (_, i) => waiver({ transaction_id: `M${i}`, status_updated: days(i) })) })
+    assert.deepEqual(d.recent.map(m => m.id), ['M0', 'M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7'])
+    assert.deepEqual(d.earlier.map(m => m.id), ['M8', 'M9', 'M10'])
+  })
+})

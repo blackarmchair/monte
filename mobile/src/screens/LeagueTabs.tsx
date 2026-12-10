@@ -19,7 +19,7 @@ import { useAppUpdate } from '@/lib/appUpdate'
 import { monte } from '@/lib/monte'
 import { useApp } from '@/lib/store'
 import { useTrade } from '@/lib/trade'
-import { Btn, Card, ErrorBox, Field, GradCard, Headshot, HeatChip, Hero, Loading, Notice, ORD, Row, Section, Stack2, StatTile, T, Tag, TeamAvatar } from '@/ui/kit'
+import { Btn, Card, ErrorBox, Field, Fold, GradCard, Headshot, HeatChip, Hero, Loading, Notice, ORD, Row, Section, Stack2, StatTile, T, Tag, TeamAvatar } from '@/ui/kit'
 import { useOverlay } from '@/ui/overlay'
 import { nflColor, R, rankHeat, ring, teamColor, useTheme } from '@/ui/theme'
 import { BasisLine, ProjCompare } from './ProjCompare'
@@ -289,6 +289,16 @@ function WaiverBlock({ desk, onChanged }: { desk: WaiverDesk; onChanged: () => v
   const x = useTrade()
   const neutral = { bg: t.surf2, fg: t.ink }
   const bidOf = (m: WaiverMove) => (m.kind === 'free_agent' ? 'FA' : desk.faab ? `$${m.bid}` : 'Claim')
+  const moveCard = (m: WaiverMove) => {
+    const who = m.adds[0] ?? m.drops[0]
+    return (
+      <GradCard key={m.id} color={m.rosterId != null ? teamColor(m.rosterId) : null} minHeight={58} onPress={who ? () => openPlayer(who.id, who.name) : undefined} accessibilityLabel={moveTitle(m)}>
+        <MoveFaces move={m} teamName={m.rosterId != null ? x.teamName(m.rosterId) : ''} />
+        <Stack2 title={moveTitle(m)} sub={[m.rosterId != null ? x.teamName(m.rosterId) : '', moveDrop(m), shortDate(m.at)].filter(Boolean).join(' · ')} size={15} />
+        <HeatChip label={bidOf(m)} colors={neutral} height={30} size={14} minWidth={48} />
+      </GradCard>
+    )
+  }
   return (
     <View style={{ gap: 8 }}>
       <Section title="Waivers" />
@@ -314,13 +324,13 @@ function WaiverBlock({ desk, onChanged }: { desk: WaiverDesk; onChanged: () => v
       {desk.recent.length > 0 && (
         <View style={{ gap: 8, paddingTop: 8 }}>
           <T v="label">Recent moves</T>
-          {desk.recent.map(m => (
-            <GradCard key={m.id} color={m.rosterId != null ? teamColor(m.rosterId) : null} minHeight={58} onPress={m.adds[0] ? () => openPlayer(m.adds[0].id, m.adds[0].name) : undefined} accessibilityLabel={moveTitle(m)}>
-              <MoveFaces move={m} teamName={m.rosterId != null ? x.teamName(m.rosterId) : ''} />
-              <Stack2 title={moveTitle(m)} sub={[m.rosterId != null ? x.teamName(m.rosterId) : '', moveDrop(m)].filter(Boolean).join(' · ')} size={15} />
-              <HeatChip label={bidOf(m)} colors={neutral} height={30} size={14} minWidth={48} />
-            </GradCard>
-          ))}
+          {desk.recent.map(moveCard)}
+          {/* The rest of the season's adds and drops, shut until asked for: Sleeper's transactions list. */}
+          {(desk.earlier ?? []).length > 0 && (
+            <Fold title="Earlier this season" count={desk.earlier.length}>
+              {desk.earlier.map(moveCard)}
+            </Fold>
+          )}
         </View>
       )}
     </View>

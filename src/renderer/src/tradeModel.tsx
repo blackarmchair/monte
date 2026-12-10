@@ -261,6 +261,7 @@ export function TradeProvider({ children }: { children: ReactNode }) {
           spotCost: d.spotCost,
           starterLine: d.starterLine,
           scout,
+          block: context?.block,
         })
 
   const counterOffer = (tx: TradeTx) => {

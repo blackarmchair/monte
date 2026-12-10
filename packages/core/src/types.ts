@@ -184,6 +184,13 @@ export type RosterInfo = {
   players: string[]
   wins: number
   losses: number
+  /** points for and against this season; absent on a context built before these were read */
+  pf?: number
+  pa?: number
+  /** FAAB left; null in a league with no budget */
+  faab?: number | null
+  /** place in the waiver order; null when Sleeper gives none */
+  waiverPosition?: number | null
 }
 
 export type OwnedPick = {

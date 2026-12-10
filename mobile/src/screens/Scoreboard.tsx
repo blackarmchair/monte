@@ -235,7 +235,7 @@ function Half({ p, right, games, bench }: { p: MatchPlayer | undefined; right?: 
       {/* His game in a few characters; a tap on it opens the game. */}
       <Pressable onPress={() => game && openGame(game)} disabled={!game} hitSlop={{ top: 4, bottom: 10, left: 6, right: 6 }} accessibilityRole="link" accessibilityHint="Opens the game">
         <T size={11} color={p?.state === 'live' ? t.acc : t.mute} lines={1} v="smallSemi">
-          {p && !empty ? [bench ? p.pos : '', bench ? p.off ?? '' : '', gameShort(p.team, p.state, games)].filter(Boolean).join(' · ') : ''}
+          {p && !empty ? [bench ? p.pos : '', gameShort(p.team, p.state, games)].filter(Boolean).join(' · ') : ''}
         </T>
       </Pressable>
     </View>
@@ -253,6 +253,13 @@ function Half({ p, right, games, bench }: { p: MatchPlayer | undefined; right?: 
     </Pressable>
   )
 }
+
+/** Where a player who isn't starting sits (`off` on the matchup read): the bench has none. */
+const BENCH_SECTIONS: Array<{ title: string; off: MatchPlayer['off'] }> = [
+  { title: 'Bench', off: undefined },
+  { title: 'IR', off: 'IR' },
+  { title: 'Taxi', off: 'Taxi' },
+]
 
 /** My team › Matchup: the league's games, yours as the board, then starter against starter. */
 const SLOT_SHORT: Record<string, string> = { SUPER_FLEX: 'SF', FLEX: 'FLX', REC_FLEX: 'FLX', WRRB_FLEX: 'FLX', IDP_FLEX: 'IDP' }
@@ -378,11 +385,17 @@ function FutureLineup({ lw, me, games, week, onDone }: { lw: LeagueWeek; me: Mat
         const cand = !on && !!selP && canPlace(rule, selP, i)
         return <View key={`s${i}`}>{block(p, SLOT_SHORT[slots[i]] ?? slots[i] ?? p?.pos ?? '', () => tapSlot(i), on ? 'on' : cand ? 'cand' : sel ? 'dim' : 'idle')}</View>
       })}
-      <Section title="Bench" style={{ paddingTop: 10, paddingBottom: 2 }} />
-      {bench.map(p => {
-        const on = p.id === sel
-        const cand = !on && from >= 0 && canPlace(rule, p, from)
-        return <View key={p.id}>{block(p, p.off === 'Taxi' ? 'TX' : p.off ?? p.pos, () => tapBench(p), on ? 'on' : cand ? 'cand' : sel ? 'dim' : 'idle', true)}</View>
+      {BENCH_SECTIONS.map(({ title, off }) => {
+        const group = bench.filter(p => p.off === off)
+        if (!group.length) return null
+        return [
+          <Section key={title} title={title} style={{ paddingTop: 10, paddingBottom: 2 }} />,
+          ...group.map(p => {
+            const on = p.id === sel
+            const cand = !on && from >= 0 && canPlace(rule, p, from)
+            return <View key={p.id}>{block(p, p.off === 'Taxi' ? 'TX' : p.off ?? p.pos, () => tapBench(p), on ? 'on' : cand ? 'cand' : sel ? 'dim' : 'idle', true)}</View>
+          }),
+        ]
       })}
     </View>
   )
@@ -539,14 +552,23 @@ export default function MatchupView() {
               <Half p={opp.starters[i]} right games={games} />
             </View>
           ))}
-          {Math.max(me.bench?.length ?? 0, opp.bench?.length ?? 0) > 0 && <Section title="Bench" style={{ paddingTop: 10, paddingBottom: 2 }} />}
-          {Array.from({ length: Math.max(me.bench?.length ?? 0, opp.bench?.length ?? 0) }, (_, i) => (
-            <View key={`b${i}`} style={{ flexDirection: 'row', alignItems: 'stretch', height: 56, borderRadius: R.card, backgroundColor: t.surf, overflow: 'hidden' }}>
-              {me.bench?.[i] ? <Half p={me.bench[i]} games={games} bench /> : <View style={{ flex: 1 }} />}
-              <View style={{ width: 2, backgroundColor: t.bg }} />
-              {opp.bench?.[i] ? <Half p={opp.bench[i]} right games={games} bench /> : <View style={{ flex: 1 }} />}
-            </View>
-          ))}
+          {/* Everyone not starting, in the three places Sleeper keeps them: the bench, IR and the taxi squad. */}
+          {BENCH_SECTIONS.map(({ title, off }) => {
+            const mine = (me.bench ?? []).filter(p => p.off === off)
+            const theirs = (opp.bench ?? []).filter(p => p.off === off)
+            const n = Math.max(mine.length, theirs.length)
+            if (!n) return null
+            return [
+              <Section key={title} title={title} style={{ paddingTop: 10, paddingBottom: 2 }} />,
+              ...Array.from({ length: n }, (_, i) => (
+                <View key={`${title}${i}`} style={{ flexDirection: 'row', alignItems: 'stretch', height: 56, borderRadius: R.card, backgroundColor: t.surf, overflow: 'hidden' }}>
+                  {mine[i] ? <Half p={mine[i]} games={games} bench /> : <View style={{ flex: 1 }} />}
+                  <View style={{ width: 2, backgroundColor: t.bg }} />
+                  {theirs[i] ? <Half p={theirs[i]} right games={games} bench /> : <View style={{ flex: 1 }} />}
+                </View>
+              )),
+            ]
+          })}
           <T v="small" c="mute" style={{ paddingTop: 6 }}>
             Points are Sleeper’s, read every minute while a game is on. A grey number is a projection for a game not yet played; a dash is a bye, or a player who didn’t take part.
           </T>

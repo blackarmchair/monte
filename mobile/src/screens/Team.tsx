@@ -14,7 +14,7 @@ import { ScrollView, Text, View } from 'react-native'
 import { useLocalSearchParams } from 'expo-router'
 import { useApp, type MyTeamTab } from '@/lib/store'
 import AppHeader from '@/ui/AppHeader'
-import { Btn, Card, Choice, ErrorBox, GradCard, Headshot, HeatChip, HeatTiles, Loading, NeedsSheet, ORD, Pills, Screen, Section, Seg, Stack2, T, Tag, TeamAvatar, num } from '@/ui/kit'
+import { Btn, Card, Choice, ErrorBox, GradCard, Headshot, HeatChip, HeatTiles, Loading, NeedsSheet, ORD, Pills, Screen, Section, Seg, Stack2, T, Tabs, Tag, TeamAvatar, num } from '@/ui/kit'
 import { lineupSections, OWN_ROSTER_VIEWS, ROSTER_SORT, ROSTER_VIEWS, rosterViewFor, type LineupRow, type RosterView } from '@monte/core/rosterSort'
 import { ovFigure, type OvPlayer } from '@monte/core/types'
 import { alpha, font, grad, nflColor, R, rankHeat, teamColor, useTheme } from '@/ui/theme'
@@ -69,14 +69,7 @@ export function MyTeam() {
     <View style={{ flex: 1, backgroundColor: t.bg }}>
       {/* Six tabs don't fit a narrow phone: the row scrolls sideways there. */}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 16, paddingTop: 4, paddingBottom: 8 }}>
-        <Seg
-          fill
-          fit
-          value={top}
-          onChange={setMyTeamTab}
-          style={{ flexGrow: 1 }}
-          options={[{ value: 'matchup' as const, label: 'Matchup' }, ...TEAM_TABS]}
-        />
+        <Tabs value={top} onChange={setMyTeamTab} style={{ flexGrow: 1 }} options={[{ value: 'matchup' as const, label: 'Matchup' }, ...TEAM_TABS]} />
       </ScrollView>
       {context && rid == null ? (
         <Screen>
@@ -140,12 +133,13 @@ function TeamBody({ row, rows, n, load, tab: fixed }: { row: TeamRow; rows: Team
     { k: 'Picks', v: `#${row.ranks.picks}`, colors: rankHeat(t, row.ranks.picks, n) },
   ]
   // Schedule and Scouting get the summary as a short strip, so their own content starts near the top.
-  const strip = top === 'schedule' || top === 'scouting'
+  // So does your own Roster: the list is the point there, and the verdict stays a tab away on Mix.
+  const strip = top === 'schedule' || top === 'scouting' || (top === 'roster' && !!fixed)
 
   return (
     <Screen pad={false} gap={14} onRefresh={pull.onRefresh} refreshing={pull.refreshing}>
       {/* On another team's page the tabs sit on top, so they stay put when the summary under them changes size. */}
-      {!fixed && <Seg fill fit value={top} onChange={setTop} style={{ marginHorizontal: 16 }} options={TEAM_TABS} />}
+      {!fixed && <Tabs value={top} onChange={setTop} style={{ marginHorizontal: 16 }} options={TEAM_TABS} />}
       {strip && (
         <View style={[{ marginHorizontal: 16, paddingVertical: 10, paddingHorizontal: 12, borderRadius: R.hero, gap: 8 }, grad(t, teamColor(team.roster_id))]}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -283,8 +277,21 @@ function TeamBody({ row, rows, n, load, tab: fixed }: { row: TeamRow; rows: Team
   )
 }
 
-const playerSub = (x: OvPlayer, showPos: boolean, showStarter: boolean) =>
-  [showPos ? x.pos : null, x.team, x.age, showStarter && x.starter ? 'Starter' : null].filter(v => v != null && v !== '').join(' · ')
+/** A roster card's second line: team and age, his place at his position on the sheet (unless the
+ * figure on the right is already that rank), what he scores a game, and a bye. Starter comes last,
+ * so it is what a narrow phone cuts off. */
+const playerSub = (x: OvPlayer, showPos: boolean, showStarter: boolean, rankShown = false) =>
+  [
+    showPos && (rankShown || !x.posRank) ? x.pos : null,
+    x.team,
+    x.age,
+    !rankShown && x.posRank ? `${x.pos}${x.posRank}` : null,
+    x.ppg != null ? `${x.ppg.toFixed(1)}/g` : null,
+    x.bye ? 'Bye' : null,
+    showStarter && x.starter ? 'Starter' : null,
+  ]
+    .filter(v => v != null && v !== '')
+    .join(' · ')
 
 /** Players already in position order, cut into [position, players] runs. */
 const byPosGroup = (ps: OvPlayer[]) =>
@@ -321,7 +328,7 @@ function PlayerCard({ x, showPos, block, onOpen }: { x: OvPlayer; showPos: boole
   return (
     <GradCard color={nflColor(t, x.team)} onPress={() => onOpen(x.id, x.name)} accessibilityLabel={x.name}>
       <Headshot id={x.id} name={x.name} />
-      <Stack2 title={x.name} sub={playerSub(x, showPos, true)} />
+      <Stack2 title={x.name} sub={playerSub(x, showPos, true, settings?.valueDisplay === 'sheet')} />
       {block && <Tag label="Block" tone="acc" />}
       {tag && <Tag label={tag.label} tone={tag.tone} />}
       <Figure text={ovFigure(x, settings?.valueDisplay, num)} />
@@ -352,7 +359,7 @@ function SlotCard({ row, starter, block, onOpen }: { row: LineupRow; starter: bo
       {x ? (
         <>
           <Headshot id={x.id} name={x.name} size={40} />
-          <Stack2 title={x.name} sub={playerSub(x, starter, false)} />
+          <Stack2 title={x.name} sub={playerSub(x, starter, false, settings?.valueDisplay === 'sheet')} />
           {block && <Tag label="Block" tone="acc" />}
           {shown && <Tag label={shown.label} tone={shown.tone} />}
           <Figure text={ovFigure(x, settings?.valueDisplay, num)} />

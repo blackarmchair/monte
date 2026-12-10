@@ -15,7 +15,7 @@ import { marketTag, mineOf, useAddToTrade, useTrade } from '@/lib/trade'
 import { Icon } from '@/ui/icons'
 import { About, ErrorBox, Field, Headshot, HeatChip, kfmt, Loading, NeedsSheet, Pills, Seg, Stack2, T, Tag, useTopOnFocus } from '@/ui/kit'
 import { useOverlay } from '@/ui/overlay'
-import { font, nflColor, R, useTheme } from '@/ui/theme'
+import { font, nflColor, R, ring, useTheme } from '@/ui/theme'
 
 const ACTION_W = 112
 
@@ -211,8 +211,8 @@ export default function Players() {
           {(usage ? ['All', 'WR', 'TE'] : ['All', 'QB', 'RB', 'WR', 'TE']).map(v => {
             const on = ui.pos === v
             return (
-              <Pressable key={v} onPress={() => set({ pos: v as PlayersUi['pos'] })} accessibilityRole="button" accessibilityState={{ selected: on }} style={{ flex: 1, minHeight: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 6, backgroundColor: on ? t.ink : t.surf }}>
-                <Text style={{ fontFamily: font.sansSemi, fontSize: 14, color: on ? t.bg : t.ink2 }}>{v}</Text>
+              <Pressable key={v} onPress={() => set({ pos: v as PlayersUi['pos'] })} accessibilityRole="button" accessibilityState={{ selected: on }} style={[{ flex: 1, minHeight: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 6, backgroundColor: on ? t.accTint : t.surf }, on && ring(t, true)]}>
+                <Text style={{ fontFamily: font.sansSemi, fontSize: 14, color: on ? t.ink : t.ink2 }}>{v}</Text>
               </Pressable>
             )
           })}

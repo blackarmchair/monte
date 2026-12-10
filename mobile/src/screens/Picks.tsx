@@ -1,7 +1,7 @@
 // Picks: where your picks land (Pick odds) and how the rookie draft went (Draft).
 import { ScrollView } from 'react-native'
 import { useApp } from '@/lib/store'
-import { Seg, useTopOnFocus } from '@/ui/kit'
+import { Tabs, useTopOnFocus } from '@/ui/kit'
 import { useTheme } from '@/ui/theme'
 import DraftPanel from './Draft'
 import PickOdds from './PickOdds'
@@ -17,8 +17,7 @@ export default function Picks() {
       contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 28, gap: 16 }}
       keyboardShouldPersistTaps="handled"
     >
-      <Seg
-        fill
+      <Tabs
         value={picksSeg}
         onChange={v => {
           setPicksSeg(v)

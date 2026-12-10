@@ -175,6 +175,8 @@ export const monte = {
   draft: (leagueId: string, userId: string, draftId?: string) => toResult(() => service.draft(leagueId, userId, draftId)),
   leagueWeek: (leagueId: string, week?: number) => toResult(() => service.leagueWeek(leagueId, week)),
   leagueSchedule: (leagueId: string) => toResult(() => service.leagueSchedule(leagueId)),
+  /** the playoff bracket and the consolation bracket, with each round's scores so far */
+  leaguePlayoffs: (leagueId: string) => toResult(() => service.leaguePlayoffs(leagueId)),
   leagueTrades: (leagueId: string) => toResult(async () => guestNote(await service.leagueTrades(leagueId, await readerToken()), guestOpen, GUEST_NOTES.offers)),
   draftPicks: (draftId: string) => toResult(() => service.draftPicks(draftId)),
   searchPlayers: (query: string) => toResult(() => service.searchPlayers(query)),
@@ -185,6 +187,8 @@ export const monte = {
   scout: (userId: string, refresh?: boolean) => toResult(() => service.scout(userId, refresh)),
   marketTrades: (playerId: string, superflex: boolean) => toResult(() => service.marketTrades(playerId, superflex)),
   playerNews: (playerId: string, refresh?: boolean) => toResult(() => service.playerNews(playerId, refresh)),
+  /** everything that moved a player in this league, newest first, back through its earlier seasons */
+  playerHistory: (leagueId: string, playerId: string) => toResult(() => service.playerHistory(leagueId, playerId)),
   nflWeek: (week?: number) => toResult(() => service.nflWeek(week)),
   nflGame: (leagueId: string, gameId: string) => toResult(() => service.nflGame(leagueId, gameId)),
   waiverDesk: (leagueId: string, userId: string) => toResult(async () => guestNote(await service.waiverDesk(leagueId, userId, await readerToken()), guestOpen, GUEST_NOTES.claims)),

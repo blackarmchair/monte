@@ -30,6 +30,8 @@ export type WaiverDesk = {
   pendingNote: string | null
   /** completed moves, newest first */
   recent: WaiverMove[]
+  /** the season's completed moves before those, newest first */
+  earlier: WaiverMove[]
   /** players dropped recently enough that they're likely still on waivers */
   likelyOnWaivers: string[]
   /** your IR against the league's rules; null when the league has no IR or you have no team */
@@ -89,6 +91,8 @@ const playerOf = (id: string, meta: Record<string, any>): IrPlayer => ({ id, nam
 const FAAB_TYPE = 2
 const DAY_MS = 86400000
 const RECENT_LIMIT = 8
+/** How many of the season's older moves are kept for the full list. */
+const EARLIER_LIMIT = 150
 /** Sleeper's own waiver wait is at least this, on top of any time to the next run. */
 const MIN_CLEAR_DAYS = 1
 
@@ -158,6 +162,8 @@ export function buildWaiverDesk(o: {
     }
   }
 
+  const moves = done.map(t => toMove(t, o.meta)).sort((a, b) => b.at - a.at)
+
   return {
     faab,
     priority: faab ? null : o.roster?.settings?.waiver_position != null ? Number(o.roster.settings.waiver_position) : null,
@@ -166,10 +172,8 @@ export function buildWaiverDesk(o: {
     bids: paid.length ? { count: paid.length, median, high: paid[paid.length - 1] } : null,
     pending: o.pending ? o.pending.map(t => toMove(t, o.meta)).sort((a, b) => b.at - a.at) : null,
     pendingNote: o.pendingNote,
-    recent: done
-      .map(t => toMove(t, o.meta))
-      .sort((a, b) => b.at - a.at)
-      .slice(0, RECENT_LIMIT),
+    recent: moves.slice(0, RECENT_LIMIT),
+    earlier: moves.slice(RECENT_LIMIT, RECENT_LIMIT + EARLIER_LIMIT),
     likelyOnWaivers: [...dropped].filter(([, at]) => now - at < clearMs).map(([id]) => id),
     ir: o.roster ? irPicture(o.league, o.roster, o.meta) : null,
     roster: o.roster ? activeRoster(o.league, o.roster, o.meta) : null,

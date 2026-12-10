@@ -257,6 +257,36 @@ export function Stack2(props: { title: ReactNode; sub?: ReactNode; size?: number
 }
 
 // ---- controls -----------------------------------------------------------------------------
+// Three levels, each with its own look so a stack of them reads as a hierarchy: Tabs (words on a
+// rule) are a screen's sections, Seg (blocks) is a mode within one, Pills (tinted chips) filter a list.
+
+/** A screen's sections: condensed capitals on a rule, the chosen one underlined in the accent. */
+export function Tabs<V extends string>(props: { value: V; options: Array<{ value: V; label: string }>; onChange: (v: V) => void; style?: StyleProp<ViewStyle> }) {
+  const t = useTheme()
+  return (
+    <View style={[{ flexDirection: 'row', alignSelf: 'stretch' }, props.style]}>
+      {props.options.map(o => {
+        const on = o.value === props.value
+        return (
+          <Pressable
+            key={o.value}
+            onPress={() => props.onChange(o.value)}
+            accessibilityRole="tab"
+            accessibilityLabel={o.label}
+            accessibilityState={{ selected: on }}
+            style={{ flexGrow: 1, minHeight: 44, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center' }}
+          >
+            <Text numberOfLines={1} style={{ fontFamily: font.cond, textTransform: 'uppercase', letterSpacing: 0.4, fontSize: 16, color: on ? t.ink : t.mute }}>
+              {o.label}
+            </Text>
+            <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: on ? 3 : 1, backgroundColor: on ? t.acc : t.surf2 }} />
+          </Pressable>
+        )
+      })}
+    </View>
+  )
+}
+
 /** Segmented control: a row of blocks, the chosen one ink. `fill` spreads it out. */
 export function Seg<V extends string | number>(props: {
   value: V
@@ -301,7 +331,7 @@ export function Seg<V extends string | number>(props: {
   )
 }
 
-/** Round filter pills; the chosen one is ink. Scrolls sideways unless `bare`. */
+/** Filter chips; the chosen one is tinted in the accent. Scrolls sideways unless `bare`. */
 export function Pills<V extends string>(props: {
   value: V
   options: Array<{ value: V; label: string }>
@@ -333,10 +363,12 @@ export function Pills<V extends string>(props: {
           alignItems: 'center',
           justifyContent: 'center',
           borderRadius: 6,
-          backgroundColor: on ? t.ink : props.track ?? t.surf,
+          backgroundColor: on ? t.accTint : props.track ?? t.surf,
+          // the tint alone is faint on the page's black, so the chosen chip is also ringed
+          ...(on ? ring(t, true) : null),
         }}
       >
-        <Text style={{ fontFamily: font.sansSemi, fontSize: props.small ? 13 : 14, color: on ? t.bg : t.ink2 }}>{o.label}</Text>
+        <Text style={{ fontFamily: font.sansSemi, fontSize: props.small ? 13 : 14, color: on ? t.ink : t.ink2 }}>{o.label}</Text>
       </Pressable>
     )
   })
@@ -805,10 +837,11 @@ export function About({ title, children, label = 'How this is worked out' }: { t
 export function Loading({ label }: { label?: string }) {
   const t = useTheme()
   return (
-    <Row gap={10} style={{ paddingVertical: 28, justifyContent: 'center' }}>
+    <Row gap={10} style={{ paddingVertical: 28, paddingHorizontal: 16, justifyContent: 'center' }}>
       <ActivityIndicator color={t.mute} />
       {!!label && (
-        <T c="mute" size={14}>
+        // Shrinks, so a long label wraps beside the spinner instead of running off the screen.
+        <T c="mute" size={14} style={{ flexShrink: 1 }}>
           {label}
         </T>
       )}
