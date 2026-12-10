@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { chatNewsMessage, withOfferStates, offerStateLabel, cleanText, diffChat, fetchThread, mergeLatest, markRead, sendMessage, setReaction, unreadInSleeper, withReaction, leagueThread, mergeMessages, messageWords, eventsFrom, moveLabel, seenBy, seenState, fetchDms, parseDm, parseMessage, seenUpTo, sortThreads, tradeFromCard, unreadCount, type ChatMessage } from '../src/chat.ts'
+import { chatNewsMessage, withOfferStates, offerStateLabel, cleanText, diffChat, fetchThread, mergeLatest, markRead, sendMessage, sendPicture, SLEEPER_UPLOAD, setReaction, unreadInSleeper, withReaction, leagueThread, mergeMessages, messageWords, eventsFrom, moveLabel, seenBy, seenState, fetchDms, parseDm, parseMessage, seenUpTo, sortThreads, tradeFromCard, unreadCount, type ChatMessage } from '../src/chat.ts'
 
 const ME = '100'
 
@@ -235,6 +235,69 @@ const replying = (data: unknown) => {
 test('your own reactions are marked, from the reactor list', () => {
   const m = parseMessage({ message_id: '1', author_id: '200', reactions: { like: 2, fire: 1 }, user_reactions: [{ reactor_id: ME, reaction: 'like' }, { reactor_id: '200', reaction: 'fire' }] }, ME)
   assert.deepEqual(m.reactions, [{ name: 'like', count: 2, mine: true }, { name: 'fire', count: 1, mine: false }])
+})
+
+// A picture: the upload answers with the stored file, then the two GraphQL steps.
+const pictureServer = (o: { upload?: unknown; uploadStatus?: number; file?: unknown; message?: unknown } = {}) => {
+  const calls: Array<{ url: string; init: any; body?: any }> = []
+  const fetchFn = (async (url: string, init: any) => {
+    if (String(url).endsWith('/upload')) {
+      calls.push({ url, init })
+      return new Response(JSON.stringify(o.upload ?? { url: 'https://sleepercdn.com/uploads/abc.jpg', filename: 'abc.jpg', filesize: 1234, width: 800, height: 600, mimetype: 'image/jpeg' }), { status: o.uploadStatus ?? 200 })
+    }
+    const body = JSON.parse(init.body)
+    calls.push({ url, init, body })
+    const data = /create_file/.test(body.query) ? { create_file: o.file === undefined ? { file_id: '555' } : o.file } : { create_message: o.message === undefined ? { message_id: '90', author_id: ME, text: 'look', attachment: { type: 'file', data: { url: 'https://sleepercdn.com/uploads/abc.jpg', mimetype: 'image/jpeg', width: 800, height: 600 } } } : o.message }
+    return new Response(JSON.stringify({ data }), { status: 200 })
+  }) as unknown as typeof fetch
+  return { calls, fetchFn }
+}
+const PHOTO = { filename: 'IMG_1.jpg', filesize: 2000, mimetype: 'image/jpeg', width: 4000, height: 3000 }
+
+test('a picture is uploaded, registered against the chat, then posted with its words', async () => {
+  const { calls, fetchFn } = pictureServer()
+  const form = new FormData()
+  const m = await sendPicture({ type: 'league', id: '900' }, form, PHOTO, ' look ', ME, 'tok', fetchFn)
+  assert.deepEqual(calls.map(c => c.url), [SLEEPER_UPLOAD, 'https://sleeper.com/graphql', 'https://sleeper.com/graphql'])
+  assert.equal(calls[0].init.body, form)
+  assert.equal(calls[0].init.headers.authorization, 'tok')
+  assert.equal(calls[0].init.headers['content-type'], undefined)
+  // What Sleeper stored wins over what the phone guessed.
+  assert.deepEqual(calls[1].body.variables, { url: 'https://sleepercdn.com/uploads/abc.jpg', p: '900', type: 'league', filename: 'abc.jpg', filesize: 1234, width: 800, height: 600, mimetype: 'image/jpeg', url_original: null })
+  assert.match(calls[2].body.query, /attachment_type: "file", attachment_id: \$file/)
+  assert.equal(calls[2].body.variables.file, '555')
+  assert.equal(calls[2].body.variables.text, 'look')
+  assert.equal(m.id, '90')
+  assert.deepEqual(m.attachment, { kind: 'photo', url: 'https://sleepercdn.com/uploads/abc.jpg', width: 800, height: 600 })
+})
+
+test('a picture can go with no words, and the phone’s own details fill what the upload leaves out', async () => {
+  const { calls, fetchFn } = pictureServer({ upload: { data: { url: 'https://sleepercdn.com/uploads/x.png' } } })
+  await sendPicture({ type: 'dm', id: '5' }, new FormData(), { ...PHOTO, mimetype: 'image/png' }, '', ME, 'tok', fetchFn)
+  assert.deepEqual(calls[1].body.variables, { url: 'https://sleepercdn.com/uploads/x.png', p: '5', type: 'dm', filename: 'IMG_1.jpg', filesize: 2000, width: 4000, height: 3000, mimetype: 'image/png', url_original: null })
+  assert.equal(calls[2].body.variables.text, '')
+})
+
+test('a picture that can’t be sent posts nothing', async () => {
+  const pdf = pictureServer()
+  await assert.rejects(() => sendPicture({ type: 'dm', id: '5' }, new FormData(), { ...PHOTO, mimetype: 'application/pdf' }, '', ME, 'tok', pdf.fetchFn), /JPEG, PNG, GIF and WebP/)
+  assert.equal(pdf.calls.length, 0)
+  await assert.rejects(() => sendPicture({ type: 'dm', id: '5' }, new FormData(), { ...PHOTO, filesize: 40 * 1024 * 1024 }, '', ME, 'tok', pdf.fetchFn), /40 MB/)
+  const refused = pictureServer({ uploadStatus: 401 })
+  await assert.rejects(() => sendPicture({ type: 'dm', id: '5' }, new FormData(), PHOTO, '', ME, 'tok', refused.fetchFn), /Connect Sleeper again/)
+  const broken = pictureServer({ uploadStatus: 500 })
+  await assert.rejects(() => sendPicture({ type: 'dm', id: '5' }, new FormData(), PHOTO, '', ME, 'tok', broken.fetchFn), /HTTP 500\)\. Nothing was sent/)
+  assert.equal(broken.calls.length, 1)
+  const noUrl = pictureServer({ upload: { ok: true } })
+  await assert.rejects(() => sendPicture({ type: 'dm', id: '5' }, new FormData(), PHOTO, '', ME, 'tok', noUrl.fetchFn), /gave no address/)
+  const noFile = pictureServer({ file: null })
+  await assert.rejects(() => sendPicture({ type: 'dm', id: '5' }, new FormData(), PHOTO, '', ME, 'tok', noFile.fetchFn), /wouldn't attach it/)
+  assert.equal(noFile.calls.length, 2)
+})
+
+test('a picture sent as a file reads as a photo', () => {
+  const m = parseMessage({ message_id: '1', author_id: '200', attachment: { type: 'file', data: { url: 'https://sleepercdn.com/uploads/noext', mimetype: 'image/webp', width: 300, height: 200 } } }, ME)
+  assert.deepEqual(m.attachment, { kind: 'photo', url: 'https://sleepercdn.com/uploads/noext', width: 300, height: 200 })
 })
 
 test('a reaction shows at once: added, counted up, taken back', () => {

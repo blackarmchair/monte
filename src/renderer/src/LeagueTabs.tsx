@@ -68,7 +68,7 @@ const shortTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'n
 
 /** What needs you this week in this league: the top thing first, then the rest, then waivers. */
 export function ThisWeek({ onTrades }: { onTrades: () => void }) {
-  const { context, sheet, settings, setSettings, settingsSaved, showToast, go, openLineup, openPlayer, openSettings, guest, scouts } = useApp()
+  const { context, sheet, settings, setSettings, settingsSaved, showToast, go, openLineup, openPlayer, openSettings, guest, scouts, refreshLeague } = useApp()
   // What league-mates just did in their other leagues that bears on this one.
   const radar = useMemo(() => (context ? radarInbox(leagueRadar(context, scouts)) : []), [context, scouts])
   const { rank } = useHeat()
@@ -119,6 +119,7 @@ export function ThisWeek({ onTrades }: { onTrades: () => void }) {
     showToast(r.value.mismatch ?? `${a.name} ${a.to === 'ir' ? 'moved to IR' : 'moved off IR'}`)
     waivers.load()
     lineup.load()
+    void refreshLeague()
   }
   // Waved off here, it's still on My team's lineup (Dismissed) or Trades (Resolved) to bring back.
   const dismiss = (i: InboxItem) => {
@@ -553,7 +554,7 @@ function Block({ title, children }: { title: string; children: ReactNode }) {
  * yours, where the read and the deadline aren't known and Counter switches to that league first.
  */
 export function OfferActions({ t, leagueId, myRosterId, here, showRead, canSwitch = true, onAnswered }: { t: TradeTx; leagueId: string; myRosterId: number | null; here: boolean; showRead?: boolean; canSwitch?: boolean; onAnswered?: () => void }) {
-  const { showToast, settingsSaved, sheet } = useApp()
+  const { showToast, settingsSaved, sheet, refreshLeague } = useApp()
   const x = useTrade()
   const [ask, setAsk] = useState<'accept' | 'reject' | 'withdraw' | null>(null)
   const [busy, setBusy] = useState(false)
@@ -580,6 +581,8 @@ export function OfferActions({ t, leagueId, myRosterId, here, showRead, canSwitc
     }
     setAsk(null)
     setDid(action)
+    // An accepted trade moves players: read the rosters again now.
+    if (action === 'accept') void refreshLeague()
     showToast(r.value.mismatch ?? (action === 'accept' ? 'Offer accepted' : action === 'reject' ? 'Offer rejected' : over ? 'Expired offer removed' : 'Offer withdrawn'))
     onAnswered?.()
   }

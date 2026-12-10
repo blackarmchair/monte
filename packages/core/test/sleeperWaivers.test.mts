@@ -258,3 +258,24 @@ describe('IR moves', () => {
     assert.match((await moveIr(move('hurt'), [], 'tok', fakeFetch({ data: {} }, rostersReply([], [])).fn)).mismatch ?? '', /doesn't show the move/)
   })
 })
+
+describe('live rosters laid over the public ones', async () => {
+  const { overlayRosters } = await import('../src/sleeperWaivers.ts')
+  const pub = [
+    { roster_id: 1, owner_id: 'u1', players: ['a', 'b', 'c'], starters: ['a', 'b', '0'], reserve: ['c'], taxi: null, metadata: { streak: '2W' }, settings: { wins: 3, waiver_budget_used: 10 } },
+    { roster_id: 2, owner_id: 'u2', players: ['x'], starters: ['x'], settings: { wins: 1 } },
+  ]
+  const live = [{ roster_id: 1, owner_id: 'u1', co_owners: null, players: ['a', 'c', 'd'], reserve: null, taxi: ['d'], settings: { waiver_budget_used: 25 } }]
+  const [one, two] = overlayRosters(pub, live)
+  it('takes who is on the team, IR and taxi from the live read', () => {
+    assert.deepEqual(one.players, ['a', 'c', 'd'])
+    assert.deepEqual(one.reserve, [])
+    assert.deepEqual(one.taxi, ['d'])
+  })
+  it('empties the slot of a starter who has left the team', () => assert.deepEqual(one.starters, ['a', '0', '0']))
+  it('keeps what the live read does not carry, and merges the settings', () => {
+    assert.deepEqual(one.metadata, { streak: '2W' })
+    assert.deepEqual(one.settings, { wins: 3, waiver_budget_used: 25 })
+  })
+  it('leaves a roster the live read lacks as it was', () => assert.equal(two, pub[1]))
+})

@@ -19,8 +19,12 @@ import { setTradeBlock, type BlockWrite } from '@monte/core/sleeperBlock'
 import { answerOffer, type OfferAnswer } from '@monte/core/sleeperOffers'
 import type { ClaimRef, IrMove, WaiverClaim } from '@monte/core/sleeperWaivers'
 import { GUEST_BLOCKED, GUEST_NOTES, guestNote } from '@monte/core/guest'
-import { chatNewsMessage, diffChat, type ChatRef } from '@monte/core/chat'
+import { chatNewsMessage, diffChat, imageProblem, type ChatRef } from '@monte/core/chat'
+import { Image, Platform } from 'react-native'
 import * as storage from './storage'
+
+/** A picture picked for a chat, with its shape when the phone could read it. */
+export type ChatImage = storage.PickedImage & { width: number | null; height: number | null }
 
 /** A phone runs the sim on the UI's JS thread, so it defaults to fewer sims than desktop. */
 const PHONE_DEFAULTS: Settings = { ...DEFAULT_SETTINGS, sims: 1000 }
@@ -165,7 +169,7 @@ export const monte = {
   },
   findUser: (username: string) => toResult(() => service.findUser(username)),
   listLeagues: (userId: string) => toResult(() => service.listLeagues(userId)),
-  leagueContext: (leagueId: string, userId: string) => toResult(() => service.leagueContext(leagueId, userId)),
+  leagueContext: (leagueId: string, userId: string) => toResult(async () => service.leagueContext(leagueId, userId, await readerToken())),
   runPickOdds: (leagueId: string, opts: PickOddsOpts) => toResult(() => service.runPickOdds(leagueId, opts)),
   runPwopr: (leagueId: string) => toResult(() => service.runPwopr(leagueId)),
   leagueOverview: (leagueId: string) => toResult(() => service.leagueOverview(leagueId)),
@@ -234,6 +238,27 @@ export const monte = {
   chatThread: (ref: ChatRef, before?: string) => withChat((userId, token) => service.chatThread(userId, token, ref, before)),
   /** post a message as you; the chat is then marked read in Sleeper up to it */
   chatSend: (ref: ChatRef, text: string) => withChat((userId, token) => service.chatSend(userId, token, ref, text)),
+  /** pick a picture for a chat: null if the picker was closed */
+  pickChatImage: async (): Promise<Result<ChatImage | null>> =>
+    toResult(async () => {
+      const p = await storage.pickImageFile()
+      if (!p) return null
+      // The shape for the preview and for Sleeper; a picture whose size can't be read still sends.
+      const dims = await new Promise<{ width: number; height: number } | null>(done => Image.getSize(p.uri, (width, height) => done({ width, height }), () => done(null)))
+      const image: ChatImage = { ...p, width: dims?.width ?? null, height: dims?.height ?? null }
+      const bad = imageProblem({ filename: image.name, filesize: image.size, mimetype: image.type })
+      if (bad) throw new Error(bad)
+      return image
+    }),
+  /** post a picture as you, with or without words; the chat is then marked read in Sleeper up to it */
+  chatSendPicture: (ref: ChatRef, image: ChatImage, text: string) =>
+    withChat(async (userId, token) => {
+      const form = new FormData()
+      // In a browser the part is the file's bytes; on a phone React Native streams it from its uri.
+      if (Platform.OS === 'web') form.append('file', await (await fetch(image.uri)).blob(), image.name)
+      else form.append('file', { uri: image.uri, name: image.name, type: image.type } as unknown as Blob)
+      return service.chatSendPicture(userId, token, ref, form, { filename: image.name, filesize: image.size, mimetype: image.type, width: image.width, height: image.height }, text)
+    }),
   /** give a message a reaction (`on`), or take yours back */
   chatReact: (ref: ChatRef, messageId: string, reaction: string, on: boolean) => withChat((_u, token) => service.chatReact(token, ref, messageId, reaction, on).then(() => null)),
   /** mark a chat read in Sleeper up to this message */

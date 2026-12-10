@@ -243,7 +243,8 @@ function attachmentOf(a: any, authorId: string, time: number, me: string, parent
   if (type === 'trade_block_player' && d?.player?.player_id != null)
     return { kind: 'block', owner: String(d.owner?.display_name ?? ''), rosterId: Number.isFinite(Number(d.roster?.roster_id)) ? Number(d.roster.roster_id) : null, player: asset(d.player) }
   const url = typeof d?.url === 'string' && /^https:\/\//.test(d.url) ? d.url : null
-  if (url && (type === 'photo' || type === 'gif' || type === 'image' || /\.(jpe?g|png|gif|webp)(\?|$)/i.test(url))) {
+  // A picture sent as a file (the web client's way, and Monte's) says what it is in `mimetype`.
+  if (url && (type === 'photo' || type === 'gif' || type === 'image' || /^image\//i.test(String(d?.mimetype ?? '')) || /\.(jpe?g|png|gif|webp)(\?|$)/i.test(url))) {
     // `url` is a preview: fine for a photo, but a GIF's is only a few dozen pixels wide (it showed as
     // a blur), so a GIF, or any picture that small, is shown from `url_original`. `width` and `height`
     // describe the preview, so they give the shape, not the size.
@@ -279,7 +280,7 @@ export function parseMessage(m: any, me: string): ChatMessage {
 /** What an inbox row says for a message with no words of its own. */
 const attachmentWord = (a: any): string => {
   const t = String(a?.type ?? '')
-  return t === 'trade_dm' ? 'Trade offer' : t === 'photo' || t === 'gif' ? 'Photo' : t ? 'Attachment' : ''
+  return t === 'trade_dm' ? 'Trade offer' : t === 'photo' || t === 'gif' || /^image\//i.test(String(a?.data?.mimetype ?? '')) ? 'Photo' : t ? 'Attachment' : ''
 }
 
 export function parseDm(d: any, me: string): ChatThread | null {
@@ -622,6 +623,108 @@ export async function sendMessage(ref: ChatRef, text: string, me: string, token:
     "Sleeper didn't answer in time. Your message may still have gone out, so check the chat before sending it again.",
   )
   if (!data.create_message?.message_id) throw new Error("Sleeper took the message but didn't confirm it. Check the chat before sending it again.")
+  return parseMessage(data.create_message, me)
+}
+
+// ---- pictures -------------------------------------------------------------------------------
+// A picture goes out the way Sleeper's own web client sends one (read from its bundle, 2026-12-10):
+//   1. POST the file as multipart field "file" to /upload on the same host as /graphql, with the
+//      session token. The answer describes the stored file: { url, filename, filesize, width,
+//      height, mimetype, url_original }.
+//   2. create_file registers that upload against the chat and returns a file_id.
+//   3. create_message with attachment_type "file" and attachment_id = the file_id posts it.
+// A file that was uploaded but never posted is not shown anywhere, so a failure part-way leaves
+// nothing in the chat.
+
+export const SLEEPER_UPLOAD = 'https://sleeper.com/upload'
+/** Long enough for a phone photo on a slow connection. */
+const UPLOAD_MS = 90_000
+/** Sleeper's chats take pictures; anything else isn't offered. */
+export const CHAT_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp']
+/** Past this a photo is more likely to time out than to arrive. */
+export const CHAT_IMAGE_MAX_BYTES = 15 * 1024 * 1024
+
+/** What the app knows about the picture before Sleeper answers: used where the upload's answer leaves a field out. */
+export type ChatFileInfo = { filename: string; filesize: number; mimetype: string; width?: number | null; height?: number | null }
+type StoredFile = ChatFileInfo & { url: string; urlOriginal: string | null }
+
+/** A picture on its way across the desktop app's bridge: its details and its bytes. */
+export type ChatPicture = ChatFileInfo & { bytes: Uint8Array }
+
+/** Why this file can't be sent as a picture, or null. */
+export function imageProblem(f: ChatFileInfo): string | null {
+  if (!CHAT_IMAGE_TYPES.includes(f.mimetype.toLowerCase())) return 'Sleeper’s chat takes JPEG, PNG, GIF and WebP pictures.'
+  if (f.filesize > CHAT_IMAGE_MAX_BYTES) return `That picture is ${(f.filesize / 1024 / 1024).toFixed(0)} MB. Pick one under ${CHAT_IMAGE_MAX_BYTES / 1024 / 1024} MB.`
+  return null
+}
+
+const httpsUrl = (v: unknown) => (typeof v === 'string' && /^https:\/\//.test(v) ? v : null)
+const whole = (v: unknown) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v)) : null)
+
+/** Step 1: store the file with Sleeper. `form` carries it as the field "file" (each platform builds its own). */
+export async function uploadChatFile(form: FormData, info: ChatFileInfo, token: string, fetchFn: typeof fetch = fetch): Promise<StoredFile> {
+  let res: Response
+  try {
+    // No content-type here: fetch writes the multipart boundary itself.
+    res = await fetchFn(SLEEPER_UPLOAD, { method: 'POST', headers: { authorization: token.trim(), accept: '*/*', 'user-agent': 'Monte (dynasty desk)' }, body: form, signal: AbortSignal.timeout(UPLOAD_MS) })
+  } catch (e) {
+    if (e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError')) throw new Error('The picture took too long to upload, so nothing was sent. Try again on a better connection.')
+    throw e
+  }
+  if (res.status === 401 || res.status === 403) throw new SleeperAuthError('Sleeper refused the session token. Connect Sleeper again.')
+  const text = await res.text()
+  if (res.status === 413) throw new Error('Sleeper says that picture is too large. Nothing was sent.')
+  if (!res.ok) throw new Error(`Sleeper wouldn’t take the picture (HTTP ${res.status}). Nothing was sent.`)
+  let body: any
+  try {
+    body = JSON.parse(text)
+  } catch {
+    throw new Error('Sleeper answered the upload with something unexpected. Nothing was sent.')
+  }
+  // The file's details, at the top of the answer or under `data`.
+  const d = body && typeof body === 'object' && !httpsUrl(body.url) && body.data && typeof body.data === 'object' ? body.data : body
+  const url = httpsUrl(d?.url)
+  if (!url) throw new Error('Sleeper took the picture but gave no address for it. Nothing was sent.')
+  return {
+    url,
+    urlOriginal: httpsUrl(d.url_original) ?? httpsUrl(d.urlOriginal),
+    filename: typeof d.filename === 'string' && d.filename ? d.filename : info.filename,
+    filesize: whole(d.filesize) ?? info.filesize,
+    mimetype: typeof d.mimetype === 'string' && d.mimetype ? d.mimetype : info.mimetype,
+    width: whole(d.width) ?? whole(info.width),
+    height: whole(d.height) ?? whole(info.height),
+  }
+}
+
+const CREATE_FILE = `mutation file($url: String!, $p: Snowflake!, $type: String!, $filename: String!, $filesize: Int!, $width: Int, $height: Int, $mimetype: String, $url_original: String) {
+  create_file(url: $url, parent_id: $p, parent_type: $type, filename: $filename, filesize: $filesize, width: $width, height: $height, mimetype: $mimetype, url_original: $url_original) { file_id }
+}`
+const SEND_FILE = `mutation sendFile($type: String!, $p: Snowflake!, $text: String, $client_id: String, $file: Snowflake!) {
+  create_message(parent_type: $type, parent_id: $p, text: $text, client_id: $client_id, attachment_type: "file", attachment_id: $file) { ${MESSAGE} }
+}`
+
+/** Post a picture as the user, with or without words beside it. */
+export async function sendPicture(ref: ChatRef, form: FormData, info: ChatFileInfo, text: string, me: string, token: string, fetchFn: typeof fetch = fetch): Promise<ChatMessage> {
+  const bad = imageProblem(info)
+  if (bad) throw new Error(bad)
+  const file = await uploadChatFile(form, info, token, fetchFn)
+  const made = await gql<{ create_file: { file_id?: string | number } | null }>(
+    CREATE_FILE,
+    { url: file.url, p: num(ref.id), type: parentType(ref), filename: file.filename, filesize: file.filesize, width: file.width ?? null, height: file.height ?? null, mimetype: file.mimetype, url_original: file.urlOriginal },
+    token,
+    fetchFn,
+    "Sleeper didn't answer in time, so the picture wasn't posted.",
+  )
+  const fileId = made.create_file?.file_id
+  if (fileId == null) throw new Error("Sleeper stored the picture but wouldn't attach it to this chat. Nothing was posted.")
+  const data = await gql<{ create_message: any }>(
+    SEND_FILE,
+    { type: parentType(ref), p: num(ref.id), text: text.trim(), client_id: `monte-${Date.now()}`, file: String(fileId) },
+    token,
+    fetchFn,
+    "Sleeper didn't answer in time. Your picture may still have gone out, so check the chat before sending it again.",
+  )
+  if (!data.create_message?.message_id) throw new Error("Sleeper took the picture but didn't confirm the message. Check the chat before sending it again.")
   return parseMessage(data.create_message, me)
 }
 

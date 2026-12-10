@@ -12,6 +12,7 @@ import { Schedule } from './Schedule'
 import { Playoffs } from './Playoffs'
 import { record, thinnest, useOverview, usePullRefresh, type TeamRow } from './overviewLogic'
 import { roomLine, scoutTag } from '@monte/core/scout/view'
+import { STARTERS_NOTE } from '@monte/core/starterQuality'
 
 type Sort = 'overall' | 'starter' | 'record' | 'map'
 const SORTS: Array<{ value: Sort; label: string }> = [
@@ -94,14 +95,14 @@ export default function League() {
             You're #{myRow.ranks.overall} in value and {myRow.ranks.starter ? `#${myRow.ranks.starter}` : '…'} in starters.
           </T>
           <T c="ink2">
-            {need} is your thinnest spot, #{myRow.pos[need].rank} of {n}.{simBusy ? ' Simulating starters…' : ''}
+            {need} is your thinnest spot, #{myRow.pos[need].rank} of {n}.{simBusy ? ' Simulating pick values…' : ''}
           </T>
           <Btn kind="primary" label={`Find ${need} targets`} onPress={() => findTargets(need)} style={{ marginTop: 6 }} />
         </Hero>
       )}
 
       {tab === 'standings' && res && !res.ok && <ErrorBox message={res.error} onRetry={load} />}
-      {tab === 'standings' && simError && <ErrorBox message={`Starter ranks need the sim, which failed: ${simError}`} onRetry={() => runBB()} />}
+      {tab === 'standings' && simError && <ErrorBox message={`Pick values need the sim, which failed: ${simError}`} onRetry={() => runBB()} />}
       {tab === 'standings' && !data && !(res && !res.ok) && <Loading label="Reading your rankings file…" />}
 
       {tab === 'standings' && data && (
@@ -113,13 +114,18 @@ export default function League() {
               {room}
             </T>
           )}
+          {sort === 'starter' && (
+            <T v="small" c="mute">
+              {STARTERS_NOTE}
+            </T>
+          )}
           {sort !== 'map' &&
             ordered.map((r, i) => (
               <TeamCard key={r.team.roster_id} i={i + 1} r={r} n={n} sort={sort} mine={r.team.roster_id === me} tag={scoutTag(scoutOf(r.team.roster_id))} standing={standingOf(r.team.roster_id)} onPress={() => openTeam(r.team.roster_id)} />
             ))}
           {sort === 'map' &&
             (rows.some(r => r.ranks.starter == null) ? (
-              <Loading label="The map needs starter ranks: simulating…" />
+              <Loading label="The map needs starter ranks, which are still being worked out…" />
             ) : (
               <TeamMap rows={rows} n={n} me={me} onPick={r => openTeam(r.team.roster_id)} />
             ))}

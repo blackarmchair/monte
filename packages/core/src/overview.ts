@@ -6,6 +6,7 @@ import { fileName } from './paths'
 import type { Book } from './xlsx'
 import { FUTURE_DISCOUNT, findBoard, matchBoard, posRanks, rookieCurve, UNRANKED, userAvatar, type Meta } from './values'
 import type { OverviewData, OvPick, OvPlayer, OvSlot } from './types'
+import { expectedPPG, positionBaselines, type Played } from './starterQuality'
 
 const SKILL = new Set(['QB', 'RB', 'WR', 'TE'])
 const OFF_LINEUP = new Set(['BN', 'IR', 'TAXI'])
@@ -21,13 +22,34 @@ export async function buildOverview(opts: {
   byes?: { week: number; games: Record<string, Record<number, string>> } | null
   /** this season's stats so far (in season only), for each player's points per game */
   stats?: Record<string, Record<string, number>>
+  /** this season's stats whenever it has been played (playoffs and a finished season too), for starter quality; defaults to `stats` */
+  formStats?: Record<string, Record<string, number>>
+  /** last season's stats, to steady this season's rates and to stand in before any games are played */
+  lastStats?: Record<string, Record<string, number>>
 }): Promise<OverviewData> {
-  const { league, rosters, users, traded, meta, byes, stats } = opts
+  const { league, rosters, users, traded, meta, byes, stats, lastStats } = opts
+  const formStats = opts.formStats ?? stats
   const scoring: Record<string, number> = league.scoring_settings ?? {}
   const ppgOf = (id: string) => {
     const s = stats?.[id]
     return s && (s.gp ?? 0) > 0 ? leagueScore(s, scoring) / s.gp : null
   }
+  // What each player scores a game when healthy, in this league's scoring (see starterQuality.ts).
+  const playedIn = (src: Record<string, Record<string, number>> | undefined, id: string): Played | null => {
+    const s = src?.[id]
+    return s && (s.gp ?? 0) > 0 ? { points: leagueScore(s, scoring), games: s.gp } : null
+  }
+  const posOf = (id: string) => {
+    const p = meta[id]
+    return p ? (SKILL.has(p.position) ? p.position : (p.fantasy_positions ?? []).find((f: string) => SKILL.has(f))) : undefined
+  }
+  const haveScores = !!formStats || !!lastStats
+  // The typical rostered player at each position: this season's once it is under way, else last season's.
+  const everyone = rosters.flatMap(r => (r.players ?? []) as string[])
+  const baselineFrom = (src: typeof formStats) => positionBaselines(everyone.flatMap(id => (posOf(id) ? [{ pos: posOf(id) as string, played: playedIn(src, id) }] : [])))
+  const nowBase = baselineFrom(formStats)
+  const baselines = Object.keys(nowBase).length ? nowBase : baselineFrom(lastStats)
+  const expOf = (id: string, pos: string) => expectedPPG(playedIn(formStats, id), playedIn(lastStats, id), baselines[pos] ?? null)
   const onBye = (team: string | undefined) => !!byes && !!team && !!byes.games[team] && !byes.games[team][byes.week]
   const { wb, modifiedAt } = opts.book
   const board = findBoard(wb)
@@ -58,6 +80,7 @@ export async function buildOverview(opts: {
       injury: p.injury_status ?? '',
       bye: onBye(p.team),
       ...(stats ? { ppg: ppgOf(id) } : {}),
+      ...(haveScores ? { exp: expOf(id, pos) } : {}),
     }
   }
 

@@ -3,7 +3,7 @@
 // Monte. Sending a message does mark the chat read there, and "Mark read in Sleeper" does it on its
 // own. A trade card shows Monte's values when its league is the open one.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { chatDay, chatTime, mergeLatest, mergeMessages, messageWords, moveLabel, offerStateLabel, REACTION_CHOICES, reactionLabel, seenState, unreadCount, unreadInSleeper, withReaction, type ChatMessage, type ChatMove, type ChatPage, type ChatThread, type ChatTrade as TradeCard } from '@monte/core/chat'
+import { CHAT_IMAGE_TYPES, imageProblem, chatDay, chatTime, mergeLatest, mergeMessages, messageWords, moveLabel, offerStateLabel, REACTION_CHOICES, reactionLabel, seenState, unreadCount, unreadInSleeper, withReaction, type ChatMessage, type ChatMove, type ChatPage, type ChatThread, type ChatTrade as TradeCard } from '@monte/core/chat'
 import type { TradeAssetMove } from '@shared/leagueWeek'
 import { snowflakeAfter } from '@monte/core/presence'
 import { endsIn, pickAssetId } from '@shared/offers'
@@ -138,6 +138,8 @@ function Thread({ thread }: { thread: ChatThread }) {
   const [draft, setDraftState] = useState(() => drafts.get(thread.key) ?? '')
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
+  const [picture, setPicture] = useState<{ file: File; preview: string; width: number | null; height: number | null } | null>(null)
+  const filePick = useRef<HTMLInputElement | null>(null)
   const [marking, setMarking] = useState(false)
   const input = useRef<HTMLTextAreaElement | null>(null)
   const [msgs, setMsgs] = useState<ChatMessage[] | null>(null)
@@ -203,13 +205,45 @@ function Thread({ thread }: { thread: ChatThread }) {
     if (r.needsConnect) settingsSaved(await window.monte.getSettings())
     return r.error
   }
+  // A picture picked (or pasted) and not yet sent: it goes with the next Send.
+  const takePicture = async (file: File | null | undefined) => {
+    if (!file) return
+    setSendError(null)
+    const bad = imageProblem({ filename: file.name, filesize: file.size, mimetype: file.type })
+    if (bad) return setSendError(bad)
+    const preview = URL.createObjectURL(file)
+    // The shape, for Sleeper; a picture the browser can't measure still sends.
+    const dims = await new Promise<{ width: number; height: number } | null>(done => {
+      const img = new Image()
+      img.onload = () => done({ width: img.naturalWidth, height: img.naturalHeight })
+      img.onerror = () => done(null)
+      img.src = preview
+    })
+    setPicture(old => {
+      if (old) URL.revokeObjectURL(old.preview)
+      return { file, preview, width: dims?.width ?? null, height: dims?.height ?? null }
+    })
+  }
+  const dropPicture = () =>
+    setPicture(old => {
+      if (old) URL.revokeObjectURL(old.preview)
+      return null
+    })
   const send = async () => {
-    if (!draft.trim() || sending) return
+    if ((!draft.trim() && !picture) || sending) return
     setSending(true)
     setSendError(null)
-    const r = await window.monte.chatSend(ref, draft)
+    const r = picture
+      ? await window.monte.chatSendPicture(
+          ref,
+          { filename: picture.file.name || 'picture.png', filesize: picture.file.size, mimetype: picture.file.type, width: picture.width, height: picture.height, bytes: new Uint8Array(await picture.file.arrayBuffer()) },
+          draft,
+        )
+      : await window.monte.chatSend(ref, draft)
     setSending(false)
+    // A failure keeps the words and the picture, to send again.
     if (!r.ok) return setSendError(await failed(r))
+    dropPicture()
     setDraft('')
     stick.current = true
     setMsgs(have => mergeMessages(have ?? [], [r.value]))
@@ -323,7 +357,31 @@ function Thread({ thread }: { thread: ChatThread }) {
             {sendError}
           </span>
         )}
+        {picture && (
+          <div className="row" style={{ gap: 10, alignItems: 'center', padding: 8, borderRadius: 6, background: 'var(--surf)' }}>
+            <img src={picture.preview} alt="" style={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 4 }} />
+            <div className="stack" style={{ gap: 2, flex: 1, minWidth: 0 }}>
+              <span className="small" style={{ fontWeight: 600 }}>{sending ? 'Sending the picture…' : 'Picture ready to send'}</span>
+              <span className="small mute">
+                {[picture.width && picture.height ? `${picture.width}×${picture.height}` : null, `${(picture.file.size / 1024 / 1024).toFixed(1)} MB`].filter(Boolean).join(' · ')}
+              </span>
+            </div>
+            <Btn size="sm" label="Remove" disabled={sending} onClick={dropPicture} />
+          </div>
+        )}
         <div className="row" style={{ gap: 10, alignItems: 'flex-end' }}>
+          <input
+            ref={filePick}
+            type="file"
+            accept={CHAT_IMAGE_TYPES.join(',')}
+            style={{ display: 'none' }}
+            onChange={e => {
+              void takePicture(e.target.files?.[0])
+              // so picking the same file again still fires
+              e.target.value = ''
+            }}
+          />
+          <Btn label="Picture" title="Send a picture: pick a file, or paste one into the message box" disabled={sending} onClick={() => filePick.current?.click()} />
           <textarea
             ref={input}
             className="chat-input"
@@ -332,15 +390,22 @@ function Thread({ thread }: { thread: ChatThread }) {
             placeholder={`Message ${title}`}
             aria-label={`Message ${title}`}
             onChange={e => setDraft(e.target.value)}
+            onPaste={e => {
+              // A copied screenshot or image pastes in as the picture; text pastes as usual.
+              const file = [...e.clipboardData.files].find(f => f.type.startsWith('image/'))
+              if (!file) return
+              e.preventDefault()
+              void takePicture(file)
+            }}
             onKeyDown={e => {
               if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
               e.preventDefault()
               void send()
             }}
           />
-          <Btn kind="primary" label={sending ? 'Sending…' : 'Send'} disabled={sending || !draft.trim()} onClick={() => void send()} />
+          <Btn kind="primary" label={sending ? 'Sending…' : 'Send'} disabled={sending || (!draft.trim() && !picture)} onClick={() => void send()} />
         </div>
-        <span className="small mute">Enter sends, Shift+Enter starts a new line. Sending marks this chat read in Sleeper.</span>
+        <span className="small mute">Enter sends, Shift+Enter starts a new line. Paste a picture to send it. Sending marks this chat read in Sleeper.</span>
       </div>
     </div>
   )

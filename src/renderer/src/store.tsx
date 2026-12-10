@@ -255,7 +255,8 @@ export function AppProvider({ settings: saved, setSettingsState, children }: { s
     if (r.ok) setContext(c => (c && c.league.league_id === r.value.league.league_id ? r.value : c))
   }, [selected, settings.userId])
   useEffect(() => {
-    const onFocus = () => Date.now() - lastRead.current > 30_000 && void refreshLeague()
+    // Ten seconds: about what an add in Sleeper takes before coming back here.
+    const onFocus = () => Date.now() - lastRead.current > 10_000 && void refreshLeague()
     const timer = window.setInterval(() => document.visibilityState === 'visible' && Date.now() - lastRead.current > 5 * 60_000 && void refreshLeague(), 60_000)
     window.addEventListener('focus', onFocus)
     return () => {

@@ -19,7 +19,7 @@ const SHORT_LIST = 5
 
 export default function Claim({ id, name }: { id: string; name: string }) {
   const t = useTheme()
-  const { context, settings, setSettings, guest, scouts } = useApp()
+  const { context, settings, setSettings, guest, scouts, refreshLeague } = useApp()
   const x = useTrade()
   const { showToast } = useOverlay()
   const [desk, setDesk] = useState<WaiverDesk | null>(null)
@@ -89,6 +89,7 @@ export default function Claim({ id, name }: { id: string; name: string }) {
     }
     setFixing(false)
     loadDesk()
+    void refreshLeague()
   }
 
   const send = async () => {
@@ -98,6 +99,8 @@ export default function Claim({ id, name }: { id: string; name: string }) {
     if (r.ok) {
       setDone(r.value)
       showToast(r.value.kind === 'added' ? `${name} added` : `Claim placed for ${name}`)
+      // He is on the team now: every screen reads the rosters again rather than waiting for a relaunch.
+      if (r.value.kind === 'added') void refreshLeague()
       return setStep('sent')
     }
     setError(r.error)

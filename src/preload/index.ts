@@ -56,6 +56,7 @@ const api: MonteApi = {
   chatInbox: () => ipcRenderer.invoke('chat:inbox'),
   chatThread: (ref, before) => ipcRenderer.invoke('chat:thread', ref, before),
   chatSend: (ref, text) => ipcRenderer.invoke('chat:send', ref, text),
+  chatSendPicture: (ref, picture, text) => ipcRenderer.invoke('chat:sendPicture', ref, picture, text),
   chatReact: (ref, messageId, reaction, on) => ipcRenderer.invoke('chat:react', ref, messageId, reaction, on),
   chatMarkRead: (ref, messageId) => ipcRenderer.invoke('chat:markRead', ref, messageId),
   onChatNews: cb => {

@@ -11,9 +11,10 @@ import type { TradeAssetMove } from '@monte/core/leagueWeek'
 import { endsIn, pickAssetId } from '@monte/core/offers'
 import { snowflakeAfter } from '@monte/core/presence'
 import { teamLabel } from '@monte/core/names'
-import { monte } from '@/lib/monte'
+import { monte, type ChatImage } from '@/lib/monte'
 import { useApp } from '@/lib/store'
 import { useTrade } from '@/lib/trade'
+import { Icon } from '@/ui/icons'
 import AppHeader from '@/ui/AppHeader'
 import { Btn, ErrorBox, Headshot, LeagueAvatar, Loading, ORD, Screen, T, teamInitials, toneColor, useKeyboardHeight } from '@/ui/kit'
 import { TAB_H, useOverlay } from '@/ui/overlay'
@@ -62,6 +63,8 @@ function Body({ thread, hide }: { thread: Thread; hide: boolean }) {
   const kb = useKeyboardHeight()
   const [draft, setDraftState] = useState(() => drafts.get(thread.key) ?? '')
   const [sending, setSending] = useState(false)
+  /** a picture picked and not yet sent: it goes with the next Send */
+  const [image, setImage] = useState<ChatImage | null>(null)
   const [sendError, setSendError] = useState<string | null>(null)
   const [marking, setMarking] = useState(false)
   /** the message whose reaction choices are open */
@@ -119,13 +122,21 @@ function Body({ thread, hide }: { thread: Thread; hide: boolean }) {
     if (r.needsConnect) void setSettings({ sleeperLink: undefined })
     return r.error
   }
+  const pickImage = async () => {
+    setSendError(null)
+    const r = await monte.pickChatImage()
+    if (!r.ok) return setSendError(r.error)
+    if (r.value) setImage(r.value)
+  }
   const send = async () => {
-    if (!draft.trim() || sending) return
+    if ((!draft.trim() && !image) || sending) return
     setSending(true)
     setSendError(null)
-    const r = await monte.chatSend(ref, draft)
+    const r = image ? await monte.chatSendPicture(ref, image, draft) : await monte.chatSend(ref, draft)
     setSending(false)
+    // A failure keeps the words and the picture, to send again.
     if (!r.ok) return setSendError(failed(r))
+    setImage(null)
     setDraft('')
     setMsgs(have => mergeMessages(have ?? [], [r.value]))
     void read()
@@ -279,7 +290,32 @@ function Body({ thread, hide }: { thread: Thread; hide: boolean }) {
             {sendError}
           </T>
         )}
+        {image && (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 8, borderRadius: 6, backgroundColor: t.surf }}>
+            <Image source={image.uri} style={{ width: 56, height: 56, borderRadius: 4, backgroundColor: t.surf2 }} contentFit="cover" />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <T v="smallSemi" lines={1}>
+                {sending ? 'Sending the picture…' : 'Picture ready to send'}
+              </T>
+              <T size={12} c="mute" lines={1}>
+                {[image.width && image.height ? `${image.width}×${image.height}` : null, image.size ? `${(image.size / 1024 / 1024).toFixed(1)} MB` : null].filter(Boolean).join(' · ') || 'Add words, or just send it.'}
+              </T>
+            </View>
+            <Pressable onPress={() => setImage(null)} disabled={sending} hitSlop={8} accessibilityRole="button" accessibilityLabel="Remove the picture" style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center', opacity: sending ? 0.4 : 1 }}>
+              <Icon name="close" size={18} color={t.mute} stroke={2.2} />
+            </Pressable>
+          </View>
+        )}
         <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
+          <Pressable
+            onPress={() => void pickImage()}
+            disabled={sending}
+            accessibilityRole="button"
+            accessibilityLabel="Add a picture"
+            style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 6, backgroundColor: t.surf2, alignItems: 'center', justifyContent: 'center', opacity: sending ? 0.4 : pressed ? 0.7 : 1 })}
+          >
+            <Icon name="image" size={22} color={image ? t.acc : t.ink2} />
+          </Pressable>
           <TextInput
             value={draft}
             onChangeText={setDraft}
@@ -289,7 +325,7 @@ function Body({ thread, hide }: { thread: Thread; hide: boolean }) {
             accessibilityLabel={`Message ${title}`}
             style={{ flex: 1, minHeight: 44, maxHeight: 120, paddingHorizontal: 16, paddingTop: 11, paddingBottom: 11, borderRadius: 6, backgroundColor: t.surf2, color: t.ink, fontFamily: font.sans, fontSize: 16 }}
           />
-          <Btn kind="primary" label={sending ? 'Sending…' : 'Send'} disabled={sending || !draft.trim()} onPress={() => void send()} />
+          <Btn kind="primary" label={sending ? 'Sending…' : 'Send'} disabled={sending || (!draft.trim() && !image)} onPress={() => void send()} />
         </View>
         {kb === 0 && (
           <T size={11} c="mute" style={{ paddingHorizontal: 4 }}>

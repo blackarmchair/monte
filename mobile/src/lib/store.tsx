@@ -2,6 +2,9 @@
 // context, cached engine runs, the trade being built, the filters other tabs can set (Players,
 // Picks), Pick odds' what-if results, and the click-throughs between tabs and pages.
 import { AppState } from 'react-native'
+
+/** Coming back to the app re-reads the open league when the last read is at least this old. */
+const REFRESH_AFTER_MS = 10_000
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { router } from 'expo-router'
 import type { BBResult, LeagueContext, LeagueSummary, PickOddsOpts, PWOPRResult, Run, Settings } from '@monte/core/types'
@@ -223,7 +226,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [loadContext, selected])
 
   // Trades and waiver claims land in Sleeper, not here: re-read the rosters quietly whenever the
-  // app comes back to the front (at most every 30s), and on pull to refresh. The screens keep
+  // app comes back to the front (at most every ten seconds: an add in Sleeper takes about that), on
+  // pull to refresh, and after a move made from Monte. With a session the read is live, not the CDN's. The screens keep
   // what they show until the new rosters arrive, and reload only if someone's roster changed.
   const refreshLeague = useCallback(async () => {
     if (!selected || !settings?.userId) return
@@ -232,7 +236,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (r.ok) setContext(c => (c && c.league.league_id === r.value.league.league_id ? r.value : c))
   }, [selected, settings?.userId])
   useEffect(() => {
-    const sub = AppState.addEventListener('change', s => s === 'active' && Date.now() - lastRead.current > 30_000 && void refreshLeague())
+    const sub = AppState.addEventListener('change', s => s === 'active' && Date.now() - lastRead.current > REFRESH_AFTER_MS && void refreshLeague())
     return () => sub.remove()
   }, [refreshLeague])
 

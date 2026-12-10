@@ -54,6 +54,17 @@ export async function pickSheetFile(): Promise<{ name: string; bytes: Uint8Array
   return { name: a.name ?? 'rankings.xlsx', bytes: new Uint8Array(await (await fetch(a.uri)).arrayBuffer()) }
 }
 
+export type PickedImage = { uri: string; name: string; type: string; size: number }
+
+/** Browser picker for a chat picture: a blob URL the upload reads back. */
+export async function pickImageFile(): Promise<PickedImage | null> {
+  const DocumentPicker = await import('expo-document-picker')
+  const r = await DocumentPicker.getDocumentAsync({ type: ['image/*'] })
+  if (r.canceled || !r.assets?.[0]) return null
+  const a = r.assets[0]
+  return { uri: a.uri, name: a.name ?? 'photo.jpg', type: (a.mimeType ?? 'image/jpeg').toLowerCase(), size: a.size ?? 0 }
+}
+
 export async function storeSheet(bytes: Uint8Array): Promise<string> {
   ls.set('monte:sheet', toB64(bytes))
   mem.set('monte:sheet', toB64(bytes))

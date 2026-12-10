@@ -1,5 +1,6 @@
 // League maths: per-team value, positional and starter ranks, pick values, tiers and the verdict lines.
 import { projectedSlots } from './slots'
+import { bestLineup } from './starterQuality'
 import type { BBResult, OverviewData, OvPlayer, OvTeam } from './types'
 
 export const POS = ['QB', 'RB', 'WR', 'TE'] as const
@@ -42,7 +43,7 @@ function rankBy<K>(keys: K[], score: (k: K) => number): Map<K, number> {
 }
 
 /**
- * Contender tier: a transparent rule on starter rank (the sim's projected optimal lineup, never
+ * Contender tier: a transparent rule on starter rank (the best lineup at full strength, never
  * dynasty value), value rank and record, checked in order: Fraud, Contender, Last dance, Frisky,
  * else Rebuilding.
  */
@@ -59,6 +60,17 @@ function tierOf(r: Omit<TeamRow, 'tier'>, n: number): TeamRow['tier'] {
     return { name: 'Last dance', why: `starters #${s} but value #${o}${old ? `, avg age ${r.avgAge!.toFixed(1)}` : ''}` }
   if (s <= n - n * R.friskyStarterFloor && o <= n / 2) return { name: 'Frisky', why: `starters #${s}, value #${o}: young and close` }
   return { name: 'Rebuilding', why: `starters #${s}, value #${o}` }
+}
+
+/**
+ * A team's best lineup at full strength, in points a week (see starterQuality.ts): everyone healthy
+ * and scoring what he usually does, whatever this week's byes, injuries and set lineup say. Null on
+ * data built before players carried an expected score, where the sim's figure is used instead.
+ */
+function fullStrength(team: OvTeam): number | null {
+  if (!team.players.some(p => p.exp !== undefined)) return null
+  const slots = team.lineup?.map(s => s.slot) ?? DEFAULT_SLOTS
+  return Math.round(bestLineup(team.players.map(p => ({ id: p.id, pos: p.pos, exp: p.exp })), slots).total * 10) / 10
 }
 
 export function buildRows(data: OverviewData, bb: BBResult | undefined): TeamRow[] {
@@ -107,7 +119,7 @@ export function buildRows(data: OverviewData, bb: BBResult | undefined): TeamRow
       picks,
       pickValue,
       avgAge: mean(team.players.flatMap(x => (x.age == null ? [] : [x.age]))),
-      starterPPG: t ? t.rosMaxPF / weeksLeft : null,
+      starterPPG: fullStrength(team) ?? (t ? t.rosMaxPF / weeksLeft : null),
       ranks: { overall: 0, starter: null as number | null, picks: 0, record: 0, youngest: 0 },
       needs: [] as Pos[],
       deep: [] as Pos[],
@@ -122,7 +134,7 @@ export function buildRows(data: OverviewData, bb: BBResult | undefined): TeamRow
     const t = by.get(id)!.team
     return t.wins + t.ties / 2 + t.pf / 1e6
   })
-  const starter = bb ? rankBy(ids, id => by.get(id)!.starterPPG ?? 0) : null
+  const starter = base.some(b => b.starterPPG != null) ? rankBy(ids, id => by.get(id)!.starterPPG ?? 0) : null
   const youngest = rankBy(ids, id => -(by.get(id)!.avgAge ?? 99))
   const posR = Object.fromEntries(POS.map(p => [p, rankBy(ids, id => by.get(id)!.pos[p].value)])) as Record<Pos, Map<number, number>>
 

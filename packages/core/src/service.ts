@@ -15,8 +15,8 @@ import { rosterSig, simCacheKey, simResultFresh } from './simCache'
 import { draftOrderFor } from './draftOrder'
 import { findDms, readMarkers, snowflakeAfter, type Chat, type Read, type WatchedUser } from './presence'
 import { buildTradeDm, postTradeDm } from './sleeperTradeDm'
-import { fetchDms, fetchLeagueThreads, fetchThread, markRead, sendMessage, setReaction, sortThreads, withOfferStates, type ChatInbox, type ChatMessage, type ChatPage, type ChatRef, type ChatThread, type LeagueOffers } from './chat'
-import { addFreeAgent, bidProblem, cancelClaim, claimProblem, irProblem, isOnWaivers, liveRosters, moveIr, submitClaim, updateClaimBid, type AddResult, type ClaimRef, type IrMove, type WaiverClaim } from './sleeperWaivers'
+import { fetchDms, fetchLeagueThreads, fetchThread, markRead, sendMessage, sendPicture, setReaction, sortThreads, withOfferStates, type ChatFileInfo, type ChatInbox, type ChatMessage, type ChatPage, type ChatRef, type ChatThread, type LeagueOffers } from './chat'
+import { addFreeAgent, bidProblem, cancelClaim, claimProblem, irProblem, isOnWaivers, liveRosters, moveIr, overlayRosters, submitClaim, updateClaimBid, type AddResult, type ClaimRef, type IrMove, type WaiverClaim } from './sleeperWaivers'
 import { buildWaiverDesk, fetchLegTransactions, fetchPendingClaims, pendingClaimsIn, type WaiverDesk } from './waivers'
 import { claimAlerts, deadlineAlerts, faabLeft, lineupAlerts, tokenAlerts, waiverResultAlerts, type Alert, type WeekPlayer } from './alerts'
 import { forecastGames, scoreForecasts, type ScoredGame, type TrackRecord } from './trackRecord'
@@ -616,10 +616,26 @@ export function createMonteService(host: Host) {
     return out
   }
 
+  // Sleeper's public rosters sit behind a CDN for five minutes (ten while it revalidates), so a
+  // move just made in Sleeper, or by Monte, isn't in them yet. Whenever a session reads the rosters
+  // live (see liveRosters), that read is kept and laid over the public copy for as long as the
+  // public copy could still be older than it.
+  const LIVE_ROSTERS_MS = 10 * 60 * 1000
+  const liveMem = new Map<string, { at: number; rosters: any[] }>()
+  const keepLive = (leagueId: string, rosters: any[]) => {
+    if (rosters.length) liveMem.set(leagueId, { at: Date.now(), rosters })
+    return rosters
+  }
+  async function rostersOf(leagueId: string): Promise<any[]> {
+    const pub = await sleeper<any[]>(`/league/${leagueId}/rosters`)
+    const live = liveMem.get(leagueId)
+    return live && Date.now() - live.at < LIVE_ROSTERS_MS ? overlayRosters(pub ?? [], live.rosters) : pub
+  }
+
   async function league4(leagueId: string, traded = true) {
     return Promise.all([
       sleeper<any>(`/league/${leagueId}`),
-      sleeper<any[]>(`/league/${leagueId}/rosters`),
+      rostersOf(leagueId),
       sleeper<any[]>(`/league/${leagueId}/users`),
       traded ? sleeper<any[]>(`/league/${leagueId}/traded_picks`) : Promise.resolve([] as any[]),
     ])
@@ -816,7 +832,10 @@ export function createMonteService(host: Host) {
       return (leagues ?? []).map(summarise)
     },
 
-    async leagueContext(leagueId: string, userId: string): Promise<LeagueContext> {
+    /** `token`: with a Sleeper session the rosters are read live first, so a move made a moment ago shows. */
+    async leagueContext(leagueId: string, userId: string, token?: string | null): Promise<LeagueContext> {
+      // Best effort: without it the league still opens, on the public rosters.
+      if (token) await liveRosters(leagueId, token).then(rs => keepLive(leagueId, rs), () => undefined)
       const [[league, rosters, users, traded], state] = await Promise.all([league4(leagueId), sleeper<any>('/state/nfl')])
       // The trade block is a nicety: a league still opens when it can't be read.
       const block = await readTradeBlock(leagueId, rosters).catch(() => undefined)
@@ -859,7 +878,7 @@ export function createMonteService(host: Host) {
 
     async runPickOdds(leagueId: string, opts: PickOddsOpts): Promise<BBResult> {
       // The rosters key the saved result: one from before a trade or waiver claim must not be served after it.
-      const [meta, settings, rosters] = await Promise.all([playersMeta(), host.settings(), sleeper<any[]>(`/league/${leagueId}/rosters`).catch(() => null)])
+      const [meta, settings, rosters] = await Promise.all([playersMeta(), host.settings(), rostersOf(leagueId).catch(() => null)])
       const overrides = await currentOverrides(settings)
       const seed = opts.seed ?? settings.seed
       const model = opts.model ?? settings.model ?? 'B'
@@ -885,7 +904,7 @@ export function createMonteService(host: Host) {
 
     async leagueOverview(leagueId: string): Promise<OverviewData> {
       const l4 = league4(leagueId)
-      const [[league, rosters, users, traded], meta, book, byes, stats] = await Promise.all([
+      const [[league, rosters, users, traded], meta, book, byes, stats, form] = await Promise.all([
         l4,
         playersMeta(),
         host.loadBook(),
@@ -899,8 +918,18 @@ export function createMonteService(host: Host) {
           .catch(() => null),
         // Season-to-date stats for production share; in season only, and a miss just hides it.
         l4.then(([l]) => (l.status === 'in_season' ? liveStats(Number(l.season)) : undefined)).catch(() => undefined),
+        // For starter quality: the season being played (playoffs and a finished season included), and the one
+        // before it. A league that hasn't kicked off leans on the latest season with games in it.
+        l4.then(async ([l]) => {
+          const season = Number(l.season)
+          const played = l.status === 'in_season' || l.status === 'post_season' || l.status === 'complete'
+          if (played) return { now: await liveStats(season), last: await seasonStats(season - 1).catch(() => undefined) }
+          const latest = await liveStats(season)
+          const hasGames = !!latest && Object.values(latest).some(s => (s?.gp ?? 0) > 0)
+          return { now: undefined, last: hasGames ? latest : await seasonStats(season - 1).catch(() => undefined) }
+        }).catch(() => ({ now: undefined, last: undefined })),
       ])
-      return buildOverview({ book, league, rosters, users, traded, meta, byes, stats })
+      return buildOverview({ book, league, rosters, users, traded, meta, byes, stats, formStats: form.now, lastStats: form.last })
     },
 
     async ranks(leagueId: string, userId: string): Promise<RanksData> {
@@ -1186,7 +1215,7 @@ export function createMonteService(host: Host) {
       const mineIn = (rs: any[]) => rs.find(r => r.owner_id === userId || (r.co_owners ?? []).includes(userId)) ?? null
       let roster = mineIn(rosters)
       // The public rosters can be 5 minutes old, which shows a move Monte just made as not done yet.
-      if (token && roster) roster = mineIn(await liveRosters(leagueId, token).catch(() => [])) ?? roster
+      if (token && roster) roster = mineIn(await liveRosters(leagueId, token).then(rs => keepLive(leagueId, rs), () => [])) ?? roster
       let pending: any[] | null = null
       let pendingNote: string | null = null
       if (!token) pendingNote = 'Connect Sleeper in Settings to see your pending claims.'
@@ -1356,6 +1385,15 @@ export function createMonteService(host: Host) {
      */
     async chatSend(userId: string, token: string, ref: ChatRef, text: string): Promise<ChatMessage> {
       const sent = await sendMessage(ref, text, userId, token)
+      await markRead(ref, sent.id, token).catch(e => {
+        if (e instanceof SleeperAuthError) throw e
+      })
+      return sent
+    },
+
+    /** Post a picture in a chat as the user (see sendPicture), then mark the chat read like any message sent. */
+    async chatSendPicture(userId: string, token: string, ref: ChatRef, form: FormData, info: ChatFileInfo, text: string): Promise<ChatMessage> {
+      const sent = await sendPicture(ref, form, info, text, userId, token)
       await markRead(ref, sent.id, token).catch(e => {
         if (e instanceof SleeperAuthError) throw e
       })

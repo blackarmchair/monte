@@ -72,6 +72,31 @@ export async function liveRosters(leagueId: string, token: string, fetchFn: type
   return rosters ?? []
 }
 
+/**
+ * The public rosters with a live read laid over them: who is on each team, on IR and on the taxi
+ * squad, and the budget, as of the live read. The public copy still supplies what the live query
+ * doesn't ask for; a starter who has since left the team becomes an empty slot ('0').
+ */
+export function overlayRosters(pub: any[], live: any[]): any[] {
+  const fresh = new Map(live.map(r => [Number(r.roster_id), r]))
+  return pub.map(r => {
+    const l = fresh.get(Number(r.roster_id))
+    if (!l) return r
+    const players: string[] = l.players ?? []
+    const on = new Set(players)
+    return {
+      ...r,
+      owner_id: l.owner_id ?? r.owner_id,
+      co_owners: l.co_owners ?? r.co_owners,
+      players,
+      reserve: l.reserve ?? [],
+      taxi: l.taxi ?? [],
+      settings: { ...(r.settings ?? {}), ...(l.settings ?? {}) },
+      ...(Array.isArray(r.starters) ? { starters: (r.starters as string[]).map(id => (id === '0' || on.has(id) ? id : '0')) } : {}),
+    }
+  })
+}
+
 /** Why a bid won't do, or null. */
 export function bidProblem(bid: number | null, faab: { left: number; minBid: number } | null): string | null {
   if (!faab) return bid == null ? null : "This league doesn't use a budget, so there's nothing to bid."

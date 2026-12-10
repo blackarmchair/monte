@@ -368,6 +368,8 @@ export type OvPlayer = {
   bye?: boolean
   /** points per game this season in the league's scoring; null = no games yet, absent off-season or on older data */
   ppg?: number | null
+  /** points a game he is expected to score when healthy (see starterQuality.ts); null = nothing known, absent on older data */
+  exp?: number | null
 }
 
 export type OvTeam = {
@@ -693,6 +695,8 @@ export type MonteApi = {
   chatThread(ref: import('./chat').ChatRef, before?: string): Promise<Result<import('./chat').ChatPage> & { needsConnect?: boolean }>
   /** post a message as you; the chat is then marked read in Sleeper up to it */
   chatSend(ref: import('./chat').ChatRef, text: string): Promise<Result<import('./chat').ChatMessage> & { needsConnect?: boolean }>
+  /** post a picture as you, with or without words; the chat is then marked read in Sleeper up to it */
+  chatSendPicture(ref: import('./chat').ChatRef, picture: import('./chat').ChatPicture, text: string): Promise<Result<import('./chat').ChatMessage> & { needsConnect?: boolean }>
   /** give a message a reaction (`on`), or take yours back */
   chatReact(ref: import('./chat').ChatRef, messageId: string, reaction: string, on: boolean): Promise<Result<null> & { needsConnect?: boolean }>
   /** mark a chat read in Sleeper up to this message */

@@ -75,6 +75,24 @@ export async function pickSheetFile(): Promise<{ name: string; bytes: Uint8Array
   return { name, bytes: await r.result.bytes() }
 }
 
+/** A picture picked for a chat: where it is on the phone, and what Sleeper needs to know about it. */
+export type PickedImage = { uri: string; name: string; type: string; size: number }
+
+const IMAGE_EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp' }
+const EXT_TYPE: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp' }
+
+/** Let the user pick one picture from the phone (the system picker: no photo-library permission to ask for). */
+export async function pickImageFile(): Promise<PickedImage | null> {
+  const r = await File.pickFileAsync({ mimeTypes: ['image/*'] })
+  if (r.canceled || !r.result) return null
+  const f = r.result
+  const ext = /\.([a-z0-9]+)$/i.exec(f.name ?? '')?.[1]?.toLowerCase() ?? ''
+  // Android can hand back a document id for a name and no type at all: work each out from the other.
+  const type = (f.type || EXT_TYPE[ext] || 'image/jpeg').toLowerCase()
+  const name = EXT_TYPE[ext] ? f.name : `photo.${IMAGE_EXT[type] ?? 'jpg'}`
+  return { uri: f.uri, name, type, size: f.size ?? 0 }
+}
+
 /** Keep our own copy of the workbook (one at a time: a new pick replaces the old one), under a
  *  fixed name so the user's file name (spaces and all) never ends up in a path. */
 export async function storeSheet(bytes: Uint8Array): Promise<string> {

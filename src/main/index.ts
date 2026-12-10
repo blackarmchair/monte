@@ -11,7 +11,7 @@ import type { EngineJob } from '@monte/core/engine'
 import { alertMessages, diffAlerts, offerExpiryAlerts } from '@monte/core/alerts'
 import { diffBigPlays } from '@monte/core/bigPlays'
 import { diffOffers, offerMessage } from '@monte/core/offerWatch'
-import { chatNewsMessage, diffChat, type ChatRef } from '@monte/core/chat'
+import { chatNewsMessage, diffChat, type ChatPicture, type ChatRef } from '@monte/core/chat'
 import { diffPresence, presenceMessage } from '@monte/core/presence'
 import { fetchSheet, sameWorkbook, SHEET_CHECK_MS } from '@monte/core/sheetLink'
 import { isSleeperPage, LOGIN_URL, loginMayVisit, READ_TOKEN_JS, TOKEN_POLL_MS, tokenFromStorage } from '@monte/core/sleeperLogin'
@@ -560,7 +560,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('guest:set', (_e, on: boolean) => void (guestOpen = !!on))
   ipcMain.handle('sleeper:findUser', wrap(monte.findUser))
   ipcMain.handle('sleeper:leagues', wrap(monte.listLeagues))
-  ipcMain.handle('league:context', wrap(monte.leagueContext))
+  ipcMain.handle('league:context', wrap(async (leagueId: string, userId: string) => monte.leagueContext(leagueId, userId, await readerToken())))
   ipcMain.handle('engine:bb', wrap(monte.runPickOdds))
   ipcMain.handle('engine:pwopr', wrap(monte.runPwopr))
   ipcMain.handle('league:overview', wrap(monte.leagueOverview))
@@ -598,6 +598,14 @@ app.whenReady().then(async () => {
   ipcMain.handle('chat:inbox', () => withChat((userId, token) => monte.chatInbox(userId, token)))
   ipcMain.handle('chat:thread', (_e, ref: ChatRef, before?: string) => withChat((userId, token) => monte.chatThread(userId, token, ref, before)))
   ipcMain.handle('chat:send', (_e, ref: ChatRef, text: string) => withChat((userId, token) => monte.chatSend(userId, token, ref, text)))
+  ipcMain.handle('chat:sendPicture', (_e, ref: ChatRef, picture: ChatPicture, text: string) =>
+    withChat((userId, token) => {
+      const { bytes, ...info } = picture
+      const form = new FormData()
+      form.append('file', new Blob([new Uint8Array(bytes)], { type: info.mimetype }), info.filename)
+      return monte.chatSendPicture(userId, token, ref, form, info, String(text ?? ''))
+    }),
+  )
   ipcMain.handle('chat:react', (_e, ref: ChatRef, messageId: string, reaction: string, on: boolean) => withChat((_u, token) => monte.chatReact(token, ref, messageId, reaction, !!on).then(() => null)))
   ipcMain.handle('chat:markRead', (_e, ref: ChatRef, messageId: string) => withChat((_u, token) => monte.chatMarkRead(token, ref, messageId).then(() => null)))
   ipcMain.handle('sleeper:ir', (_e, m: IrMove) => withSleeper(token => monte.moveIr(m, token)))

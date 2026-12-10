@@ -9,6 +9,7 @@ import { useApp } from './store'
 import { Btn, ErrorBox, GradCard, HeatChip, kfmt, Loading, NeedsSheet, RING_SOFT, Seg, Stack2, TeamAvatar, teamColor, useHeat } from './ui'
 import { record, thinnest, useOverview } from './overviewLogic'
 import { roomLine, scoutTag } from '@shared/scout/view'
+import { STARTERS_NOTE } from '@monte/core/starterQuality'
 
 type Sort = 'overall' | 'starter' | 'record'
 const SORTS: Array<{ value: Sort; label: string }> = [
@@ -73,7 +74,7 @@ function Standings() {
             {guest ? `${hide ? 'This team' : guest.name} is` : "You're"} #{myRow.ranks.overall} in value and {myRow.ranks.starter ? `#${myRow.ranks.starter}` : '…'} in starters.
           </div>
           <div className="sub" style={{ fontSize: 15 }}>
-            {need} is {guest ? 'their' : 'your'} thinnest spot, #{myRow.pos[need].rank} of {n}.{simBusy ? ' Simulating starters…' : ''}
+            {need} is {guest ? 'their' : 'your'} thinnest spot, #{myRow.pos[need].rank} of {n}.{simBusy ? ' Simulating pick values…' : ''}
           </div>
           <div style={{ paddingTop: 6 }}>
             <Btn kind={guest ? 'secondary' : 'primary'} label={`Find ${need} targets`} onClick={() => findTargets(need)} />
@@ -81,7 +82,7 @@ function Standings() {
         </div>
       )}
       {res && !res.ok && <ErrorBox message={res.error} onRetry={load} />}
-      {simError && <ErrorBox message={`Starter ranks need the sim, which failed: ${simError}`} onRetry={() => runBB()} />}
+      {simError && <ErrorBox message={`Pick values need the sim, which failed: ${simError}`} onRetry={() => runBB()} />}
       {!data && !(res && !res.ok) && <Loading label="Reading your rankings file…" />}
 
       {data && (
@@ -91,6 +92,7 @@ function Standings() {
             <Seg value={sort} onChange={setSort} options={SORTS} />
           </div>
           {room && <span className="small mute">{room}</span>}
+          {sort === 'starter' && <span className="small mute">{STARTERS_NOTE}</span>}
           {ordered.map((r, i) => {
             const rid = r.team.roster_id
             const rk = r.ranks[sort]

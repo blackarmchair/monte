@@ -12,7 +12,7 @@ import { Btn, ErrorBox, Link, Notice } from './ui'
 type Step = 'edit' | 'confirm' | 'sending' | 'sent'
 
 export default function Claim({ id, name }: { id: string; name: string }) {
-  const { context, settings, settingsSaved, showToast, openSettings, guest, scouts } = useApp()
+  const { context, settings, settingsSaved, showToast, openSettings, guest, scouts, refreshLeague } = useApp()
   const x = useTrade()
   const [desk, setDesk] = useState<WaiverDesk | null>(null)
   const [step, setStep] = useState<Step>('edit')
@@ -85,6 +85,8 @@ export default function Claim({ id, name }: { id: string; name: string }) {
     if (r.ok) {
       setDone(r.value)
       showToast(r.value.kind === 'added' ? `${name} added` : `Claim placed for ${name}`)
+      // He is on the team now: every screen reads the rosters again rather than waiting for a relaunch.
+      if (r.value.kind === 'added') void refreshLeague()
       return setStep('sent')
     }
     setError(r.error)
