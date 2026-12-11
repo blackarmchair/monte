@@ -15,6 +15,7 @@ import { moveDrop, moveTitle, type WaiverDesk, type WaiverMove } from '@monte/co
 import { teamLabel } from '@monte/core/names'
 import { basisLabel, compareBases, matchupBasis } from '@monte/core/projBasis'
 import type { Result, StartSitData } from '@monte/core/types'
+import type { RuleSection } from '@monte/core/leagueRules'
 import { useAppUpdate } from '@/lib/appUpdate'
 import { monte } from '@/lib/monte'
 import { useApp } from '@/lib/store'
@@ -973,6 +974,57 @@ export function MyMoves() {
         <T v="small" c="mute">
           Couldn’t read your offers: {trades.res.error}
         </T>
+      )}
+    </View>
+  )
+}
+
+/** One block of settings: label / value lines on a card. */
+function RuleCard({ s }: { s: RuleSection }) {
+  const t = useTheme()
+  return (
+    <Card gap={0} pad={14}>
+      {s.rows.map((r, i) => (
+        <View key={r.label + i} style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 14, paddingVertical: 8, borderTopWidth: i ? 1 : 0, borderTopColor: t.surf2 }}>
+          <T c="ink2">{r.label}</T>
+          <T v="semi" num style={{ flex: 1, textAlign: 'right' }}>
+            {r.value}
+          </T>
+        </View>
+      ))}
+    </Card>
+  )
+}
+
+/** Rules: the league's settings as Sleeper holds them. How it's set up, then everything that scores. */
+export function Rules() {
+  const { res, load } = useLoad(id => monte.leagueRules(id))
+  const rules = res?.ok ? res.value : null
+  return (
+    <View style={{ gap: 10 }}>
+      {res && !res.ok && <ErrorBox message={res.error} onRetry={load} />}
+      {!res && <Loading label="Reading the league’s settings…" />}
+      {rules && (
+        <>
+          <T v="small" c="mute">
+            {rules.summary.join(' · ')}
+          </T>
+          {rules.sections.map(s => (
+            <View key={s.title} style={{ gap: 8 }}>
+              <Section title={s.title} />
+              <RuleCard s={s} />
+            </View>
+          ))}
+          {rules.scoring.map(s => (
+            <View key={s.title} style={{ gap: 8 }}>
+              <Section title={`Scoring: ${s.title.toLowerCase()}`} />
+              <RuleCard s={s} />
+            </View>
+          ))}
+          <T v="small" c="mute" style={{ paddingTop: 4 }}>
+            Read from Sleeper, where the commissioner sets them. Stats worth nothing here are left out, as is scoring for kickers, defenses and IDP when the league has no slot for them.
+          </T>
+        </>
       )}
     </View>
   )

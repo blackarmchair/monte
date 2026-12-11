@@ -11,6 +11,7 @@ import { bidProblem } from '@shared/sleeperWaivers'
 import { moveDrop, moveTitle, type WaiverDesk, type WaiverMove } from '@shared/waivers'
 import { basisLabel, compareBases, matchupBasis } from '@shared/projBasis'
 import type { Result, StartSitData } from '@shared/types'
+import type { RuleSection } from '@shared/leagueRules'
 import { teamLabel } from './names'
 import { BasisLine, ProjCompare } from './ProjCompare'
 import { normCdf, WIN_SD } from '@shared/startSitLogic'
@@ -878,6 +879,57 @@ export function MyMoves() {
           <span className="small mute">Seen means they’ve read your DM with them since the offer went out: Sleeper doesn’t say whether an offer itself was opened.</span>
         )}
       </section>
+    </div>
+  )
+}
+
+/** One block of settings: a title over label / value lines. */
+function RuleCard({ s }: { s: RuleSection }) {
+  return (
+    <div className="card stack" style={{ gap: 0, breakInside: 'avoid', marginBottom: 20 }}>
+      <span className="title-l" style={{ paddingBottom: 6 }}>
+        {s.title}
+      </span>
+      {s.rows.map((r, i) => (
+        <div key={r.label + i} className="row" style={{ gap: 16, alignItems: 'baseline', justifyContent: 'space-between', padding: '7px 0', borderTop: i ? '1px solid var(--surf2)' : undefined }}>
+          <span className="sub" style={{ flex: 'none' }}>
+            {r.label}
+          </span>
+          <span className="num" style={{ fontWeight: 600, textAlign: 'right', textWrap: 'pretty' }}>
+            {r.value}
+          </span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** Rules: the league's settings as Sleeper holds them. How it's set up, then everything that scores. */
+export function Rules() {
+  const { res, busy, load } = useLoad(id => window.monte.leagueRules(id))
+  const rules = res?.ok ? res.value : null
+  return (
+    <div className="stack" style={{ gap: 16, maxWidth: 980 }}>
+      <TabHead title="League settings" sub={rules?.summary.join(' · ')} busy={busy} onRefresh={load} />
+      {res && !res.ok && <ErrorBox message={res.error} onRetry={load} />}
+      {!res && <Loading label="Reading the league’s settings…" />}
+      {rules && (
+        <>
+          <div style={{ columns: 2, columnGap: 20 }}>
+            {rules.sections.map(s => (
+              <RuleCard key={s.title} s={s} />
+            ))}
+          </div>
+          <span className="title-l">Scoring</span>
+          {rules.scoring.length === 0 && <div className="card mute small">Sleeper lists no scoring for this league.</div>}
+          <div style={{ columns: 2, columnGap: 20 }}>
+            {rules.scoring.map(s => (
+              <RuleCard key={s.title} s={s} />
+            ))}
+          </div>
+          <span className="small mute">Read from Sleeper, where the commissioner sets them. Stats worth nothing here are left out, as is scoring for kickers, defenses and IDP when the league has no slot for them.</span>
+        </>
+      )}
     </div>
   )
 }

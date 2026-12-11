@@ -22,7 +22,7 @@ import { setStarters, type LineupWrite } from '@monte/core/sleeperLineup'
 import { setTradeBlock, type BlockWrite } from '@monte/core/sleeperBlock'
 import { answerOffer, type OfferAnswer } from '@monte/core/sleeperOffers'
 import { GUEST_BLOCKED, GUEST_NOTES, guestNote } from '@monte/core/guest'
-import type { ClaimRef, IrMove, WaiverClaim } from '@monte/core/sleeperWaivers'
+import type { ClaimRef, IrMove, TaxiMove, WaiverClaim } from '@monte/core/sleeperWaivers'
 import { readRanksFile, watchRanksFile } from './ranksFile'
 import { createSettingsStore } from './settingsStore'
 import { loadWorkbook } from './workbook'
@@ -571,6 +571,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('league:week', wrap(monte.leagueWeek))
   ipcMain.handle('league:schedule', wrap(monte.leagueSchedule))
   ipcMain.handle('league:leagueTrades', wrap(async (leagueId: string) => guestNote(await monte.leagueTrades(leagueId, await readerToken()), guestOpen, GUEST_NOTES.offers)))
+  ipcMain.handle('league:rules', wrap(monte.leagueRules))
   ipcMain.handle('draft:picks', wrap(monte.draftPicks))
   ipcMain.handle('players:search', wrap(monte.searchPlayers))
   ipcMain.handle('players:info', wrap(monte.playerInfo))
@@ -609,6 +610,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('chat:react', (_e, ref: ChatRef, messageId: string, reaction: string, on: boolean) => withChat((_u, token) => monte.chatReact(token, ref, messageId, reaction, !!on).then(() => null)))
   ipcMain.handle('chat:markRead', (_e, ref: ChatRef, messageId: string) => withChat((_u, token) => monte.chatMarkRead(token, ref, messageId).then(() => null)))
   ipcMain.handle('sleeper:ir', (_e, m: IrMove) => withSleeper(token => monte.moveIr(m, token)))
+  ipcMain.handle('sleeper:taxi', (_e, m: TaxiMove) => withSleeper(token => monte.moveTaxi(m, token)))
   ipcMain.handle('sleeper:block', (_e, w: BlockWrite) => withSleeper(token => setTradeBlock(w, token)))
   const updater = createUpdater(state => broadcast('update:changed', state))
   ipcMain.handle('update:state', () => updater.state())

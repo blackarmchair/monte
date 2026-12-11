@@ -118,12 +118,12 @@ export const radarAlerts = (items: RadarItem[], leagueId: string): Alert[] =>
 
 /** The open league's radar, from whichever of its managers' dossiers are in. Names come from `context`, so Hide names holds. */
 export function leagueRadar(
-  context: { league: { league_id: string }; myRosterId: number | null; rosters: Array<{ roster_id: number; owner_id: string | null; display_name: string; players: string[] }> },
+  context: { league: { league_id: string }; myRosterId: number | null; rosters: Array<{ roster_id: number; owner_id: string | null; team_name: string; players: string[] }> },
   scouts: Record<string, Dossier>,
   now?: number,
 ): RadarItem[] {
   const mine = context.rosters.find(r => r.roster_id === context.myRosterId)
-  const managers = context.rosters.flatMap(r => (r !== mine && r.owner_id && scouts[r.owner_id] ? [{ rid: r.roster_id, name: r.display_name, dossier: scouts[r.owner_id] }] : []))
+  const managers = context.rosters.flatMap(r => (r !== mine && r.owner_id && scouts[r.owner_id] ? [{ rid: r.roster_id, name: r.team_name, dossier: scouts[r.owner_id] }] : []))
   if (!managers.length) return []
   const holder = new Map(context.rosters.flatMap(r => r.players.map(p => [p, r.roster_id] as [string, number])))
   return buildRadar({ leagueId: context.league.league_id, managers, myPlayers: new Set(mine?.players ?? []), holder, now })

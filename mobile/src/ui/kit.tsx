@@ -261,7 +261,8 @@ export function Stack2(props: { title: ReactNode; sub?: ReactNode; size?: number
 // rule) are a screen's sections, Seg (blocks) is a mode within one, Pills (tinted chips) filter a list.
 
 /** A screen's sections: condensed capitals on a rule, the chosen one underlined in the accent. */
-export function Tabs<V extends string>(props: { value: V; options: Array<{ value: V; label: string }>; onChange: (v: V) => void; style?: StyleProp<ViewStyle> }) {
+/** `tight` trims the side padding so five tabs fit a narrow phone. */
+export function Tabs<V extends string>(props: { value: V; options: Array<{ value: V; label: string }>; onChange: (v: V) => void; style?: StyleProp<ViewStyle>; tight?: boolean }) {
   const t = useTheme()
   return (
     <View style={[{ flexDirection: 'row', alignSelf: 'stretch' }, props.style]}>
@@ -274,7 +275,7 @@ export function Tabs<V extends string>(props: { value: V; options: Array<{ value
             accessibilityRole="tab"
             accessibilityLabel={o.label}
             accessibilityState={{ selected: on }}
-            style={{ flexGrow: 1, minHeight: 44, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center' }}
+            style={{ flexGrow: 1, flexShrink: 1, minHeight: 44, paddingHorizontal: props.tight ? 4 : 8, alignItems: 'center', justifyContent: 'center' }}
           >
             <Text numberOfLines={1} style={{ fontFamily: font.cond, textTransform: 'uppercase', letterSpacing: 0.4, fontSize: 16, color: on ? t.ink : t.mute }}>
               {o.label}

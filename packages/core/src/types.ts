@@ -123,6 +123,8 @@ export type Settings = {
   /** alerts: new trade offers, lineup trouble, waiver results, failing claims, trade deadlines.
    *  Desktop: on unless turned off. Phone: off until turned on, since it needs permission. */
   notifyOffers?: boolean
+  /** the first-run welcome has been shown (or waved off); Settings can bring it back */
+  welcomed?: boolean
   /** the Team page's roster view last picked (lineup, or a sort): it opens on that next time */
   rosterView?: import('./rosterSort').RosterView
   /** big plays as they happen (see bigPlays.ts), with alerts on: your starters' (default), everyone
@@ -178,7 +180,10 @@ export type LeagueSummary = {
 export type RosterInfo = {
   roster_id: number
   owner_id: string | null
+  /** the manager's Sleeper username */
   display_name: string
+  /** the team's name in this league; the username when the manager hasn't set one */
+  team_name: string
   /** the team's league avatar, else the manager's Sleeper avatar; null when hidden or unset */
   avatar: string | null
   players: string[]
@@ -216,6 +221,8 @@ export type LeagueContext = {
   week: number
   /** players on their own team's Sleeper trade block (see sleeperBlock); absent when it couldn't be read */
   block?: string[]
+  /** where your own players sit, and how big the league's taxi squad is; absent when you have no team here */
+  spots?: { taxi: string[]; ir: string[]; starters: string[]; taxiSlots: number }
   fetchedAt: string
 }
 
@@ -658,6 +665,8 @@ export type MonteApi = {
   leagueSchedule(leagueId: string): Promise<Result<LeagueSchedule>>
   /** completed trades, and your open offers when Sleeper is connected */
   leagueTrades(leagueId: string): Promise<Result<LeagueTrades>>
+  /** the league's settings in words */
+  leagueRules(leagueId: string): Promise<Result<import('./leagueRules').LeagueRules>>
   proposeTrade(p: TradeProposal): Promise<Result<{ transactionId: string; mismatch: string | null }> & { needsConnect?: boolean }>
   /** Add a player: at once if he's a free agent, else as a waiver claim. `needsConnect` means connect (again) and retry. */
   sendWaiverClaim(c: import('./sleeperWaivers').WaiverClaim): Promise<Result<import('./sleeperWaivers').AddResult> & { needsConnect?: boolean }>
@@ -667,6 +676,8 @@ export type MonteApi = {
   updateWaiverBid(ref: import('./sleeperWaivers').ClaimRef, bid: number): Promise<Result<{ mismatch: string | null }> & { needsConnect?: boolean }>
   /** Move a player on or off IR. */
   moveIr(m: import('./sleeperWaivers').IrMove): Promise<Result<{ mismatch: string | null }> & { needsConnect?: boolean }>
+  /** Move a player on or off the taxi squad. */
+  moveTaxi(m: import('./sleeperWaivers').TaxiMove): Promise<Result<{ mismatch: string | null }> & { needsConnect?: boolean }>
   /** list one of your players on Sleeper's trade block, or take him off */
   setTradeBlock(w: import('./sleeperBlock').BlockWrite): Promise<Result<{ on: boolean }> & { needsConnect?: boolean }>
   /** Accept or reject an offer made to you. `needsConnect` means connect (again) and retry. */

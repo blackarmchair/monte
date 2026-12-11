@@ -8,8 +8,9 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { Linking, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import { vacuumText, type Asset, type Side } from '@monte/core/tradeMath'
+import { verdictText } from '@monte/core/tradeView'
 import { staleSheetNote } from '@monte/core/inbox'
-import { deadlineNote, MODE_LABEL, PHASE_LINE, type Chain, type Idea, type IdeaDeal, type Mode } from '@monte/core/strategy'
+import { deadlineNote, MODE_LABEL, PHASE_LINE, type Chain, type Idea, type IdeaDeal, type Mode, type Suggestions as Suggested } from '@monte/core/strategy'
 import { monte } from '@/lib/monte'
 import { useApp } from '@/lib/store'
 import { assetMeta, marketTag, mineOf, useTrade, type VerdictTone } from '@/lib/trade'
@@ -47,9 +48,12 @@ export default function Trade() {
   if (!sheet) return <NeedsSheet />
 
   const partnerName = partner == null ? null : x.teamName(partner)
+  // Options for the side still empty: deals you both gain from, else the closest Monte can find.
+  const suggestions = useMemo(() => x.getSuggestions(), [x.assets, give.map(a => a.id).join(), get.map(a => a.id).join(), partner, x.direction.mode]) // eslint-disable-line react-hooks/exhaustive-deps
   const sides = [
-    { title: 'You give', items: give, add: 'Add from your roster', ok: true, open: () => openSheet(<PickerSheet side="give" />) },
+    { side: 'give' as const, title: 'You give', items: give, add: 'Add from your roster', ok: true, open: () => openSheet(<PickerSheet side="give" />) },
     {
+      side: 'get' as const,
       title: 'You get',
       items: get,
       add: partnerName ? `Add from ${partnerName}` : 'Choose who to trade with',
@@ -114,6 +118,7 @@ export default function Trade() {
                     </T>
                   }
                 />
+                {suggestions?.side === s.side && <Suggestions s={suggestions} />}
                 {s.items.map(a => (
                   <AssetCard key={a.id} a={a} onOpen={a.kind === 'player' ? () => openPlayer(a.id, a.name) : undefined} onRemove={() => x.remove(a.id)} />
                 ))}
@@ -169,6 +174,52 @@ export default function Trade() {
         </View>
       )}
     </View>
+  )
+}
+
+/** Build's options for the empty side: tap one to load it. With `guess`, none is a clear gain for you that they'd take, so these are the closest. */
+function Suggestions({ s }: { s: Suggested }) {
+  const t = useTheme()
+  const x = useTrade()
+  const { side, deals, guess } = s
+  const fixed = (side === 'get' ? x.give : x.get).map(a => a.name).join(' + ')
+  return (
+    <Card gap={8} pad={12}>
+      <T v="bold">{guess ? 'Closest Monte can find' : side === 'get' ? 'What you could get' : 'What you could give'}</T>
+      {guess && (
+        <T v="small" c="mute">
+          {deals.length
+            ? `${side === 'get' ? `No deal for ${fixed}${x.partner != null ? ` with ${x.teamName(x.partner)}` : ''}` : `Nothing of yours for ${fixed}`} is a clear gain for you that they would take too. ${deals.length === 1 ? 'This comes' : 'These come'} nearest: whoever does worse out of it does least badly. A place to start, not a deal to send as it is.`
+            : side === 'get'
+            ? `${x.partner != null ? x.teamName(x.partner) : 'Nobody'} has nothing to put against ${fixed}.`
+            : `You have nothing to put against ${fixed}, leaving out picks the strategy says to hold.`}
+        </T>
+      )}
+      {deals.map(dl => {
+        const v = verdictText(dl.verdict)
+        return (
+          <Pressable
+            key={[dl.partner, ...dl[side].map(a => a.id)].join()}
+            onPress={() => x.loadDeal(dl)}
+            accessibilityRole="button"
+            style={({ pressed }) => ({ minHeight: 44, gap: 2, paddingVertical: 10, paddingHorizontal: 12, borderRadius: R.card, backgroundColor: t.surf2, opacity: pressed ? 0.8 : 1 })}
+          >
+            <Row gap={8}>
+              <T v="smallSemi" color={toneColor(t, v.tone)} lines={1} style={{ flex: 1 }}>
+                {v.label}
+                {side === 'get' ? ` · ${x.teamName(dl.partner)}` : ''}
+              </T>
+              <T v="small" c="mute" num>
+                You {signed(dl.verdict.em)} · Them {signed(dl.verdict.et)}
+              </T>
+            </Row>
+            <T v="semi" size={15}>
+              {side === 'get' ? 'Get' : 'Give'} {dl[side].map(a => assetName(a)).join(' + ')}
+            </T>
+          </Pressable>
+        )
+      })}
+    </Card>
   )
 }
 

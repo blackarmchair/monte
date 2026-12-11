@@ -134,7 +134,7 @@ export default function Trade() {
             <div className="row" style={HEAD}>
               <span className="title-l">Your roster</span>
             </div>
-            {suggestions?.side === 'give' && <Suggestions side="give" deals={suggestions.deals} />}
+            {suggestions?.side === 'give' && <Suggestions side="give" deals={suggestions.deals} guess={suggestions.guess} />}
             {x.mine.map(row)}
           </div>
 
@@ -274,7 +274,7 @@ export default function Trade() {
               <span className="title-l trunc">{partnerName ?? 'Choose a partner'}</span>
               {partner != null && <Btn size="sm" label="Change" onClick={() => setTrade(t => ({ ...t, partner: null, get: [] }))} bg="var(--surf)" style={{ color: 'var(--acc)', minHeight: 32, fontSize: 13 }} />}
             </div>
-            {suggestions?.side === 'get' && <Suggestions side="get" deals={suggestions.deals} />}
+            {suggestions?.side === 'get' && <Suggestions side="get" deals={suggestions.deals} guess={suggestions.guess} />}
             {partner == null
               ? d.teams
                   .filter(tm => tm.roster_id !== x.me)
@@ -327,19 +327,21 @@ function Bridge({ v, spotMe }: { v: NonNullable<ReturnType<typeof useTrade>['ver
   )
 }
 
-/** Build's options for the empty side: click one to load it. */
-function Suggestions({ side, deals }: { side: 'give' | 'get'; deals: Deal[] }) {
+/** Build's options for the empty side: click one to load it. `guess`: none is a clear gain for you that they'd take, so these are the closest. */
+function Suggestions({ side, deals, guess }: { side: 'give' | 'get'; deals: Deal[]; guess: boolean }) {
   const x = useTrade()
   const fixed = (side === 'get' ? x.give : x.get).map(a => a.name).join(' + ')
   const verb = side === 'get' ? 'Get' : 'Give'
   return (
     <div className="stack" style={{ gap: 6, padding: 12, marginBottom: 4, borderRadius: 6, background: 'var(--surf)' }}>
-      <span style={{ fontWeight: 700 }}>{side === 'get' ? 'What you could get' : 'What you could give'}</span>
-      {deals.length === 0 && (
+      <span style={{ fontWeight: 700 }}>{guess ? 'Closest Monte can find' : side === 'get' ? 'What you could get' : 'What you could give'}</span>
+      {guess && (
         <span className="small mute">
-          {side === 'get'
-            ? `No deal for ${fixed}${x.partner != null ? ` with ${x.teamName(x.partner)}` : ''} where you both gain.`
-            : `Nothing of yours buys ${fixed} with you both gaining, leaving out picks the strategy says to hold.`}
+          {deals.length
+            ? `${side === 'get' ? `No deal for ${fixed}${x.partner != null ? ` with ${x.teamName(x.partner)}` : ''}` : `Nothing of yours for ${fixed}`} is a clear gain for you that they would take too. ${deals.length === 1 ? 'This comes' : 'These come'} nearest: whoever does worse out of it does least badly. A place to start, not a deal to send as it is.`
+            : side === 'get'
+            ? `${x.partner != null ? x.teamName(x.partner) : 'Nobody'} has nothing to put against ${fixed}.`
+            : `You have nothing to put against ${fixed}, leaving out picks the strategy says to hold.`}
         </span>
       )}
       {deals.map(dl => {
@@ -390,6 +392,7 @@ function IdeasView({ onOpen }: { onOpen: () => void }) {
         </span>
         <span className="small mute">{PHASE_LINE[d.phase]}</span>
       </div>
+      <MarketInfluence />
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: 20, alignItems: 'start' }}>
         {(
           [
@@ -420,6 +423,39 @@ function IdeasView({ onOpen }: { onOpen: () => void }) {
         Ideas follow the strategy rules. Values still come from your sheet and the market; the rules only pick what to shop, what to chase and who to aim at. Picks the rules say to hold never appear.
         Ask is the most you can take while they still say yes; Settle is what they clearly say yes to. Greed is good: open with the ask.
       </span>
+    </div>
+  )
+}
+
+/**
+ * How this league prices players, saved per league (the same setting as Build's slider). At 100%
+ * the other side of every idea is the market, so ideas hunt for gaps between it and your sheet; at
+ * 0% your league-mates are taken to trade off the sheet too, which leaves the strategy rules, team
+ * needs and the trade block. The ideas are rebuilt when the slider is let go, not while it moves.
+ */
+function MarketInfluence() {
+  const x = useTrade()
+  const [pct, setPct] = useState(Math.round(x.beta * 100))
+  useEffect(() => setPct(Math.round(x.beta * 100)), [x.beta])
+  const source = x.d?.market.source ?? 'KeepTradeCut'
+  const commit = () => pct !== Math.round(x.beta * 100) && x.setBeta(pct / 100)
+  return (
+    <div className="card stack" style={{ gap: 8 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'auto minmax(0,1fr) 48px', gap: 14, alignItems: 'center' }}>
+        <span className="title-l">Market influence</span>
+        <input type="range" aria-label="Market influence" min={0} max={100} step={5} value={pct} onChange={e => setPct(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} onBlur={commit} />
+        <span className="num" style={{ fontSize: 16, fontWeight: 700, textAlign: 'right' }}>
+          {pct}%
+        </span>
+      </div>
+      <span className="sub">
+        {pct === 0
+          ? 'This league trades off the sheet, as you do. Ideas come from the strategy rules, team needs and the trade block, with nothing built on the market disagreeing with the sheet.'
+          : pct === 100
+          ? `This league prices players like the market (${source}). Ideas look for where it and your sheet disagree.`
+          : `This league prices players ${pct}% like the market (${source}) and ${100 - pct}% like your sheet.`}
+      </span>
+      <span className="small mute">Set it per league: low where your league-mates use the same sheet, high where they trade off market values. It also prices their side of a trade you build.</span>
     </div>
   )
 }

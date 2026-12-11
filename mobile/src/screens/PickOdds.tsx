@@ -60,6 +60,9 @@ function useOddsRun() {
 }
 
 /** Your own 1st if you have it, else your best 1st: what the headline and the what-if readout track. */
+/** The team's name in this league, not the username the sim result carries. */
+const nameIn = (context: LeagueContext, t: { roster_id: number; team: string }) => context.rosters.find(r => r.roster_id === t.roster_id)?.team_name ?? t.team
+
 function leadFirst(context: LeagueContext, result: BBResult | undefined) {
   const slotOf = slotsOf(result)
   const firsts = context.myPicks.filter(p => p.round === 1)
@@ -225,14 +228,14 @@ export default function PickOdds() {
               const yours = x.roster_id === me
               const yourPick = owner === me
               return (
-                <GradCard key={x.roster_id} color={teamColor(x.roster_id)} mine={yourPick} minHeight={64} onPress={() => open(x.roster_id)} accessibilityLabel={x.team}>
+                <GradCard key={x.roster_id} color={teamColor(x.roster_id)} mine={yourPick} minHeight={64} onPress={() => open(x.roster_id)} accessibilityLabel={nameIn(context, x)}>
                   <T v="bold" c="mute" num style={{ width: 20 }}>
                     {i + 1}
                   </T>
                   <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
                     <Row gap={8} align="baseline">
                       <T v="bold" lines={1} style={{ flexShrink: 1 }}>
-                        {x.team}
+                        {nameIn(context, x)}
                       </T>
                       {yourPick && (
                         <Text style={{ fontFamily: font.sansBold, fontSize: 11, color: t.acc }}>{yours ? 'YOURS' : 'YOUR PICK'}</Text>
@@ -300,7 +303,7 @@ function WhatIfSheet() {
   if (!context) return null
   const winners = whatIf ? o.forced[whatIf.week] ?? [] : []
   const nSet = forcedCount(o.forced, weeks)
-  const nameOf = new Map(context.rosters.map(r => [r.roster_id, r.display_name]))
+  const nameOf = new Map(context.rosters.map(r => [r.roster_id, r.team_name]))
   // This week's chances come from Matchups (live scores included); later weeks from the baseline
   // sim's share of wins, which no what-if has pushed to 100%.
   const winPct = new Map<number, number>(
@@ -504,7 +507,7 @@ function PickSheet({ team, slot, context, showPF }: { team: BBTeam; slot: number
   return (
     <View style={{ gap: 14 }}>
       <T v="bold" size={24}>
-        {team.team}
+        {nameIn(context, team)}
       </T>
       <T c="ink2">
         {lo === hi ? `All but locked at ${slot ? `1.${pad2(slot)}` : '—'}.` : `Projects at ${slot ? `1.${pad2(slot)}` : '—'}: average slot ${team.meanDraftSlot.toFixed(1)}, likely between ${lo} and ${hi}.`} Record {team.wins}-

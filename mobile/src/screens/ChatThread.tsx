@@ -271,6 +271,7 @@ function Body({ thread, hide }: { thread: Thread; hide: boolean }) {
                 head={item.head}
                 seen={item.seen}
                 hide={hide}
+                leagueId={thread.type === 'league' ? thread.id : null}
                 picking={picking === item.m.id}
                 onPick={() => setPicking(p => (p === item.m.id ? null : item.m.id))}
                 onReact={(name, on) => void react(item.m, name, on)}
@@ -382,12 +383,13 @@ function ChatPhoto({ url, width, height }: { url: string; width: number | null; 
   )
 }
 
-function Message(props: { m: ChatMessage; head: boolean; seen: string | null; hide: boolean; picking: boolean; onPick: () => void; onReact: (name: string, on: boolean) => void }) {
+function Message(props: { m: ChatMessage; head: boolean; seen: string | null; hide: boolean; leagueId: string | null; picking: boolean; onPick: () => void; onReact: (name: string, on: boolean) => void }) {
   const { m, head, seen, hide, picking, onPick, onReact } = props
   const t = useTheme()
   const a = m.attachment
   const words = messageWords(m)
   const author = chatPerson(m.author, hide)
+  const team = useAuthorTeam(props.leagueId, m)
   const ink = m.mine ? t.accInk : t.ink
   return (
     <View style={{ flexDirection: 'row', gap: 8, justifyContent: m.mine ? 'flex-end' : 'flex-start', marginTop: head ? 10 : 3 }}>
@@ -398,7 +400,7 @@ function Message(props: { m: ChatMessage; head: boolean; seen: string | null; hi
             <T v="bold" size={12}>
               {author}
             </T>
-            {` · ${chatTime(m.time)}`}
+            {` · ${team ? `${team} · ` : ''}${chatTime(m.time)}`}
           </T>
         )}
         {(!!words || a?.kind === 'reply') && (
@@ -549,7 +551,7 @@ function TradeCard({ a, seen, time }: { a: ChatTrade; seen?: string | null; time
   // The open league's own names (already hidden when Hide names is on); the card's for any other league.
   const name = (rid: number) => {
     const known = here ? context?.rosters.find(r => r.roster_id === rid) : undefined
-    return (known && (x.byId.size ? x.teamName(rid) : known.display_name)) || (hide ? teamLabel(rid) : a.names[rid] ?? teamLabel(rid))
+    return (known && (x.byId.size ? x.teamName(rid) : known.team_name)) || (hide ? teamLabel(rid) : a.names[rid] ?? teamLabel(rid))
   }
   const sides = [...a.tx.sides].sort((p, q) => Number(q.rosterId === me) - Number(p.rosterId === me))
   const posted = time != null
@@ -632,13 +634,21 @@ function TradeCard({ a, seen, time }: { a: ChatTrade; seen?: string | null; time
   )
 }
 
+/** In the open league's chat, the team a message's author runs, when it goes by another name than theirs. */
+function useAuthorTeam(leagueId: string | null, m: ChatMessage): string | null {
+  const { context, hide } = useApp()
+  if (hide || !leagueId || context?.league.league_id !== leagueId) return null
+  const team = context.rosters.find(r => r.owner_id === m.authorId)?.team_name
+  return team && team.trim().toLowerCase() !== m.author.trim().toLowerCase() ? team : null
+}
+
 /** The name a league post's team goes by: the open league's own (hidden with Hide names), else as Sleeper wrote it. */
 function useTeamName(leagueId: string | null) {
   const { context, hide } = useApp()
   const here = !!leagueId && context?.league.league_id === leagueId
   return (rosterId: number | null, written: string) => {
     const known = here && rosterId != null ? context?.rosters.find(r => r.roster_id === rosterId) : undefined
-    return known?.display_name || (hide ? (rosterId != null ? teamLabel(rosterId) : 'A team') : written || 'A team')
+    return known?.team_name || (hide ? (rosterId != null ? teamLabel(rosterId) : 'A team') : written || 'A team')
   }
 }
 

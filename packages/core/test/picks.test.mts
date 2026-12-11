@@ -3,7 +3,7 @@ import { describe, it } from 'node:test'
 import { ownedPicks, pickOwners } from '../src/picks.ts'
 import type { RosterInfo } from '../src/types.ts'
 
-const rosters = [1, 2, 3].map(id => ({ roster_id: id, display_name: `Team ${id}` })) as RosterInfo[]
+const rosters = [1, 2, 3].map(id => ({ roster_id: id, display_name: `user${id}`, team_name: `Team ${id}` })) as RosterInfo[]
 
 describe('pickOwners', () => {
   it('starts every roster with its own picks', () => {

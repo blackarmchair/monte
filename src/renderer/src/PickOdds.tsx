@@ -33,6 +33,9 @@ type RunOpts = { err?: number; forced?: Forced; seed?: number; model?: 'A' | 'B'
 let timer: number | undefined
 
 /** Your own 1st if you have it, else your best 1st: what the headline and the live readout track. */
+/** The team's name in this league, not the username the sim result carries. */
+const nameIn = (context: LeagueContext, t: { roster_id: number; team: string }) => context.rosters.find(r => r.roster_id === t.roster_id)?.team_name ?? t.team
+
 function leadFirst(context: LeagueContext, result: BBResult | undefined) {
   const slotOf = slotsOf(result)
   const firsts = context.myPicks.filter(p => p.round === 1)
@@ -125,7 +128,7 @@ export default function PickOdds() {
   const whatIf = weeks.find(w => w.week === wiWeek) ?? weeks[0] ?? null
   const winners = whatIf ? forced[whatIf.week] ?? [] : []
   const nSet = forcedCount(forced, weeks)
-  const nameOf = new Map(context.rosters.map(r => [r.roster_id, r.display_name]))
+  const nameOf = new Map(context.rosters.map(r => [r.roster_id, r.team_name]))
   // This week's chances come from Matchups (live scores included); later weeks from the baseline
   // sim's share of wins, which no what-if has pushed to 100%.
   const winPct = new Map<number, number>(
@@ -263,7 +266,7 @@ export default function PickOdds() {
                     </span>
                     <span className="row" style={{ width: 'min(220px, 30%)', flex: 'none', gap: 8, alignItems: 'baseline', minWidth: 0 }}>
                       <span className="trunc" style={{ fontWeight: 700 }}>
-                        {x.team}
+                        {nameIn(context, x)}
                       </span>
                       {yourPick && <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--acc)', whiteSpace: 'nowrap' }}>{yours ? 'YOURS' : 'YOUR PICK'}</span>}
                     </span>
@@ -304,7 +307,7 @@ export default function PickOdds() {
       <div className="sticky stack" style={{ gap: 16 }}>
         {selTeam && (
           <div className="hero" style={{ padding: 22, gap: 12 }}>
-            <div style={{ fontSize: 22, fontWeight: 700 }}>{selTeam.team}</div>
+            <div style={{ fontSize: 22, fontWeight: 700 }}>{nameIn(context, selTeam)}</div>
             <div className="sub" style={{ fontSize: 14, textWrap: 'pretty' }}>
               {(() => {
                 const [lo, hi] = [quantileSlot(selTeam.slotDist, 0.1), quantileSlot(selTeam.slotDist, 0.9)]

@@ -76,7 +76,7 @@ function fullStrength(team: OvTeam): number | null {
 export function buildRows(data: OverviewData, bb: BBResult | undefined): TeamRow[] {
   const n = data.teams.length
   const bbBy = new Map(bb?.teams.map(t => [t.roster_id, t]))
-  const name = new Map(data.teams.map(t => [t.roster_id, t.display_name]))
+  const name = new Map(data.teams.map(t => [t.roster_id, t.team_name]))
   const curve = (rd: number, slot: number) => data.pickCurve[(rd - 1) * n + slot - 1] ?? 0
   const weeksLeft = bb ? Math.max(1, bb.weeks.length - bb.lastScoredWeek) : 1
   const seasons = [...new Set(data.picks.map(p => p.season))].sort()

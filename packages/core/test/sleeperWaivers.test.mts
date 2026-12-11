@@ -1,7 +1,7 @@
 // The first write that can change a roster. Nothing here touches the network.
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { addFreeAgent, bidProblem, cancelClaim, claimProblem, claimVariables, irBlockers, irProblem, isOnWaivers, liveRosters, moveIr, submitClaim, updateClaimBid, type WaiverClaim } from '../src/sleeperWaivers.ts'
+import { addFreeAgent, bidProblem, cancelClaim, claimProblem, claimVariables, irBlockers, irProblem, isOnWaivers, liveRosters, moveIr, moveTaxi, submitClaim, taxiProblem, updateClaimBid, type WaiverClaim } from '../src/sleeperWaivers.ts'
 import { SleeperAuthError } from '../src/sleeperTrade.ts'
 
 const CLAIM: WaiverClaim = { leagueId: 'L1', rosterId: 3, playerId: 'p9', bid: 0 }
@@ -227,6 +227,43 @@ describe('cancelClaim and updateClaimBid', () => {
   })
   it('flags a bid that did not change', async () => {
     assert.match((await updateClaimBid(ref, 4, open, [9], 'tok', fakeFetch({ data: {} }, pendingReply([{ transaction_id: 'W1', settings: { waiver_bid: 0 } }])).fn)).mismatch ?? '', /still shows a bid of \$0/)
+  })
+})
+
+describe('taxi moves', () => {
+  const meta = { r: { first_name: 'Rook', last_name: 'Ie' }, v: { first_name: 'Vet', last_name: 'Eran' } }
+  // three active spots (QB, RB, BN)
+  const lg = league({ taxi_slots: 2 })
+  const mine = (o: object = {}) => ({ roster_id: 3, players: ['r', 'v'], reserve: [], taxi: [], starters: ['v'], ...o })
+  const move = (playerId: string, to: 'taxi' | 'active' = 'taxi') => ({ leagueId: 'L1', rosterId: 3, playerId, to })
+  const taxiReply = (taxi: string[]) => ({ data: { league_rosters: [{ roster_id: 3, players: ['r', 'v'], taxi }] } })
+  it('puts a bench player on an open taxi squad', () => assert.equal(taxiProblem(move('r'), lg, mine(), meta), null))
+  it('refuses a starter, a player on IR, a full squad and a league without one', () => {
+    assert.match(taxiProblem(move('v'), lg, mine(), meta) ?? '', /starting lineup/)
+    assert.match(taxiProblem(move('r'), lg, mine({ reserve: ['r'] }), meta) ?? '', /on your IR/)
+    assert.match(taxiProblem(move('r'), lg, mine({ players: ['r', 'v', 'x', 'y'], taxi: ['x', 'y'] }), meta) ?? '', /taxi squad is full/)
+    assert.match(taxiProblem(move('r'), league(), mine(), meta) ?? '', /doesn't have a taxi squad/)
+    assert.match(taxiProblem(move('r'), lg, mine({ taxi: ['r'] }), meta) ?? '', /already on your taxi squad/)
+  })
+  it('moves him up only while the active roster has a spot', () => {
+    assert.equal(taxiProblem(move('r', 'active'), lg, mine({ taxi: ['r'] }), meta), null)
+    assert.match(taxiProblem(move('r', 'active'), lg, mine({ players: ['r', 'v', 'x', 'y'], taxi: ['r'] }), meta) ?? '', /roster is full/)
+    assert.equal(taxiProblem(move('r', 'active'), lg, mine({ players: ['r', 'v', 'x', 'y'], taxi: ['r'], reserve: ['y'] }), meta), null)
+    assert.match(taxiProblem(move('v', 'active'), lg, mine(), meta) ?? '', /isn't on your taxi squad/)
+  })
+  it('refuses a player who left the team', () => assert.match(taxiProblem(move('gone'), lg, mine(), meta) ?? '', /isn't on your team/))
+  it('keeps the rest of the squad as it is, never forces, and reads back', async () => {
+    const f = fakeFetch({ data: { roster_update_taxi: {} } }, taxiReply(['x', 'r']))
+    assert.deepEqual(await moveTaxi(move('r'), ['x'], 'tok', f.fn), { mismatch: null })
+    assert.match(f.sent[0].query, /roster_update_taxi/)
+    assert.deepEqual(f.sent[0].variables, { league_id: 'L1', roster_id: 3, taxi: ['x', 'r'] })
+    const g = fakeFetch({ data: {} }, taxiReply(['x']))
+    assert.deepEqual(await moveTaxi(move('r', 'active'), ['x', 'r'], 'tok', g.fn), { mismatch: null })
+    assert.deepEqual(g.sent[0].variables.taxi, ['x'])
+  })
+  it('flags a move that did not show up, and passes on a refusal', async () => {
+    assert.match((await moveTaxi(move('r'), [], 'tok', fakeFetch({ data: {} }, taxiReply([])).fn)).mismatch ?? '', /doesn't show the move/)
+    await assert.rejects(moveTaxi(move('r'), [], 'tok', fakeFetch({ errors: [{ message: 'The taxi squad is locked.' }] }).fn), /taxi squad is locked/)
   })
 })
 

@@ -3,6 +3,7 @@
 // live; the page; a centred league modal and the toast. Player, Team and Settings push over a section.
 import { useEffect, useState } from 'react'
 import CrashGuard from './CrashGuard'
+import Welcome from './Welcome'
 import type { LeagueSummary, RosterInfo, Settings } from '@shared/types'
 import { parseGuestInput, type Guest } from '@monte/core/guest'
 import Onboarding from './Onboarding'
@@ -18,7 +19,7 @@ import Draft from './Draft'
 import Games from './Games'
 import Player from './Player'
 import Team, { MyTeam } from './Team'
-import { teamLabel } from './names'
+import { managerOf, teamLabel } from './names'
 import SettingsPage from './Settings'
 import Chat from './Chat'
 import { UpdateCard } from './Update'
@@ -188,6 +189,7 @@ function Shell() {
       </main>
 
       {leaguesOpen && <LeaguesModal onClose={() => setLeaguesOpen(false)} />}
+      {!app.settings.welcomed && !app.guest && <Welcome />}
       {toast && (
         <div className="toast" role="status">
           <span className="msg">{toast.msg}</span>
@@ -316,8 +318,8 @@ function GuestPicker({ onDone }: { onDone: () => void }) {
           <span className="small mute">Whose team in {hide ? 'that league' : teams.name}?</span>
           {teams.rosters.map(r => (
             <GradCard key={r.roster_id} color={null} minHeight={52} onClick={() => open({ userId: r.owner_id!, name: r.display_name, leagueId: teams.leagueId })}>
-              <TeamAvatar rid={r.roster_id} name={r.display_name} src={r.avatar} size={34} />
-              <Stack2 title={hide ? teamLabel(r.roster_id) : r.display_name} sub={`${r.wins}-${r.losses}`} />
+              <TeamAvatar rid={r.roster_id} name={r.team_name} src={r.avatar} size={34} />
+              <Stack2 title={hide ? teamLabel(r.roster_id) : r.team_name} sub={[managerOf(r, hide), `${r.wins}-${r.losses}`].filter(Boolean).join(' · ')} />
             </GradCard>
           ))}
         </>

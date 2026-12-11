@@ -18,7 +18,7 @@ import { OtherWeek, WeekNav } from './Scoreboard'
 import { useApp } from './store'
 import { Btn, ErrorBox, GradCard, Headshot, HeatChip, HeatTiles, Loading, NeedsSheet, nflColor, num, ORD, Pills, Seg, Stack2, Tag, TeamAvatar, grad, teamColor, useHeat } from './ui'
 import { breakdownOptions, fmtPct, fmtTimes, radarPoint, shareRadar, type Breakdown } from '@shared/shareRadar'
-import { headline, POS, record, statusTag, thinnest, useOverview, verdict, type Pos, type TeamRow } from './overviewLogic'
+import { headline, POS, record, statusTag, useOverview, verdict, type Pos, type TeamRow } from './overviewLogic'
 
 type RosterTab = Pos | 'All' | 'Picks'
 type TeamTab = 'roster' | 'schedule' | 'scouting'
@@ -80,11 +80,10 @@ export function MyTeam() {
 
 /** `tab` / `setTab` / `head`: My team's own tab row, drawn on top; without them the page keeps its tabs under the hero. */
 function TeamBody({ row, rows, n, tab: fixed, setTab: setFixed, head }: { row: TeamRow; rows: TeamRow[]; n: number; tab?: TeamTab; setTab?: (t: TeamTab) => void; head?: ReactNode }) {
-  const { context, findTargets, tradeWith, hide, openPlayer, settings, setSettings, isWatched, toggleWatch, guest, onBlock } = useApp()
+  const { context, tradeWith, hide, openPlayer, settings, setSettings, isWatched, toggleWatch, guest, onBlock } = useApp()
   const { rank } = useHeat()
   const team = row.team
   const mine = team.roster_id === context?.myRosterId
-  const need = thinnest(row)
   // The page's own tabs. Roster has the position pills and the view under it; the other two stand alone.
   const [own, setOwn] = useState<TeamTab>('roster')
   const top = fixed ?? own
@@ -152,9 +151,10 @@ function TeamBody({ row, rows, n, tab: fixed, setTab: setFixed, head }: { row: T
             </div>
           </div>
           <ValueRadar row={row} rows={rows} n={n} />
+          {!mine && (
           <div className="row" style={{ marginTop: 'auto', gap: 10, flexWrap: 'wrap' }}>
-            <Btn kind={guest && mine ? 'secondary' : 'primary'} size="lg" label={mine ? `Find ${need} targets` : 'Start a trade'} onClick={() => (mine ? findTargets(need) : tradeWith(team.roster_id))} />
-            {!mine && !guest && (
+            <Btn kind="primary" size="lg" label="Start a trade" onClick={() => tradeWith(team.roster_id)} />
+            {!guest && (
               <Btn
                 size="lg"
                 label={isWatched(team.roster_id) ? 'Stop online alerts' : 'Alert me when online'}
@@ -168,6 +168,7 @@ function TeamBody({ row, rows, n, tab: fixed, setTab: setFixed, head }: { row: T
               />
             )}
           </div>
+          )}
         </div>
 
         <div className="stack" style={{ gap: 16 }}>

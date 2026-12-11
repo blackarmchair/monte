@@ -205,7 +205,7 @@ export function buildDraft(opts: {
       order: pickOrder({ ...draft, slot_to_roster_id: Object.fromEntries(slots.map(s => [s, s])) }, [], []),
       teams: slots.map(slot => {
         const u = userAt.get(slot)
-        return { roster_id: slot, name: u?.display_name ?? `Team ${slot}`, owner: u?.display_name ?? '', avatar: userAvatar(u) }
+        return { roster_id: slot, name: u?.metadata?.team_name || u?.display_name || `Team ${slot}`, owner: u?.display_name ?? '', avatar: userAvatar(u) }
       }),
       myRosterId: order[opts.userId] != null ? Number(order[opts.userId]) : null,
       players,

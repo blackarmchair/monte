@@ -13,6 +13,7 @@ import { OverlayProvider, SheetHost, ToastHost } from '@/ui/overlay'
 import { useTheme } from '@/ui/theme'
 import CrashGuard from '@/ui/CrashGuard'
 import Onboarding from '@/screens/Onboarding'
+import { WelcomeGate } from '@/screens/Welcome'
 
 export default function RootLayout() {
   const [loaded] = useFonts({
@@ -66,6 +67,7 @@ function Shell() {
           </Stack>
         )}
       </CrashGuard>
+      <WelcomeGate />
       <ToastHost />
       <SheetHost />
     </View>

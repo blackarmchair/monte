@@ -253,7 +253,7 @@ export function irProblem(m: IrMove, league: any, mine: any | undefined, meta: R
   if (!(mine.players ?? []).includes(m.playerId)) return `${who} isn't on your team anymore.`
   if (m.to === 'bench') return reserve.includes(m.playerId) ? null : `${who} isn't on your IR.`
   if (reserve.includes(m.playerId)) return `${who} is already on IR.`
-  if ((mine.taxi ?? []).includes(m.playerId)) return `${who} is on your taxi squad. Move him up in Sleeper first.`
+  if ((mine.taxi ?? []).includes(m.playerId)) return `${who} is on your taxi squad. Move him off it first.`
   const tag = meta[m.playerId]?.injury_status
   if (!irAllowed(league).has(tag ?? '')) return `${who} ${tag ? `is tagged ${tag}, which doesn't` : "isn't injured, so he doesn't"} qualify for IR in this league.`
   if (reserve.length >= irSlots(league)) return 'Your IR is full.'
@@ -271,6 +271,55 @@ export async function moveIr(m: IrMove, current: string[], token: string, fetchF
   try {
     const after: string[] = (await liveRosters(m.leagueId, token, fetchFn)).find(r => r.roster_id === m.rosterId)?.reserve ?? []
     if (after.includes(m.playerId) !== (m.to === 'ir')) return { mismatch: "Sleeper answered, but your IR doesn't show the move. Check Sleeper." }
+  } catch {
+    return { mismatch: "Sleeper answered, but Monte couldn't read your roster back. Check Sleeper." }
+  }
+  return { mismatch: null }
+}
+
+export type TaxiMove = { leagueId: string; rosterId: number; playerId: string; to: 'taxi' | 'active' }
+
+export const taxiSlots = (league: any) => Number(league.settings?.taxi_slots ?? 0)
+
+/**
+ * Why a taxi move won't do, against the roster as it is right now, or null. Only what Monte can be
+ * sure of is checked here. Who qualifies (taxi_years, taxi_allow_vets) and when the squad locks
+ * (taxi_deadline) are left to Sleeper, whose refusal is shown as it comes.
+ */
+export function taxiProblem(m: TaxiMove, league: any, mine: any | undefined, meta: Record<string, any>): string | null {
+  if (!mine) return "Monte can't find your team in this league."
+  const taxi: string[] = mine.taxi ?? []
+  const reserve: string[] = mine.reserve ?? []
+  const who = fullName(m.playerId, meta)
+  if (!(mine.players ?? []).includes(m.playerId)) return `${who} isn't on your team anymore.`
+  if (m.to === 'active') {
+    if (!taxi.includes(m.playerId)) return `${who} isn't on your taxi squad.`
+    const active = ((mine.players ?? []) as string[]).filter(p => !taxi.includes(p) && !reserve.includes(p)).length
+    return active >= rosterSlots(league) ? `Your roster is full, so there's no spot to move ${who} up to. Drop or trade someone first.` : null
+  }
+  if (!taxiSlots(league)) return "This league doesn't have a taxi squad."
+  if (taxi.includes(m.playerId)) return `${who} is already on your taxi squad.`
+  if (reserve.includes(m.playerId)) return `${who} is on your IR. Move him off it first.`
+  if (((mine.starters ?? []) as string[]).includes(m.playerId)) return `${who} is in your starting lineup. Bench him first.`
+  if (taxi.length >= taxiSlots(league)) return 'Your taxi squad is full.'
+  return null
+}
+
+const TAXI = `mutation taxi($league_id: Snowflake!, $roster_id: Int!, $taxi: [String]) {
+  roster_update_taxi(league_id: $league_id, roster_id: $roster_id, taxi: $taxi) { roster_id taxi }
+}`
+
+/**
+ * Move one player on or off the taxi squad, leaving the rest of it as it is (`current`, read just
+ * now), then read it back. Source for the mutation: github.com/Filip-Kin/sleeper-graphql
+ * (docs/mutations.md, listed untested). Its `force` argument is never sent.
+ */
+export async function moveTaxi(m: TaxiMove, current: string[], token: string, fetchFn: typeof fetch = fetch): Promise<{ mismatch: string | null }> {
+  const taxi = m.to === 'taxi' ? [...current, m.playerId] : current.filter(id => id !== m.playerId)
+  await gql(TAXI, { league_id: m.leagueId, roster_id: m.rosterId, taxi }, token, fetchFn, "Sleeper didn't answer in time. The move may have gone through, so refresh before trying again.")
+  try {
+    const after: string[] = (await liveRosters(m.leagueId, token, fetchFn)).find(r => r.roster_id === m.rosterId)?.taxi ?? []
+    if (after.includes(m.playerId) !== (m.to === 'taxi')) return { mismatch: "Sleeper answered, but your taxi squad doesn't show the move. Check Sleeper." }
   } catch {
     return { mismatch: "Sleeper answered, but Monte couldn't read your roster back. Check Sleeper." }
   }

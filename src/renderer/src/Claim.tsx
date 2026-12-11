@@ -52,7 +52,7 @@ export default function Claim({ id, name }: { id: string; name: string }) {
 
   const faab = desk.faab
   // What league-mates usually bid on his position, from every league they play in, in this league's dollars.
-  const guide = faab && context ? bidGuide(context.rosters.filter(r => r.roster_id !== context.myRosterId && r.owner_id).map(r => ({ name: r.display_name, faab: scouts[r.owner_id!]?.faab })), x.d?.freeAgents.find(a => a.id === id)?.pos ?? '', faab.budget) : null
+  const guide = faab && context ? bidGuide(context.rosters.filter(r => r.roster_id !== context.myRosterId && r.owner_id).map(r => ({ name: r.team_name, faab: scouts[r.owner_id!]?.faab })), x.d?.freeAgents.find(a => a.id === id)?.pos ?? '', faab.budget) : null
   const bid = faab ? (bidText.trim() === '' ? null : Number(bidText)) : null
   const bad = bidProblem(bid, faab) ?? (full && !drop ? 'Your roster is full, so pick someone to drop.' : null)
   const dropName = choices.find(p => p.id === drop)?.name ?? null

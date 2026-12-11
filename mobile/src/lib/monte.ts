@@ -17,7 +17,7 @@ import { checkToken, proposeTrade, readToken, SleeperAuthError, type TradePropos
 import { setStarters, type LineupWrite } from '@monte/core/sleeperLineup'
 import { setTradeBlock, type BlockWrite } from '@monte/core/sleeperBlock'
 import { answerOffer, type OfferAnswer } from '@monte/core/sleeperOffers'
-import type { ClaimRef, IrMove, WaiverClaim } from '@monte/core/sleeperWaivers'
+import type { ClaimRef, IrMove, TaxiMove, WaiverClaim } from '@monte/core/sleeperWaivers'
 import { GUEST_BLOCKED, GUEST_NOTES, guestNote } from '@monte/core/guest'
 import { chatNewsMessage, diffChat, imageProblem, type ChatRef } from '@monte/core/chat'
 import { Image, Platform } from 'react-native'
@@ -182,6 +182,7 @@ export const monte = {
   /** the playoff bracket and the consolation bracket, with each round's scores so far */
   leaguePlayoffs: (leagueId: string) => toResult(() => service.leaguePlayoffs(leagueId)),
   leagueTrades: (leagueId: string) => toResult(async () => guestNote(await service.leagueTrades(leagueId, await readerToken()), guestOpen, GUEST_NOTES.offers)),
+  leagueRules: (leagueId: string) => toResult(() => service.leagueRules(leagueId)),
   draftPicks: (draftId: string) => toResult(() => service.draftPicks(draftId)),
   searchPlayers: (query: string) => toResult(() => service.searchPlayers(query)),
   playerInfo: (id: string) => toResult(() => service.playerInfo(id)),
@@ -364,6 +365,7 @@ export const monte = {
   cancelWaiverClaim: (r: ClaimRef) => withSleeper(token => service.cancelWaiverClaim(r, token)),
   updateWaiverBid: (r: ClaimRef, bid: number) => withSleeper(token => service.updateWaiverBid(r, bid, token)),
   moveIr: (m: IrMove) => withSleeper(token => service.moveIr(m, token)),
+  moveTaxi: (m: TaxiMove) => withSleeper(token => service.moveTaxi(m, token)),
   /** List one of your players on Sleeper's trade block, or take him off. */
   setTradeBlock: (w: BlockWrite) => withSleeper(token => setTradeBlock(w, token)),
 

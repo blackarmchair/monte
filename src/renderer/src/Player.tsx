@@ -371,7 +371,7 @@ function StatsTab({ p }: { p: PlayerInfo }) {
 }
 
 function TradeTab({ id, name, owner }: { id: string; name: string; owner: number | null }) {
-  const { context, go, setTrade, scoutLeft, onBlock, setBlock, guest, showToast } = useApp()
+  const { context, go, setTrade, scoutLeft, onBlock, setBlock, guest, showToast, refreshLeague, settingsSaved } = useApp()
   const x = useTrade()
   // Sleeper's trade block: anyone's shows, yours can be changed.
   const blocked = owner != null && onBlock(id)
@@ -386,6 +386,29 @@ function TradeTab({ id, name, owner }: { id: string; name: string; owner: number
   const add = useAddToTrade()
   const a = x.byId.get(id)
   const yours = owner != null && owner === x.me
+  // The taxi squad: he can come off it, or go on it from the bench while there's a spot.
+  const spots = yours ? context?.spots : undefined
+  const onTaxi = !!spots?.taxi.includes(id)
+  const taxiTo: 'taxi' | 'active' | null = !spots ? null : onTaxi ? 'active' : spots.taxiSlots > spots.taxi.length && !spots.ir.includes(id) && !spots.starters.includes(id) ? 'taxi' : null
+  const [taxiBusy, setTaxiBusy] = useState(false)
+  // Moving up takes a second press: after the league's taxi deadline Sleeper won't take him back.
+  const [taxiSure, setTaxiSure] = useState(false)
+  useEffect(() => setTaxiSure(false), [id, onTaxi])
+  const moveTaxi = async () => {
+    if (!context || x.me == null || !taxiTo || taxiBusy) return
+    if (taxiTo === 'active' && !taxiSure) return setTaxiSure(true)
+    setTaxiBusy(true)
+    const r = await window.monte.moveTaxi({ leagueId: context.league.league_id, rosterId: x.me, playerId: id, to: taxiTo })
+    setTaxiBusy(false)
+    if (!r.ok) {
+      showToast(r.error)
+      if (r.needsConnect) settingsSaved(await window.monte.getSettings())
+      return
+    }
+    showToast(r.value.mismatch ?? (taxiTo === 'taxi' ? `${name} is on your taxi squad` : `${name} is off your taxi squad`))
+    void refreshLeague()
+  }
+  const taxiLabel = taxiBusy ? 'Telling Sleeper…' : taxiTo === 'taxi' ? 'Move to the taxi squad' : taxiSure ? 'He may not be allowed back. Move him up?' : 'Move off the taxi squad'
   const first = name.split(' ')[0]
   const last = name.split(' ').slice(-1)[0]
   // A deal with him in it: shop him if he's yours, else the best package that lands him.
@@ -420,6 +443,7 @@ function TradeTab({ id, name, owner }: { id: string; name: string; owner: number
       <div style={{ fontSize: 17, fontWeight: 600, lineHeight: 1.35, textWrap: 'pretty' }}>{line}</div>
       <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
         {yours && !guest && <Btn label={blockBusy ? 'Telling Sleeper…' : blocked ? 'Take off the trade block' : 'Put on the trade block'} disabled={blockBusy} onClick={toggleBlock} style={{ order: 1 }} />}
+        {taxiTo && !guest && <Btn label={taxiLabel} disabled={taxiBusy} onClick={moveTaxi} style={{ order: 2 }} />}
         {owner != null && a ? (
           <Btn kind="primary" label={yours ? 'Offer him in a trade' : `Trade for ${last}`} onClick={() => add(a.id, owner, a.name)} />
         ) : owner == null && context ? (

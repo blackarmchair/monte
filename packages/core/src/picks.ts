@@ -15,7 +15,7 @@ export function pickOwners(rosters: RosterInfo[], traded: any[], draftSeason: st
 
 export function ownedPicks(rosters: RosterInfo[], owner: Map<string, number>, draftSeason: string, myRosterId: number | null): OwnedPick[] {
   if (myRosterId == null) return []
-  const name = new Map(rosters.map(r => [r.roster_id, r.display_name]))
+  const name = new Map(rosters.map(r => [r.roster_id, r.team_name]))
   const out: OwnedPick[] = []
   for (const [key, o] of owner) {
     if (o !== myRosterId) continue

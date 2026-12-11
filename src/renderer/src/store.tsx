@@ -124,7 +124,6 @@ type App = {
   hideToast: () => void
   /** Your asset goes to Give; anyone else's goes to Get with their team as partner. */
   addToTrade: (assetId: string, owner: number) => void
-  findTargets: (pos: string) => void
   tradeWith: (owner: number) => void
   switchUser: () => Promise<void>
   /** scouting dossiers read so far this session, by Sleeper user id */
@@ -355,7 +354,7 @@ export function AppProvider({ settings: saved, setSettingsState, children }: { s
 
   const injSig = (settings.injuries ?? []).map(i => `${i.id}:${i.returnWeek ?? 'S'}`).join(',')
   const rosters = useMemo(() => (rawContext ? rosterSig(rawContext.rosters) : ''), [rawContext])
-  const dataVersion = `${sheet ? `${sheet.path}|${sheet.modifiedAt}|${sheet.syncedAt}` : ''}|${injSig}|${rosters}`
+  const dataVersion = `${sheet ? `${sheet.path}|${sheet.modifiedAt}|${sheet.syncedAt}` : ''}|${injSig}|${rosters}|${(rawContext?.spots?.taxi ?? []).join(',')}`
   // Overrides change who can play, so every cached sim is stale.
   useEffect(() => {
     setBB({})
@@ -465,7 +464,7 @@ export function AppProvider({ settings: saved, setSettingsState, children }: { s
       if (!r?.owner_id) return
       const list = settings?.watchOnline ?? []
       const on = list.some(w => w.userId === r.owner_id)
-      await setSettings({ watchOnline: on ? list.filter(w => w.userId !== r.owner_id) : [...list, { userId: r.owner_id, name: r.display_name }] })
+      await setSettings({ watchOnline: on ? list.filter(w => w.userId !== r.owner_id) : [...list, { userId: r.owner_id, name: r.team_name }] })
     },
     hide,
     bb,
@@ -571,10 +570,6 @@ export function AppProvider({ settings: saved, setSettingsState, children }: { s
     addToTrade(assetId, owner) {
       if (owner === myRid) setTradeState(t => (t.give.includes(assetId) ? t : { ...t, give: [...t.give, assetId] }))
       else setTradeState(t => (t.partner !== owner ? { ...t, partner: owner, get: [assetId] } : t.get.includes(assetId) ? t : { ...t, get: [...t.get, assetId] }))
-    },
-    findTargets(pos) {
-      setPlayersUiState(u => ({ ...u, mode: 'value', pos, q: '', who: 'all' }))
-      go('players')
     },
     tradeWith(owner) {
       setTradeState(t => ({ ...t, partner: owner, get: t.partner === owner ? t.get : [] }))

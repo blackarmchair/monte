@@ -10,7 +10,7 @@ import { anonTrades } from '@monte/core/names'
 import { projectedSlots } from '@monte/core/slots'
 import type { TradeTx } from '@monte/core/leagueWeek'
 import { offerSides, offerVerdictText, type OfferSides } from '@monte/core/offers'
-import { buyersFor, buildIdeas, demandModel, giveWarnings, heldPick, teamMode, type Ideas, type ScoutDemand, type Mode } from '@monte/core/strategy'
+import { buyersFor, buildIdeas, demandModel, giveWarnings, heldPick, suggest, teamMode, type Ideas, type ScoutDemand, type Mode, type Suggestions } from '@monte/core/strategy'
 import { pitch as scoutPitch, scoutLean, type Pitch } from '@monte/core/scout/lean'
 import { monte } from './monte'
 import { EMPTY_TRADE, useApp } from './store'
@@ -70,6 +70,8 @@ type Trade = {
   loadDeal: (x: Deal) => void
   /** packages where both sides win, best for you first (empty give = shop your top assets) */
   findDeals: (give: Asset[], perTeam: number, limit: number) => Deal[]
+  /** Build's options for the side still empty */
+  getSuggestions: () => Suggestions | null
   /** your direction for trade ideas: the override if set, else worked out from record and odds */
   direction: { mode: Mode; auto: { mode: Mode; why: string }; override: Mode | null }
   setMode: (m: Mode | null) => void
@@ -295,6 +297,12 @@ export function TradeProvider({ children }: { children: ReactNode }) {
     return out.sort((a, b) => b.verdict.em - a.verdict.em).slice(0, limit)
   }
 
+  // Options for the side still empty (see suggest): deals you both gain from, else the closest Monte can find.
+  const getSuggestions = () =>
+    !d || me == null
+      ? null
+      : suggest({ give, get, partner, me, assets, teams: d.teams, meFull, gamma: d.gamma, spotCost: d.spotCost, mode: direction.mode, nextSeason: d.pickInputs.season, demandOf })
+
   const value: Trade = {
     num: (a, fmt = kfmt) => (settings?.valueDisplay === 'sheet' && a.kind === 'player' ? sheetRankLabel(d?.ranks[a.id], a.pos) : fmt(mineOf(a))),
     res,
@@ -343,6 +351,7 @@ export function TradeProvider({ children }: { children: ReactNode }) {
     setPartner: rid => setTrade(x => ({ ...x, partner: rid, get: x.partner === rid ? x.get : [] })),
     loadDeal: x => setTrade(() => ({ partner: x.partner, give: x.give.map(a => a.id), get: x.get.map(a => a.id) })),
     findDeals,
+    getSuggestions,
     direction,
     setMode: m => {
       const { [leagueId]: _, ...rest } = settings?.tradeMode ?? {}

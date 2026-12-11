@@ -2,7 +2,7 @@
 // every screen of the built app, screenshots each one, and fails on a crashed screen or a renderer
 // error. Run after `npm run build`:
 //   SMOKE_OUT=<dir> SMOKE_USER_ID=<sleeper user id> SMOKE_LEAGUE=<league id> SMOKE_RANKS=<sheet.xlsx> npx electron scripts/smoke.cjs
-// SMOKE_THEME=light and SMOKE_HIDE=1 are optional.
+// SMOKE_THEME=light, SMOKE_HIDE=1 and SMOKE_WELCOME=1 (leave the first-run welcome up) are optional.
 const { app } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
@@ -28,14 +28,16 @@ fs.writeFileSync(
     ranksFile: process.env.SMOKE_RANKS || undefined,
     theme: process.env.SMOKE_THEME || undefined,
     hideNames: !!process.env.SMOKE_HIDE,
+    // The first-run welcome would cover every screenshot; SMOKE_WELCOME=1 leaves it up.
+    welcomed: !process.env.SMOKE_WELCOME,
   }),
 )
 app.setPath('userData', userData)
 
 /** Sidebar section, then the tabs inside it. */
 const WALK = [
-  ['League', ['This week', 'Standings', 'Matchups', 'Trades']],
-  ['My team', ['Lineup', 'Roster', 'Schedule', 'Scouting']],
+  ['League', ['This week', 'Standings', 'Matchups', 'Trades', 'Rules']],
+  ['My team', ['Matchup', 'Roster', 'Schedule', 'Scouting']],
   ['Trade', ['Build', 'Ideas', 'Vacuum']],
   ['Players', []],
   ['Picks', []],

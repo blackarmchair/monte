@@ -24,7 +24,7 @@ export type TradeState = {
   counter?: { transactionId: string; leg: number; partner: number }
 }
 export const EMPTY_TRADE: TradeState = { give: [], get: [], partner: null }
-/** Players tab filters, settable from other tabs ("Find RB targets"). */
+/** Players tab filters, settable from other tabs. */
 export type PlayersUi = { mode: 'value' | 'usage'; pos: string; q: string; /** 'fa': free agents only */ who: 'all' | 'fa' }
 export const PLAYERS_UI: PlayersUi = { mode: 'value', pos: 'All', q: '', who: 'all' }
 /** the tabs of your own team's page */
@@ -87,8 +87,6 @@ type App = {
   /** Your asset goes to Give; anyone else's goes to Get with their team as partner (a different
    *  partner replaces the Get list). Stays on the current tab. */
   addToTrade: (assetId: string, owner: number) => void
-  /** Players tab, Values, filtered to a position */
-  findTargets: (pos: string) => void
   /** Trade tab with this team as partner */
   tradeWith: (owner: number) => void
   openTrade: () => void
@@ -375,7 +373,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const injSig = (settings?.injuries ?? []).map(i => `${i.id}:${i.returnWeek ?? 'S'}`).join(',')
   const rosters = useMemo(() => (rawContext ? rosterSig(rawContext.rosters) : ''), [rawContext])
-  const dataVersion = `${sheet?.name ?? ''}|${sheet?.pickedAt ?? ''}|${injSig}|${rosters}`
+  const dataVersion = `${sheet?.name ?? ''}|${sheet?.pickedAt ?? ''}|${injSig}|${rosters}|${(rawContext?.spots?.taxi ?? []).join(',')}`
 
   const myRid = rawContext?.myRosterId ?? null
   const [myTeamTab, setMyTeamTab] = useState<MyTeamTab>('matchup')
@@ -403,7 +401,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!r?.owner_id) return
       const list = settings?.watchOnline ?? []
       const on = list.some(w => w.userId === r.owner_id)
-      await setSettings({ watchOnline: on ? list.filter(w => w.userId !== r.owner_id) : [...list, { userId: r.owner_id, name: r.display_name }] })
+      await setSettings({ watchOnline: on ? list.filter(w => w.userId !== r.owner_id) : [...list, { userId: r.owner_id, name: r.team_name }] })
     },
     hide,
     bb,
@@ -448,10 +446,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setTradeState(t =>
           t.partner !== owner ? { ...t, partner: owner, get: [assetId] } : t.get.includes(assetId) ? t : { ...t, get: [...t.get, assetId] },
         )
-    },
-    findTargets(pos) {
-      setPlayersUiState(u => ({ ...u, mode: 'value', pos, q: '', who: 'all' }))
-      router.navigate('/players')
     },
     tradeWith(owner) {
       setTradeState(t => ({ ...t, partner: owner, get: t.partner === owner ? t.get : [] }))

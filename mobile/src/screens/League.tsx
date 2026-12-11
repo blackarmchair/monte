@@ -1,13 +1,13 @@
 // League (the default tab), four tabs. This week: what needs you. Standings: a hero with where you stand and the one next
 // move, then one team-coloured card per team with a heat chip for the sorted metric, or the
 // value-vs-starters map; tap a team for its page. Matchups and Trades live in LeagueTabs.
-import { sheetName } from '@monte/core/names'
+import { managerOf, sheetName } from '@monte/core/names'
 import { useMemo, useState } from 'react'
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 import { useApp } from '@/lib/store'
-import { Btn, ErrorBox, GradCard, HeatChip, Hero, kfmt, Loading, NeedsSheet, Section, Seg, Stack2, T, Tabs, TeamAvatar, num, useTopOnFocus } from '@/ui/kit'
+import { ErrorBox, GradCard, HeatChip, Hero, kfmt, Loading, NeedsSheet, Section, Seg, Stack2, T, Tabs, TeamAvatar, num, useTopOnFocus } from '@/ui/kit'
 import { font, R, rankHeat, ring, teamColor, useTheme } from '@/ui/theme'
-import { Matchups, ThisWeek, Trades } from './LeagueTabs'
+import { Matchups, Rules, ThisWeek, Trades } from './LeagueTabs'
 import { Schedule } from './Schedule'
 import { Playoffs } from './Playoffs'
 import { record, thinnest, useOverview, usePullRefresh, type TeamRow } from './overviewLogic'
@@ -24,7 +24,7 @@ const SORTS: Array<{ value: Sort; label: string }> = [
 
 export default function League() {
   const t = useTheme()
-  const { context, sheet, findTargets, openTeam, hide, scouts } = useApp()
+  const { context, sheet, openTeam, hide, scouts } = useApp()
   // How each manager trades, once scouting has read them (never your own).
   const scoutOf = (rid: number) => {
     const owner = rid === context?.myRosterId ? null : context?.rosters.find(x => x.roster_id === rid)?.owner_id
@@ -37,13 +37,13 @@ export default function League() {
     return [`PF ${num(x.pf)}`, x.pa ? `PA ${num(x.pa)}` : null, x.faab != null ? `$${x.faab} FAAB` : x.waiverPosition != null ? `Waiver #${x.waiverPosition}` : null].filter(Boolean).join(' · ')
   }
   // A team's name wherever it is known: the overview's team name, else the manager's.
-  const teamNameOf = (rid: number) => rows.find(q => q.team.roster_id === rid)?.team.team_name ?? context?.rosters.find(q => q.roster_id === rid)?.display_name ?? `Team #${rid}`
+  const teamNameOf = (rid: number) => rows.find(q => q.team.roster_id === rid)?.team.team_name ?? context?.rosters.find(q => q.roster_id === rid)?.team_name ?? `Team #${rid}`
   const room = roomLine((context?.rosters ?? []).flatMap(x => scoutOf(x.roster_id) ?? []))
   const { res, data, rows, n, load, simBusy, simError, runBB } = useOverview()
   const pull = usePullRefresh(load)
   const [sort, setSort] = useState<Sort>('overall')
-  const [tab, setTab] = useState<'week' | 'standings' | 'matchups' | 'trades'>('week')
-  // A fifth League tab doesn't fit a phone, so the season schedule and the playoff bracket sit under Matchups.
+  const [tab, setTab] = useState<'week' | 'standings' | 'matchups' | 'trades' | 'rules'>('week')
+  // Five short tabs are all a phone's width holds, so the season schedule and the playoff bracket sit under Matchups.
   const [games, setGames] = useState<'week' | 'season' | 'playoffs'>('week')
   const scroll = useTopOnFocus<ScrollView>()
   const by = sort === 'map' ? 'overall' : sort
@@ -63,6 +63,7 @@ export default function League() {
       refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={t.mute} colors={[t.acc]} />}
     >
       <Tabs
+        tight
         value={tab}
         onChange={setTab}
         options={[
@@ -70,6 +71,7 @@ export default function League() {
           { value: 'standings', label: 'Standings' },
           { value: 'matchups', label: 'Matchups' },
           { value: 'trades', label: 'Trades' },
+          { value: 'rules', label: 'Rules' },
         ]}
       />
       {tab === 'week' && <ThisWeek onTrades={() => setTab('trades')} />}
@@ -86,6 +88,7 @@ export default function League() {
       )}
       {tab === 'matchups' && (games === 'week' ? <Matchups /> : games === 'season' ? <Schedule onMatchups={() => setGames('week')} /> : <Playoffs teamName={teamNameOf} />)}
       {tab === 'trades' && <Trades />}
+      {tab === 'rules' && <Rules />}
       {tab === 'standings' && myRow && need && (
         <Hero>
           <T v="small" c="mute">
@@ -97,7 +100,6 @@ export default function League() {
           <T c="ink2">
             {need} is your thinnest spot, #{myRow.pos[need].rank} of {n}.{simBusy ? ' Simulating pick values…' : ''}
           </T>
-          <Btn kind="primary" label={`Find ${need} targets`} onPress={() => findTargets(need)} style={{ marginTop: 6 }} />
         </Hero>
       )}
 
@@ -140,6 +142,7 @@ export default function League() {
 }
 
 function TeamCard({ i, r, n, sort, mine, tag, standing, onPress }: { i: number; r: TeamRow; n: number; sort: Exclude<Sort, 'map'>; mine: boolean; tag: string | null; /** under Record: points for and what's left for waivers */ standing: string | null; onPress: () => void }) {
+  const { hide } = useApp()
   const t = useTheme()
   const rank = r.ranks[sort]
   const metric = sort === 'overall' ? kfmt(r.value) : sort === 'starter' ? (r.starterPPG != null ? `${r.starterPPG.toFixed(0)}/wk` : '…') : record(r.team)
@@ -155,7 +158,7 @@ function TeamCard({ i, r, n, sort, mine, tag, standing, onPress }: { i: number; 
         {i}
       </T>
       <TeamAvatar rid={r.team.roster_id} name={r.team.team_name} />
-      <Stack2 title={r.team.team_name} sub={tag && !(sort === 'record' && standing) ? `${sub} · ${tag}` : sub} />
+      <Stack2 title={r.team.team_name} sub={[managerOf(r.team, hide), sub, tag && !(sort === 'record' && standing) ? tag : null].filter(Boolean).join(' · ')} />
       <HeatChip label={metric} colors={rankHeat(t, rank, n)} />
     </GradCard>
   )

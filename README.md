@@ -21,15 +21,18 @@ sections: League, My team, Trade, Players and Picks, plus a page for every playe
 
 - **League.** Every team ranked by total value, starter strength and record, with contender
   tiers and each roster in detail (a side panel on desktop, its own page on the phone). The phone
-  also has the value-vs-starters map.
+  also has the value-vs-starters map. Its Rules tab lists the league's settings from Sleeper: format,
+  roster, waivers, trades, playoffs and everything that scores.
 - **My team.** Your own team's page. It opens on Matchup, where each week's lineup is set: this
   week's off the sheet's weekly boards (the best swap, a win probability against your opponent, and
   Set in Sleeper), later weeks off Sleeper's projections. Roster, Schedule and
   Scouting are its other tabs. A player's page puts him on your Sleeper trade block or takes him
-  off, and every roster marks who is on the block.
+  off, and moves him on or off your taxi squad; every roster marks who is on the block.
 - **Trade.** Your side valued on the sheet, theirs on the market at an adjustable blend.
   Verdicts on effective value (one star beats a bundle of the same raw total), deals Monte found
-  where both sides win, roster value by position after the trade, and Send in Sleeper.
+  where both sides win, roster value by position after the trade, and Send in Sleeper. Fill one
+  side in Build and Monte offers options for the other: deals you both gain from, or its closest guess
+  when there are none.
 - **Players.** The sheet's superflex board matched to who rosters each player (Value), and usage vs
   projection, PWOPR (Usage): who is out-earning or under-earning his role.
 - **Player.** Three tabs. Overview: sheet against market, trade actions, and his injury override.
@@ -63,6 +66,8 @@ sections: League, My team, Trade, Players and Picks, plus a page for every playe
   in rookie drafts, and how their trades did against the market on the day. Trades and ideas are
   priced for the person, Build says how to pitch the offer, and This week notes what league-mates
   just did in their other leagues. Settings › Track record scores these reads on trades they never saw.
+- **Welcome.** The first time Monte opens it says what sets it apart and how to connect Sleeper;
+  Settings brings it back.
 - **Guest mode.** Look at a friend's leagues as theirs from the league switcher (a username or a
   league link). Reads only: nothing is sent to Sleeper or saved as yours.
 - **Hide names** for sharing screenshots, and injury overrides that feed

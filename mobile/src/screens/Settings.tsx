@@ -2,6 +2,8 @@
 // values, injury overrides (set on a player's Injury tab, listed and cleared here), and Sleeper.
 import { appVersion, useAppUpdate } from '@/lib/appUpdate'
 import TrackRecord from './TrackRecord'
+import { WelcomeSheet } from './Welcome'
+import { useOverlay } from '@/ui/overlay'
 import { askBatteryExempt, batteryExempt, disableOfferAlerts, enableOfferAlerts } from '@/lib/offerWatch'
 import { injuryLabel, injurySeason, isAvailableOverride, isCurrentInjury, isExpiredInjury } from '@monte/core/injuries'
 import { useEffect, useState } from 'react'
@@ -20,6 +22,7 @@ const ago = (iso: string) => {
 export default function Settings() {
   const t = useTheme()
   const { settings, setSettings, sheet, sheetError, sheetBusy, pickSheet, setSheetLink, hide, switchUser, disconnectSleeper, context, openPlayer, guest, exitGuest } = useApp()
+  const { openSheet } = useOverlay()
   const update = useAppUpdate()
   // Read again on each return to the app: the answer changes in Android's own prompt.
   const [exempt, setExempt] = useState(batteryExempt)
@@ -257,6 +260,7 @@ export default function Settings() {
           {update ? `Version ${update.version} is ready. Download it, then open the file to install. Android may ask you to allow installs from your browser.` : "You're on the newest version Monte can see."}
         </T>
         {update && <Btn size="sm" kind="primary" label={`Download ${update.version}`} style={{ minHeight: 40 }} onPress={() => void Linking.openURL(update.url)} />}
+        <Btn kind="link" label="Show the welcome again" onPress={() => openSheet(<WelcomeSheet />)} />
       </Card>
 
       <Card gap={8}>

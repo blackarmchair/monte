@@ -349,6 +349,7 @@ export default function Settings() {
 
       <Group title="About" />
       <UpdateRow />
+      <Row title="Welcome" sub="What sets Monte apart, and how to connect Sleeper." control={<Btn size="sm" label="Show it again" onClick={() => void setSettings({ welcomed: false })} />} />
     </div>
   )
 }

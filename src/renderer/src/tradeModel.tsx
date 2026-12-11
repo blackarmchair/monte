@@ -1,7 +1,7 @@
 // The trade being built, valued: shared by the Trade screen, the sidebar badge, and every "add to
 // trade" elsewhere (Players, the Player page, League). Your side is the sheet (raw or within
 // position), theirs the market blended by Market influence; picks are priced over the sim's slot
-// odds. The phone's lib/trade.tsx is the same, minus Build's suggestions.
+// odds. The phone's lib/trade.tsx is the same.
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { sheetRankLabel, type Result, type TradeData } from '@shared/types'
 import { mineOf, verdictText, type VerdictTone } from '@shared/tradeView'
@@ -9,7 +9,7 @@ import { evaluate, findPackages, pickValues, positionRatios, vacuum, type Asset,
 import { projectedSlots } from '@shared/slots'
 import type { TradeTx } from '@shared/leagueWeek'
 import { offerSides, offerVerdictText, type OfferSides } from '@shared/offers'
-import { buyersFor, avoid, buildIdeas, demandModel, findGives, giveWarnings, heldPick, shortlist, teamMode, type Ideas, type ScoutDemand, type Mode } from '@shared/strategy'
+import { buyersFor, buildIdeas, demandModel, giveWarnings, heldPick, suggest, teamMode, type Ideas, type ScoutDemand, type Mode, type Suggestions } from '@shared/strategy'
 import { pitch as scoutPitch, scoutLean, type Pitch } from '@shared/scout/lean'
 import { anonTrades } from './names'
 import { EMPTY_TRADE, useApp } from './store'
@@ -19,8 +19,6 @@ export const POS_GROUPS = ['QB', 'RB', 'WR', 'TE', 'Picks'] as const
 /** How many of your assets the deal ideas shop one at a time. */
 const SHOP_TOP = 8
 /** How many options Build offers for an empty side, and from any one team when no partner is set. */
-const SUGGEST = 5
-const SUGGEST_PER_TEAM = 2
 /** Market influence is saved this long after the slider stops. */
 const SAVE_MS = 400
 
@@ -74,7 +72,7 @@ type Trade = {
   /** packages where both sides win, best for you first (empty give = shop your top assets) */
   findDeals: (give: Asset[], perTeam: number, limit: number) => Deal[]
   /** With one side of the trade filled: which side is empty, and options for it (not memoised: call it from a useMemo) */
-  getSuggestions: () => { side: 'give' | 'get'; deals: Deal[] } | null
+  getSuggestions: () => Suggestions | null
   /** your direction for trade ideas: the override if set, else worked out from record and odds */
   direction: { mode: Mode; auto: { mode: Mode; why: string }; override: Mode | null }
   setMode: (m: Mode | null) => void
@@ -302,27 +300,11 @@ export function TradeProvider({ children }: { children: ReactNode }) {
     return out.sort((a, b) => b.verdict.em - a.verdict.em).slice(0, limit)
   }
 
-  // Priced like the trade itself, so an option shows the verdict it opens with. The side you filled
-  // is your call; the side Monte fills keeps to the strategy (no held picks, nobody you'd avoid).
-  const getSuggestions = () => {
-    if (!d || me == null) return null
-    if (get.length && !give.length && partner != null) {
-      const team = d.teams.find(t => t.roster_id === partner)
-      const pool = mine.filter(a => mineOf(a) > 0 && !heldPick(a, me, d.pickInputs.season))
-      const p = { gamma: d.gamma, spotCost: d.spotCost, meFull, themFull: !!team?.full, demand: demandOf(partner) }
-      return { side: 'give' as const, deals: shortlist(findGives(get, pool, p, Infinity).map(x => ({ ...x, partner })), 'give', d.gamma, SUGGEST) }
-    }
-    if (give.length && !get.length) {
-      const teams = d.teams.filter(t => t.roster_id !== me && (partner == null || t.roster_id === partner))
-      const cands = teams.flatMap(t => {
-        const p = { gamma: d.gamma, spotCost: d.spotCost, meFull, themFull: t.full, demand: demandOf(t.roster_id) }
-        const pool = assets.filter(a => a.owner === t.roster_id && !avoid(a, direction.mode))
-        return findPackages(give, pool, p, Infinity).map(x => ({ ...x, partner: t.roster_id, give }))
-      })
-      return { side: 'get' as const, deals: shortlist(cands, 'get', d.gamma, SUGGEST, partner == null ? SUGGEST_PER_TEAM : SUGGEST) }
-    }
-    return null
-  }
+  // Options for the side still empty (see suggest): deals you both gain from, else the closest Monte can find.
+  const getSuggestions = () =>
+    !d || me == null
+      ? null
+      : suggest({ give, get, partner, me, assets, teams: d.teams, meFull, gamma: d.gamma, spotCost: d.spotCost, mode: direction.mode, nextSeason: d.pickInputs.season, demandOf })
 
   const value: Trade = {
     num: (a, fmt = kfmt) => (settings.valueDisplay === 'sheet' && a.kind === 'player' ? sheetRankLabel(d?.ranks[a.id], a.pos) : fmt(mineOf(a))),

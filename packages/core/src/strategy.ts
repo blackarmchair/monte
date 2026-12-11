@@ -291,6 +291,89 @@ export function shortlist(cands: IdeaDeal[], side: 'give' | 'get', gamma: number
   return out
 }
 
+/**
+ * When no deal is a clear gain for you that they would take, the nearest ones: ranked by the worse-off side's result, so
+ * whoever loses, loses least. A best guess to start from, not a recommendation. One per lead asset
+ * and `perPartner` per team, as in shortlist.
+ */
+export function closest(cands: IdeaDeal[], side: 'give' | 'get', limit: number, perPartner = limit): IdeaDeal[] {
+  const worse = (d: IdeaDeal) => Math.min(d.verdict.em, d.verdict.et)
+  const leads = new Set<string>()
+  const perTeam = new Map<number, number>()
+  const out: IdeaDeal[] = []
+  for (const d of [...cands].sort((a, b) => worse(b) - worse(a) || b.verdict.em - a.verdict.em)) {
+    if (out.length === limit) break
+    const lead = d[side].reduce((best, a) => (mineOf(a) > mineOf(best) ? a : best)).id
+    const n = perTeam.get(d.partner) ?? 0
+    if (leads.has(lead) || n >= perPartner) continue
+    leads.add(lead)
+    perTeam.set(d.partner, n + 1)
+    out.push(d)
+  }
+  return out
+}
+
+/** Every one- and two-asset basket out of a pool, leaving out what is worth nothing to anyone. */
+function baskets(pool: Asset[]): Asset[][] {
+  const live = pool.filter(a => mineOf(a) > 0 || a.val > 0)
+  const out: Asset[][] = []
+  for (let i = 0; i < live.length; i++) {
+    out.push([live[i]])
+    for (let j = i + 1; j < live.length; j++) out.push([live[i], live[j]])
+  }
+  return out
+}
+
+/** Options for the empty side of a trade. `guess`: nothing passed shortlist (a clear gain for you that they'd take), so these are the nearest. */
+export type Suggestions = { side: 'give' | 'get'; deals: IdeaDeal[]; guess: boolean }
+
+const SUGGEST = 5
+const SUGGEST_PER_TEAM = 2
+const GUESSES = 3
+
+/**
+ * Build's options for the side still empty, priced like the trade itself so each shows the verdict
+ * it opens with. The side you filled is your call; the side Monte fills keeps to the strategy (no
+ * held picks, nobody you'd avoid). Deals where you both gain come first; with none, the closest.
+ * Null when both sides are filled, both are empty, or the get side has no partner.
+ */
+export function suggest(c: {
+  give: Asset[]
+  get: Asset[]
+  partner: number | null
+  me: number
+  assets: Asset[]
+  teams: Array<{ roster_id: number; full: boolean }>
+  meFull: boolean
+  gamma: number
+  spotCost: number
+  mode: Mode
+  nextSeason: string
+  demandOf: (rid: number) => EvalParams['demand']
+}): Suggestions | null {
+  const params = (rid: number): EvalParams => ({ gamma: c.gamma, spotCost: c.spotCost, meFull: c.meFull, themFull: !!c.teams.find(t => t.roster_id === rid)?.full, demand: c.demandOf(rid) })
+  const pick = (side: 'give' | 'get', cands: IdeaDeal[], perPartner: number): Suggestions => {
+    const deals = shortlist(cands, side, c.gamma, SUGGEST, perPartner)
+    return deals.length ? { side, deals, guess: false } : { side, deals: closest(cands, side, GUESSES, Math.min(perPartner, GUESSES)), guess: true }
+  }
+  if (c.get.length && !c.give.length && c.partner != null) {
+    const partner = c.partner
+    const p = params(partner)
+    const pool = c.assets.filter(a => a.owner === c.me && mineOf(a) > 0 && !heldPick(a, c.me, c.nextSeason))
+    return pick('give', baskets(pool).map(give => ({ give, get: c.get, partner, verdict: evaluate(give, c.get, p) })), SUGGEST)
+  }
+  if (c.give.length && !c.get.length) {
+    const cands = c.teams
+      .filter(t => t.roster_id !== c.me && (c.partner == null || t.roster_id === c.partner))
+      .flatMap(t => {
+        const p = params(t.roster_id)
+        return baskets(c.assets.filter(a => a.owner === t.roster_id && !avoid(a, c.mode))).map(get => ({ give: c.give, get, partner: t.roster_id, verdict: evaluate(c.give, get, p) }))
+      })
+    return pick('get', cands, c.partner == null ? SUGGEST_PER_TEAM : SUGGEST)
+  }
+  return null
+}
+
 /** `parts` are the factors behind `mult`, each with its own multiple; `why` is them as text. */
 export type Demand = { mult: number; why: string[]; parts: Array<{ text: string; x: number }> }
 

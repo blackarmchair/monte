@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { View } from 'react-native'
 import type { RosterInfo } from '@monte/core/types'
 import { parseGuestInput, type Guest } from '@monte/core/guest'
-import { teamLabel } from '@monte/core/names'
+import { managerOf, teamLabel } from '@monte/core/names'
 import { monte } from '@/lib/monte'
 import { useApp } from '@/lib/store'
 import { formatLabel, leagueAbbr } from '@/ui/league'
@@ -120,8 +120,8 @@ function GuestPicker({ onDone }: { onDone: () => void }) {
           </T>
           {teams.rosters.map(r => (
             <GradCard key={r.roster_id} color={null} minHeight={56} onPress={() => open({ userId: r.owner_id!, name: r.display_name, leagueId: teams.leagueId })}>
-              <TeamAvatar rid={r.roster_id} name={r.display_name} src={r.avatar} size={36} />
-              <Stack2 title={hide ? teamLabel(r.roster_id) : r.display_name} sub={`${r.wins}-${r.losses}`} />
+              <TeamAvatar rid={r.roster_id} name={r.team_name} src={r.avatar} size={36} />
+              <Stack2 title={hide ? teamLabel(r.roster_id) : r.team_name} sub={[managerOf(r, hide), `${r.wins}-${r.losses}`].filter(Boolean).join(' · ')} />
             </GradCard>
           ))}
         </>

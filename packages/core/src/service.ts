@@ -3,6 +3,7 @@
 // Electron main process, or the phone) supplies settings, storage, the workbook and the engine,
 // so the same code serves both apps.
 import { Config } from 'sleeper-standings/dist/config.js'
+import { buildLeagueRules, type LeagueRules } from './leagueRules'
 import { buildDraft, buildPoll, defaultDraft, summariseDraft } from './draft'
 import type { EngineJob } from './engine'
 import { overridesFor } from './injuries'
@@ -16,7 +17,7 @@ import { draftOrderFor } from './draftOrder'
 import { findDms, readMarkers, snowflakeAfter, type Chat, type Read, type WatchedUser } from './presence'
 import { buildTradeDm, postTradeDm } from './sleeperTradeDm'
 import { fetchDms, fetchLeagueThreads, fetchThread, markRead, sendMessage, sendPicture, setReaction, sortThreads, withOfferStates, type ChatFileInfo, type ChatInbox, type ChatMessage, type ChatPage, type ChatRef, type ChatThread, type LeagueOffers } from './chat'
-import { addFreeAgent, bidProblem, cancelClaim, claimProblem, irProblem, isOnWaivers, liveRosters, moveIr, overlayRosters, submitClaim, updateClaimBid, type AddResult, type ClaimRef, type IrMove, type WaiverClaim } from './sleeperWaivers'
+import { addFreeAgent, bidProblem, cancelClaim, claimProblem, irProblem, isOnWaivers, liveRosters, moveIr, moveTaxi, overlayRosters, submitClaim, taxiProblem, taxiSlots, updateClaimBid, type AddResult, type ClaimRef, type IrMove, type TaxiMove, type WaiverClaim } from './sleeperWaivers'
 import { buildWaiverDesk, fetchLegTransactions, fetchPendingClaims, pendingClaimsIn, type WaiverDesk } from './waivers'
 import { claimAlerts, deadlineAlerts, faabLeft, lineupAlerts, tokenAlerts, waiverResultAlerts, type Alert, type WeekPlayer } from './alerts'
 import { forecastGames, scoreForecasts, type ScoredGame, type TrackRecord } from './trackRecord'
@@ -666,7 +667,7 @@ export function createMonteService(host: Host) {
           const [rosters, users] = await Promise.all([sleeper<any[]>(`/league/${id}/rosters`), sleeper<any[]>(`/league/${id}/users`)])
           const mine = rosters.find(r => r.owner_id === userId || (r.co_owners ?? []).includes(userId))
           if (!mine) continue
-          const nameOf = new Map(users.map(u => [u.user_id, u.display_name as string]))
+          const nameOf = new Map(users.map(u => [u.user_id, (String(u.metadata?.team_name ?? '').trim() || u.display_name) as string]))
           const managers: Array<{ rid: number; name: string; dossier: Dossier }> = []
           for (const r of rosters) {
             if (r === mine || !r.owner_id) continue
@@ -845,6 +846,7 @@ export function createMonteService(host: Host) {
         roster_id: r.roster_id,
         owner_id: r.owner_id ?? null,
         display_name: nameOfUser.get(r.owner_id) ?? `Roster ${r.roster_id}`,
+        team_name: String(userOf.get(r.owner_id)?.metadata?.team_name ?? '').trim() || nameOfUser.get(r.owner_id) || `Roster ${r.roster_id}`,
         avatar: userAvatar(userOf.get(r.owner_id)),
         players: r.players ?? [],
         wins: Number(r.settings?.wins ?? 0),
@@ -872,6 +874,7 @@ export function createMonteService(host: Host) {
         pickOwner: Object.fromEntries(owners),
         week: Number(state?.display_week ?? state?.week ?? 0),
         ...(block ? { block } : {}),
+        ...(mine ? { spots: { taxi: mine.taxi ?? [], ir: mine.reserve ?? [], starters: (mine.starters ?? []).filter((s: string) => s && s !== '0'), taxiSlots: taxiSlots(league) } } : {}),
         fetchedAt: new Date().toISOString(),
       }
     },
@@ -1266,6 +1269,11 @@ export function createMonteService(host: Host) {
       return updateClaimBid(ref, bid, open, legs, token)
     },
 
+    /** The league's settings in words: format, roster, scoring, waivers, trades, playoffs. */
+    async leagueRules(leagueId: string): Promise<LeagueRules> {
+      return buildLeagueRules(await sleeper<any>(`/league/${leagueId}`))
+    },
+
     /** Move a player on or off IR, after checking the league's rules against the roster as it is now. */
     async moveIr(m: IrMove, token: string) {
       const [league, rosters, meta] = await Promise.all([sleeper<any>(`/league/${m.leagueId}`), liveRosters(m.leagueId, token), playersMeta()])
@@ -1273,6 +1281,20 @@ export function createMonteService(host: Host) {
       const problem = irProblem(m, league, mine, meta)
       if (problem) throw new Error(problem)
       return moveIr(m, mine.reserve ?? [], token)
+    },
+
+    /** Move a player on or off the taxi squad, checked against the roster as it is now. */
+    async moveTaxi(m: TaxiMove, token: string) {
+      const [league, rosters, pub, meta] = await Promise.all([sleeper<any>(`/league/${m.leagueId}`), liveRosters(m.leagueId, token), sleeper<any[]>(`/league/${m.leagueId}/rosters`).catch(() => [] as any[]), playersMeta()])
+      const mine = rosters.find(r => r.roster_id === m.rosterId)
+      // The live read doesn't carry the lineup; the public one does, a few minutes old at worst.
+      const starters = (pub ?? []).find(r => r.roster_id === m.rosterId)?.starters ?? []
+      const problem = taxiProblem(m, league, mine && { ...mine, starters }, meta)
+      if (problem) throw new Error(problem)
+      const done = await moveTaxi(m, mine.taxi ?? [], token)
+      // So the next read of this league shows the move, not the public copy from before it.
+      await liveRosters(m.leagueId, token).then(rs => keepLive(m.leagueId, rs), () => undefined)
+      return done
     },
 
     /**

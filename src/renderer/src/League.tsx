@@ -1,12 +1,12 @@
-// League, four tabs. This week: what needs you. Standings: where you stand, then the table; click a team for its page (Team).
+// League, five tabs. This week: what needs you. Standings: where you stand, then the table; click a team for its page (Team).
 // Matchups: this week's pairs, yours first and open, with Monte's win chance. Trades: your open
-// offers (Sleeper connected) and the league's completed trades.
-import { sheetName } from '@shared/names'
+// offers (Sleeper connected) and the league's completed trades. Rules: the league's settings.
+import { managerOf, sheetName } from '@shared/names'
 import { useMemo, useState } from 'react'
-import { Matchups, ThisWeek, Trades } from './LeagueTabs'
+import { Rules, ThisWeek, Trades } from './LeagueTabs'
 import { Schedule } from './Schedule'
 import { useApp } from './store'
-import { Btn, ErrorBox, GradCard, HeatChip, kfmt, Loading, NeedsSheet, RING_SOFT, Seg, Stack2, TeamAvatar, teamColor, useHeat } from './ui'
+import { ErrorBox, GradCard, HeatChip, kfmt, Loading, NeedsSheet, RING_SOFT, Seg, Stack2, TeamAvatar, teamColor, useHeat } from './ui'
 import { record, thinnest, useOverview } from './overviewLogic'
 import { roomLine, scoutTag } from '@shared/scout/view'
 import { STARTERS_NOTE } from '@monte/core/starterQuality'
@@ -18,7 +18,7 @@ const SORTS: Array<{ value: Sort; label: string }> = [
   { value: 'record', label: 'Record' },
 ]
 
-type Tab = 'week' | 'standings' | 'matchups' | 'trades'
+type Tab = 'week' | 'standings' | 'matchups' | 'trades' | 'rules'
 
 // The tab last shown, so Back from a team (or a trip to another section) lands where you left.
 let lastTab: Tab = 'week'
@@ -37,15 +37,16 @@ export default function League() {
           { value: 'standings', label: 'Standings' },
           { value: 'matchups', label: 'Matchups' },
           { value: 'trades', label: 'Trades' },
+          { value: 'rules', label: 'Rules' },
         ]}
       />
-      {tab === 'week' ? <ThisWeek onTrades={() => setTab('trades')} /> : tab === 'standings' ? <Standings /> : tab === 'matchups' ? <Schedule /> : <Trades />}
+      {tab === 'week' ? <ThisWeek onTrades={() => setTab('trades')} /> : tab === 'standings' ? <Standings /> : tab === 'matchups' ? <Schedule /> : tab === 'trades' ? <Trades /> : <Rules />}
     </div>
   )
 }
 
 function Standings() {
-  const { context, sheet, findTargets, openTeam, hide, scouts, guest } = useApp()
+  const { context, sheet, openTeam, hide, scouts, guest } = useApp()
   // How each manager trades, once scouting has read them (never your own).
   const scoutOf = (rid: number) => {
     const owner = rid === context?.myRosterId ? null : context?.rosters.find(x => x.roster_id === rid)?.owner_id
@@ -75,9 +76,6 @@ function Standings() {
           </div>
           <div className="sub" style={{ fontSize: 15 }}>
             {need} is {guest ? 'their' : 'your'} thinnest spot, #{myRow.pos[need].rank} of {n}.{simBusy ? ' Simulating pick values…' : ''}
-          </div>
-          <div style={{ paddingTop: 6 }}>
-            <Btn kind={guest ? 'secondary' : 'primary'} label={`Find ${need} targets`} onClick={() => findTargets(need)} />
           </div>
         </div>
       )}
@@ -117,7 +115,7 @@ function Standings() {
                   {i + 1}
                 </span>
                 <TeamAvatar rid={rid} name={r.team.team_name} />
-                <Stack2 title={r.team.team_name} sub={tag ? `${sub} · ${tag}` : sub} size={16} />
+                <Stack2 title={r.team.team_name} sub={[managerOf(r.team, hide), sub, tag].filter(Boolean).join(' · ')} size={16} />
                 <HeatChip label={metric} colors={rank(rk, n)} />
               </GradCard>
             )

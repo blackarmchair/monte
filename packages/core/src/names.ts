@@ -14,7 +14,7 @@ export const sheetName = (name: string, hide: boolean) => (hide ? 'your rankings
 export function anonContext(c: LeagueContext): LeagueContext {
   return {
     ...c,
-    rosters: c.rosters.map(r => ({ ...r, display_name: teamLabel(r.roster_id), avatar: null })),
+    rosters: c.rosters.map(r => ({ ...r, display_name: teamLabel(r.roster_id), team_name: teamLabel(r.roster_id), avatar: null })),
     myPicks: c.myPicks.map(p => ({ ...p, originalName: teamLabel(p.originalRosterId) })),
   }
 }
@@ -41,4 +41,9 @@ export function anonTrades(d: TradeData): TradeData {
 
 export function anonStartSit(d: StartSitData): StartSitData {
   return d.opponent ? { ...d, opponent: { ...d.opponent, name: d.opponent.rosterId != null ? teamLabel(d.opponent.rosterId) : 'Opponent' } } : d
+}
+
+/** The manager behind a team, when the team goes by another name: for a line under the team's name. */
+export function managerOf(t: { team_name: string; display_name: string }, hide?: boolean): string | null {
+  return hide || !t.display_name || t.display_name.trim().toLowerCase() === t.team_name.trim().toLowerCase() ? null : t.display_name
 }
