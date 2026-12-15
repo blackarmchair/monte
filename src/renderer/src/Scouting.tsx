@@ -1,6 +1,6 @@
 // A team's Scouting tab: what the manager's trades, rosters and moves in every league they play in
-// say about how they trade (core scout/). Every tile opens the trades behind it. On your own team
-// it is the same read pointed at you: what your league-mates can see.
+// say about how they trade (core scout/). Every tile opens the trades behind it. Your own lives on
+// Me: the same read pointed at you, what your league-mates can see.
 import { useEffect, useState } from 'react'
 import type { Result } from '@shared/types'
 import { assetLabel, leagueLine, type Dossier, type FadeRow, type GuyRow } from '@shared/scout/dossier'
@@ -13,11 +13,12 @@ type Evidence = { title: string; ids: string[] }
 const GRID = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 8 } as const
 const shortDay = (ms: number) => new Date(ms).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })
 
-export default function Scouting({ rid }: { rid: number }) {
+/** A team's manager by `rid`, or (on Me) a manager by `userId`; `self` says the reads to you. */
+export default function Scouting({ rid, userId: of, self }: { rid?: number; userId?: string; self?: boolean }) {
   const { context, hide, openPlayer } = useApp()
-  const team = context?.rosters.find(r => r.roster_id === rid)
-  const userId = team?.owner_id ?? null
-  const mine = rid === context?.myRosterId
+  const team = rid == null ? undefined : context?.rosters.find(r => r.roster_id === rid)
+  const userId = of ?? team?.owner_id ?? null
+  const mine = self ?? (rid != null && rid === context?.myRosterId)
   const myPlayers = new Set(context?.rosters.find(r => r.roster_id === context.myRosterId)?.players ?? [])
   const [res, setRes] = useState<Result<Dossier> | null>(null)
   const [busy, setBusy] = useState(false)

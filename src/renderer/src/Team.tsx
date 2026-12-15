@@ -47,6 +47,12 @@ const TEAM_TABS: Array<{ value: TeamTab; label: string }> = [
   { value: 'scouting', label: 'Scouting' },
 ]
 
+/** Your own scouting is on Me, with the rest of what spans your leagues. */
+const MY_TABS = [
+  { value: 'roster' as const, label: 'Roster' },
+  { value: 'schedule' as const, label: 'Schedule' },
+]
+
 /** Your own team, as a section: the page's tabs on top, Lineup first. */
 export function MyTeam() {
   const { context, sheet, myTeamTab: top, setMyTeamTab } = useApp()
@@ -56,7 +62,7 @@ export function MyTeam() {
   // Matchup's week: null is this week (the sheet's lineup desk); any other is read off Sleeper.
   const [week, setWeek] = useState<number | null>(null)
   useEffect(() => setWeek(null), [context?.league.league_id])
-  const tabs = <Seg lg value={top} onChange={setMyTeamTab} options={[{ value: 'lineup' as const, label: 'Matchup' }, ...TEAM_TABS]} />
+  const tabs = <Seg lg value={top} onChange={setMyTeamTab} options={[{ value: 'lineup' as const, label: 'Matchup' }, ...MY_TABS]} />
   const head =
     top === 'lineup' && context ? (
       <div className="row" style={{ gap: 20, flexWrap: 'wrap', justifyContent: 'space-between' }}>
@@ -69,7 +75,7 @@ export function MyTeam() {
   if (context && rid == null) return <div className="page mute">You don’t have a team in this league.</div>
   // This week is set off the sheet's boards; without a sheet, straight off Sleeper like any other week.
   if (top === 'lineup') return (week == null || week === context?.week) && (sheet || !context) ? <Lineup head={head} /> : <OtherWeek head={head} week={week ?? context!.week} />
-  if (row && data && sheet) return <TeamBody row={row} rows={rows} n={n} tab={top} setTab={setMyTeamTab} head={head} />
+  if (row && data && sheet) return <TeamBody row={row} rows={rows} n={n} tab={top} setTab={t => t !== 'scouting' && setMyTeamTab(t)} head={head} />
   return (
     <div className="page stack" style={{ gap: 20 }}>
       {head}

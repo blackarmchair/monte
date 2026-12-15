@@ -28,7 +28,9 @@ export const EMPTY_TRADE: TradeState = { give: [], get: [], partner: null }
 export type PlayersUi = { mode: 'value' | 'usage'; pos: string; q: string; /** 'fa': free agents only */ who: 'all' | 'fa' }
 export const PLAYERS_UI: PlayersUi = { mode: 'value', pos: 'All', q: '', who: 'all' }
 /** the tabs of your own team's page */
-export type MyTeamTab = 'lineup' | 'matchup' | 'roster' | 'mix' | 'schedule' | 'scouting'
+export type MyTeamTab = 'lineup' | 'matchup' | 'roster' | 'mix' | 'schedule'
+/** the tabs of Me: what is yours across every league */
+export type MeTab = 'portfolio' | 'notes' | 'scouting'
 export type PicksSeg = 'odds' | 'draft'
 /** Pick odds what-if: NFL week -> roster ids the user picked to win that week. */
 export type Forced = Record<number, number[]>
@@ -98,6 +100,10 @@ type App = {
   setMyTeamTab: (t: MyTeamTab) => void
   /** My team, on this week's lineup */
   openLineup: () => void
+  /** Me: your portfolio, notes and own scouting, across every league */
+  openMe: (tab?: MeTab) => void
+  meTab: MeTab
+  setMeTab: (t: MeTab) => void
   /** is this player on his own team's Sleeper trade block */
   onBlock: (playerId: string) => boolean
   /** list one of your players on Sleeper's trade block, or take him off. The error, or null if it worked. */
@@ -377,6 +383,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const myRid = rawContext?.myRosterId ?? null
   const [myTeamTab, setMyTeamTab] = useState<MyTeamTab>('matchup')
+  const [meTab, setMeTab] = useState<MeTab>('portfolio')
   const value: App = {
     settings,
     setSettings,
@@ -471,6 +478,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setMyTeamTab('lineup')
       router.navigate('/')
     },
+    openMe(tab) {
+      if (tab) setMeTab(tab)
+      router.navigate('/me')
+    },
+    meTab,
+    setMeTab,
     onBlock: pid => !!rawContext?.block?.includes(pid),
     async setBlock(pid, on) {
       if (!id) return 'No league is open.'

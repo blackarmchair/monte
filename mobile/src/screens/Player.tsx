@@ -7,6 +7,7 @@
 // brought him to or from a team in this league.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Claim from './Claim'
+import { PlayerNoteCard } from './Notes'
 import { Linking, ScrollView, Text, View } from 'react-native'
 import { Image } from 'expo-image'
 import { useLocalSearchParams } from 'expo-router'
@@ -157,6 +158,7 @@ function PlayerBody({ id, fallbackName, onPast }: { id: string; fallbackName: st
         {tab === 'overview' && (
           <>
             <ValueTab id={id} usage={usage} ranks={d?.ranks[id]} />
+            <PlayerNoteCard id={id} name={name} pos={pos} team={nfl} />
             <SectionLabel>Trade</SectionLabel>
             <TradeTab id={id} name={name} owner={owner} />
             {latest && Date.now() - latest.published < FRESH_NEWS_MS && (

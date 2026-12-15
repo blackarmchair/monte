@@ -1,7 +1,7 @@
 // Bottom tabs on surf: My team · League · Trade · Players · Picks, worded in condensed capitals.
 // The active tab gets an accent bar along its top edge and ink for its icon and label; Trade carries a badge with the number of
 // assets in the draft trade. Team and Player are hidden routes pushed over a tab, so the tab they
-// were opened from stays lit. Games, Messages and Settings are reached from the header on any tab
+// were opened from stays lit. Games, Messages and Me (with Settings inside it) are reached from the header on any tab
 // and belong to none of them, so no tab is lit while one is open.
 import { useRef } from 'react'
 import { Pressable, Text, View } from 'react-native'
@@ -22,7 +22,7 @@ export const TABS: Array<{ name: string; label: string; icon: IconName }> = [
 ]
 
 /** Opened from the header's icons, from any tab. */
-const HEADER_ROUTES = new Set(['games', 'game', 'messages', 'chat', 'settings'])
+const HEADER_ROUTES = new Set(['games', 'game', 'messages', 'chat', 'me', 'settings'])
 
 export default function TabBar({ state, navigation }: BottomTabBarProps) {
   const t = useTheme()

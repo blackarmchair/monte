@@ -164,6 +164,10 @@ export type Settings = {
   notifyMessages?: boolean
   /** the newest message already announced, by chat; unset until the first check has run */
   chatNotified?: Record<string, string>
+  /** your private notes on players, by league then player (see notes.ts); on this device only */
+  playerNotes?: Record<string, Record<string, import('./notes').PlayerNote>>
+  /** your private note on each league */
+  leagueNotes?: Record<string, import('./notes').Note>
 }
 
 export type LeagueSummary = {
@@ -663,6 +667,8 @@ export type MonteApi = {
   leagueWeek(leagueId: string, week?: number): Promise<Result<LeagueWeek>>
   /** the regular season's pairs, week by week, with final scores for the weeks played */
   leagueSchedule(leagueId: string): Promise<Result<LeagueSchedule>>
+  /** the playoff bracket and the consolation bracket, with each round's scores so far */
+  leaguePlayoffs(leagueId: string): Promise<Result<import('./playoffs').Playoffs>>
   /** completed trades, and your open offers when Sleeper is connected */
   leagueTrades(leagueId: string): Promise<Result<LeagueTrades>>
   /** the league's settings in words */
@@ -690,6 +696,8 @@ export type MonteApi = {
   waiverDesk(leagueId: string, userId: string): Promise<Result<import('./waivers').WaiverDesk>>
   /** how Monte's matchup win chances have held up this season */
   trackRecord(userId: string): Promise<Result<import('./trackRecord').TrackRecord>>
+  /** every player this user holds across their shown leagues, with your sheet's rank and the market's value */
+  portfolio(userId: string): Promise<Result<import('./portfolio').Portfolio>>
   /** a manager's scouting dossier, from every league they play in; `refresh` reads again now */
   scout(userId: string, refresh?: boolean): Promise<Result<import('./scout/dossier').Dossier>>
   /** a player's latest real trades in this kind of league, from FantasyCalc's feed */

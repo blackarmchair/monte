@@ -17,7 +17,9 @@ import { BasisLine, ProjCompare } from './ProjCompare'
 import { normCdf, WIN_SD } from '@shared/startSitLogic'
 import { useApp } from './store'
 import { useTrade } from './tradeModel'
-import { Btn, ErrorBox, GradCard, Headshot, HeatChip, Link, Loading, nflColor, Notice, ORD, RING_SOFT, Stack2, StatTile, Tag, TeamAvatar, teamColor, useHeat } from './ui'
+import { LeagueNoteCard } from './Notes'
+import { gradeText, gradeTrade, managerRecords, recordLine, recordRead, type Graded } from '@shared/tradeGrade'
+import { Btn, ErrorBox, GradCard, Headshot, HeatChip, Link, Loading, nflColor, Notice, ORD, RING_SOFT, Seg, signed, Stack2, StatTile, Tag, TeamAvatar, teamColor, useHeat } from './ui'
 
 /** Load once per league, with a manual refresh. */
 function useLoad<T>(fetcher: (leagueId: string) => Promise<Result<T>>) {
@@ -169,6 +171,7 @@ export function ThisWeek({ onTrades }: { onTrades: () => void }) {
         )}
       </div>
 
+      <LeagueNoteCard />
       {trades.res && !trades.res.ok && <ErrorBox message={trades.res.error} onRetry={trades.load} />}
       {lineup.res && !lineup.res.ok && <Notice tone="mute" message={`Lineup check unavailable: ${lineup.res.error}`} />}
       {waivers.res && !waivers.res.ok && <Notice tone="mute" message={`Waivers unavailable: ${waivers.res.error}`} />}
@@ -488,11 +491,17 @@ const ago = (ms: number) => {
 }
 
 export function Trades() {
-  const { context, settings, setSettings, showToast } = useApp()
+  const { context, settings, setSettings, showToast, openTeam } = useApp()
+  const { byId, d, teamName } = useTrade()
+  const [by, setBy] = useState<'trade' | 'manager'>('trade')
   const { res, busy, load } = useLoad(id => window.monte.leagueTrades(id))
   const lt: LeagueTrades | null = res?.ok ? res.value : null
   const me = context?.myRosterId ?? null
   const leagueId = context?.league.league_id
+  // Every completed trade graded on your sheet and the market (needs the sheet, so the values are in).
+  const gamma = d?.gamma
+  const grades = useMemo(() => (lt && gamma != null ? new Map(lt.recent.map(t => [t.id, gradeTrade(t, byId, gamma)])) : null), [lt, byId, gamma])
+  const records = useMemo(() => (lt && grades ? managerRecords(lt.recent, grades) : []), [lt, grades])
   const marks = tradeMarks(settings, leagueId)
   const mine = (lt?.pending ?? []).filter(t => me == null || t.sides.some(s => s.rosterId === me))
   const open = mine.filter(t => !marks.has(t.id) && !lapsed(t))
@@ -532,7 +541,42 @@ export function Trades() {
       )}
       {lt && (
         <Block title={`Completed this season${lt.recent.length ? ` · ${lt.recent.length}` : ''}`}>
-          {lt.recent.length === 0 ? <div className="mute">No trades yet this season.</div> : lt.recent.map(t => <TradeCard key={t.id} t={t} />)}
+          {grades && lt.recent.length > 0 && (
+            <div className="row" style={{ gap: 14, flexWrap: 'wrap' }}>
+              <Seg value={by} onChange={setBy} options={[{ value: 'trade', label: 'By trade' }, { value: 'manager', label: 'By manager' }]} />
+              <span className="small mute" style={{ flex: 1, minWidth: 260 }}>
+                Graded on your sheet and on the market at today’s values: your sheet keeps no history, so this is how each trade looks now, not how it looked that day.
+              </span>
+            </div>
+          )}
+          {lt.recent.length === 0 ? (
+            <div className="mute">No trades yet this season.</div>
+          ) : by === 'manager' && grades ? (
+            records.map(r => {
+              const read = recordRead(r)
+              const name = r.rosterId === me ? 'You' : teamName(r.rosterId)
+              return (
+                <GradCard key={r.rosterId} color={teamColor(r.rosterId)} minHeight={72} onClick={r.rosterId === me ? undefined : () => openTeam(r.rosterId, teamName(r.rosterId))} title={r.rosterId === me ? undefined : 'Their team and scouting'}>
+                  <TeamAvatar rid={r.rosterId} name={teamName(r.rosterId)} size={40} />
+                  <span className="stack" style={{ flex: 1, minWidth: 0, textAlign: 'left', gap: 2 }}>
+                    <span style={{ fontWeight: 700 }}>
+                      {name} <span style={{ fontWeight: 500, fontSize: 13, color: 'var(--ink2)' }}>{r.trades} trade{r.trades === 1 ? '' : 's'}{r.graded < r.trades ? `, ${r.graded} graded` : ''}</span>
+                    </span>
+                    <span className="sub">{recordLine(r)}</span>
+                    <span className="small mute" style={{ textWrap: 'pretty' }}>{read ?? (r.graded ? 'Too few graded trades to read a habit from.' : '')}</span>
+                  </span>
+                  {r.graded > 0 && (
+                    <span className="stack" style={{ flex: 'none', alignItems: 'flex-end' }}>
+                      <span className="num" style={{ fontWeight: 700, color: r.sheetNet > 0 ? 'var(--pos)' : r.sheetNet < 0 ? 'var(--neg)' : undefined }}>{signed(r.sheetNet)}</span>
+                      <span className="small mute">net on your sheet</span>
+                    </span>
+                  )}
+                </GradCard>
+              )
+            })
+          ) : (
+            lt.recent.map(t => <TradeCard key={t.id} t={t} graded={grades?.get(t.id)} />)
+          )}
         </Block>
       )}
     </div>
@@ -660,7 +704,7 @@ function useCountdown(expiresAt: number | null | undefined) {
   }, [expiresAt])
 }
 
-export function TradeCard({ t, onAnswered, marked, onMark }: { t: TradeTx; onAnswered?: () => void; marked?: TradeMark; onMark?: (m: TradeMark | null) => void }) {
+export function TradeCard({ t, onAnswered, marked, onMark, graded }: { t: TradeTx; onAnswered?: () => void; marked?: TradeMark; onMark?: (m: TradeMark | null) => void; /** a completed trade's grade (see tradeGrade.ts) */ graded?: Graded }) {
   const { context, openPlayer } = useApp()
   const { byId, teamName, num } = useTrade()
   const me = context?.myRosterId ?? null
@@ -739,6 +783,24 @@ export function TradeCard({ t, onAnswered, marked, onMark }: { t: TradeTx; onAns
         ))}
       </div>
       {t.status === 'proposed' && onAnswered && context && <OfferActions t={t} leagueId={context.league.league_id} myRosterId={me} here showRead onAnswered={onAnswered} />}
+      {graded && <GradeLine graded={graded} me={me} teamName={teamName} />}
+    </div>
+  )
+}
+
+/** A completed trade's grade under its card: who came out ahead on your sheet and on the market. */
+function GradeLine({ graded, me, teamName }: { graded: Graded; me: number | null; teamName: (rid: number) => string }) {
+  if (!graded.grade)
+    return graded.multi || graded.missing.length ? (
+      <span className="small mute">{graded.multi ? 'A three-team trade: Monte doesn’t grade these.' : `No grade: Monte has no value today for ${graded.missing.join(', ')}.`}</span>
+    ) : null
+  const g = gradeText(graded.grade, teamName, me)
+  return (
+    <div className="row" style={{ gap: 10, alignItems: 'baseline', flexWrap: 'wrap', paddingTop: 10, borderTop: '1px solid var(--surf2)' }}>
+      <span style={{ fontWeight: 700, color: `var(--${g.tone === 'mute' ? 'ink2' : g.tone})` }}>{g.title}</span>
+      <span className="small mute" style={{ flex: 1, minWidth: 240 }}>
+        {g.line}
+      </span>
     </div>
   )
 }

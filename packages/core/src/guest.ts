@@ -26,7 +26,7 @@ export function parseGuestInput(raw: string): GuestInput | null {
 }
 
 /** Settings a guest's look changes: kept in memory for the visit, never saved over yours. */
-export const GUEST_LOCAL = ['lastLeagueId', 'hiddenLeagues', 'tradeMode', 'dismissedLineup', 'resolvedTrades'] as const
+export const GUEST_LOCAL = ['lastLeagueId', 'hiddenLeagues', 'tradeMode', 'dismissedLineup', 'resolvedTrades', 'playerNotes', 'leagueNotes'] as const
 type LocalKey = (typeof GUEST_LOCAL)[number]
 export type GuestLocal = Partial<Pick<Settings, LocalKey>>
 
@@ -47,6 +47,9 @@ export function guestView<S extends Settings | null>(settings: S, guest: Guest |
     tradeMode: undefined,
     dismissedLineup: undefined,
     resolvedTrades: undefined,
+    // your notes are about your leagues, and a friend's team is not somewhere to write them
+    playerNotes: undefined,
+    leagueNotes: undefined,
     lastLeagueId: guest.leagueId,
     ...local,
     userId: guest.userId,

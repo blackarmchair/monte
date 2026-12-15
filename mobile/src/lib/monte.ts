@@ -189,6 +189,7 @@ export const monte = {
   playerGames: (id: string, season: string) => toResult(() => service.playerGames(id, season)),
   bundledInjuries: () => toResult(() => service.bundledInjuries()),
   trackRecord: (userId: string) => toResult(() => service.trackRecord(userId)),
+  portfolio: (userId: string) => toResult(() => service.portfolio(userId)),
   scout: (userId: string, refresh?: boolean) => toResult(() => service.scout(userId, refresh)),
   marketTrades: (playerId: string, superflex: boolean) => toResult(() => service.marketTrades(playerId, superflex)),
   playerNews: (playerId: string, refresh?: boolean) => toResult(() => service.playerNews(playerId, refresh)),

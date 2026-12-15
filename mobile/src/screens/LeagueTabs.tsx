@@ -20,10 +20,12 @@ import { useAppUpdate } from '@/lib/appUpdate'
 import { monte } from '@/lib/monte'
 import { useApp } from '@/lib/store'
 import { useTrade } from '@/lib/trade'
-import { Btn, Card, ErrorBox, Field, Fold, GradCard, Headshot, HeatChip, Hero, Loading, Notice, ORD, Row, Section, Stack2, StatTile, T, Tag, TeamAvatar } from '@/ui/kit'
+import { Btn, Card, ErrorBox, Field, Fold, GradCard, Headshot, HeatChip, Hero, Loading, Notice, ORD, Row, Section, Seg, signed, Stack2, StatTile, T, Tag, TeamAvatar } from '@/ui/kit'
 import { useOverlay } from '@/ui/overlay'
 import { nflColor, R, rankHeat, ring, teamColor, useTheme } from '@/ui/theme'
 import { BasisLine, ProjCompare } from './ProjCompare'
+import { LeagueNoteCard } from './Notes'
+import { gradeText, gradeTrade, managerRecords, recordLine, recordRead, type Graded } from '@monte/core/tradeGrade'
 import { normCdf, WIN_SD } from '@monte/core/startSitLogic'
 
 /** Load once per league, with a manual refresh. */
@@ -191,6 +193,7 @@ export function ThisWeek({ onTrades }: { onTrades: () => void }) {
           </Row>
         </View>
       )}
+      <LeagueNoteCard />
       {trades.res && !trades.res.ok && <ErrorBox message={trades.res.error} onRetry={trades.load} />}
       {lineup.res && !lineup.res.ok && <Notice tone="mute" message={`Lineup check unavailable: ${lineup.res.error}`} />}
       {waivers.res && !waivers.res.ok && <Notice tone="mute" message={`Waivers unavailable: ${waivers.res.error}`} />}
@@ -522,12 +525,19 @@ const ago = (ms: number) => {
 }
 
 export function Trades() {
-  const { context, settings, setSettings } = useApp()
+  const t = useTheme()
+  const { context, settings, setSettings, openTeam } = useApp()
+  const { byId, d, teamName } = useTrade()
+  const [by, setBy] = useState<'trade' | 'manager'>('trade')
   const { showToast } = useOverlay()
   const { res, busy, load } = useLoad(id => monte.leagueTrades(id))
   const lt: LeagueTrades | null = res?.ok ? res.value : null
   const me = context?.myRosterId ?? null
   const leagueId = context?.league.league_id
+  // Every completed trade graded on your sheet and the market (needs the sheet, so the values are in).
+  const gamma = d?.gamma
+  const grades = useMemo(() => (lt && gamma != null ? new Map(lt.recent.map(x => [x.id, gradeTrade(x, byId, gamma)])) : null), [lt, byId, gamma])
+  const records = useMemo(() => (lt && grades ? managerRecords(lt.recent, grades) : []), [lt, grades])
   const marks = tradeMarks(settings ?? {}, leagueId)
   const mine = (lt?.pending ?? []).filter(t => me == null || t.sides.some(s => s.rosterId === me))
   const open = mine.filter(t => !marks.has(t.id) && !lapsed(t))
@@ -586,7 +596,48 @@ export function Trades() {
               No trades yet this season.
             </T>
           ) : (
-            lt.recent.map(t => <TradeCard key={t.id} t={t} />)
+            <>
+              {grades && (
+                <>
+                  <Seg fill value={by} onChange={setBy} options={[{ value: 'trade', label: 'By trade' }, { value: 'manager', label: 'By manager' }]} />
+                  <T v="small" c="mute">
+                    Graded on your sheet and on the market at today’s values: your sheet keeps no history, so this is how each trade looks now, not how it looked that day.
+                  </T>
+                </>
+              )}
+              {by === 'manager' && grades
+                ? records.map(r => {
+                    const read = recordRead(r)
+                    const isMe = r.rosterId === me
+                    return (
+                      <Card key={r.rosterId} pad={14} gap={6} onPress={isMe ? undefined : () => openTeam(r.rosterId)}>
+                        <Row gap={12}>
+                          <TeamAvatar rid={r.rosterId} name={teamName(r.rosterId)} size={36} />
+                          <Stack2 title={isMe ? 'You' : teamName(r.rosterId)} sub={`${r.trades} trade${r.trades === 1 ? '' : 's'}${r.graded < r.trades ? `, ${r.graded} graded` : ''}`} />
+                          {r.graded > 0 && (
+                            <View style={{ alignItems: 'flex-end' }}>
+                              <T v="bold" num color={r.sheetNet > 0 ? t.pos : r.sheetNet < 0 ? t.neg : undefined}>
+                                {signed(r.sheetNet)}
+                              </T>
+                              <T v="small" c="mute">
+                                on your sheet
+                              </T>
+                            </View>
+                          )}
+                        </Row>
+                        <T v="small" c="ink2">
+                          {recordLine(r)}
+                        </T>
+                        {(read || r.graded > 0) && (
+                          <T v="small" c="mute">
+                            {read ?? 'Too few graded trades to read a habit from.'}
+                          </T>
+                        )}
+                      </Card>
+                    )
+                  })
+                : lt.recent.map(x => <TradeCard key={x.id} t={x} graded={grades?.get(x.id)} />)}
+            </>
           )}
         </Block>
       )}
@@ -724,7 +775,7 @@ function useCountdown(expiresAt: number | null | undefined) {
   }, [expiresAt])
 }
 
-function TradeCard({ t: tx, onAnswered, marked, onMark }: { t: TradeTx; onAnswered?: () => void; marked?: TradeMark; onMark?: (m: TradeMark | null) => void }) {
+function TradeCard({ t: tx, onAnswered, marked, onMark, graded }: { t: TradeTx; onAnswered?: () => void; marked?: TradeMark; onMark?: (m: TradeMark | null) => void; /** a completed trade's grade (see tradeGrade.ts) */ graded?: Graded }) {
   const t = useTheme()
   const { context, openPlayer } = useApp()
   const { byId, teamName, num } = useTrade()
@@ -812,7 +863,30 @@ function TradeCard({ t: tx, onAnswered, marked, onMark }: { t: TradeTx; onAnswer
         </View>
       ))}
       {tx.status === 'proposed' && onAnswered && context && <OfferActions t={tx} leagueId={context.league.league_id} myRosterId={me} here showRead onAnswered={onAnswered} />}
+      {graded && <GradeLine graded={graded} me={me} teamName={teamName} />}
     </Card>
+  )
+}
+
+/** A completed trade's grade under its card: who came out ahead on your sheet and on the market. */
+function GradeLine({ graded, me, teamName }: { graded: Graded; me: number | null; teamName: (rid: number) => string }) {
+  const t = useTheme()
+  if (!graded.grade)
+    return graded.multi || graded.missing.length ? (
+      <T v="small" c="mute">
+        {graded.multi ? 'A three-team trade: Monte doesn’t grade these.' : `No grade: Monte has no value today for ${graded.missing.join(', ')}.`}
+      </T>
+    ) : null
+  const g = gradeText(graded.grade, teamName, me)
+  return (
+    <View style={{ gap: 2, paddingTop: 10, borderTopWidth: 1, borderTopColor: t.surf2 }}>
+      <T v="bold" c={g.tone === 'mute' ? 'ink2' : g.tone}>
+        {g.title}
+      </T>
+      <T v="small" c="mute">
+        {g.line}
+      </T>
+    </View>
   )
 }
 

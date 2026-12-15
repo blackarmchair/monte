@@ -1,11 +1,13 @@
 // Players: search and the usage board in one tab. Value = the sheet's superflex board for this league,
 // each player with a value-rank heat chip and his market read; Usage = PWOPR, heat on the usage
 // gap, a sample-strength mark and a label framed by who holds him. Swipe a card left for its action, long-press to drop him straight into the trade, tap for
-// his page.
+// his page. Under the board come the players the sheet leaves off: everyone rostered in this league
+// who isn't on it, and, while searching, anyone else in Sleeper whose name matches.
 import { sheetName } from '@monte/core/names'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Animated, FlatList, PanResponder, Pressable, ScrollView, Text, View } from 'react-native'
-import { tepBoardFor, type RanksData, type Result } from '@monte/core/types'
+import { tepBoardFor, type PlayerHit, type RanksData, type Result } from '@monte/core/types'
+import { offSheetRows, SEARCH_MIN } from '@monte/core/offSheet'
 import { teamLabel } from '@monte/core/names'
 import { value as rankValue } from '@monte/core/tradeMath'
 import { injuryShort, moveOf, sampleDots, usageRead } from '@monte/core/usageRead'
@@ -40,6 +42,8 @@ type Line = {
   assetId: string | null
   /** Sleeper injury status, '' when healthy */
   injury: string
+  /** not on the sheet's board: listed under it, with no sheet value to colour */
+  off?: boolean
 }
 
 export default function Players() {
@@ -70,6 +74,19 @@ export default function Players() {
     if (ui.mode === 'usage' && context && !pw.result && !pw.busy && !pw.error) runPW()
   }, [ui.mode, leagueId]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Sleeper's own matches for the search, for players the sheet doesn't list (see offSheet.ts).
+  const [hits, setHits] = useState<PlayerHit[]>([])
+  const query = ui.q.trim()
+  useEffect(() => {
+    if (query.length < SEARCH_MIN) return setHits([])
+    let live = true
+    const timer = setTimeout(() => void monte.searchPlayers(query).then(r => live && setHits(r.ok ? r.value : [])), 250)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [query])
+
   const ranks = res?.ok ? res.value : null
   const ownerOf = useMemo(() => {
     const m = new Map<string, number>()
@@ -91,7 +108,26 @@ export default function Players() {
       const teAdj = 1 + 0.25 * (ranks.tePremium - 0.75)
       const rows = (board?.rows ?? []).filter(r => r.id)
       const last = Math.max(2, rows[rows.length - 1]?.rank ?? 2)
-      return rows
+      const off = offSheetRows({ onBoard: new Set(rows.map(r => r.id!)), assets: [...byId.values()], hits, ownerOf, pos: ui.pos, who: ui.who ?? 'all', q }).map((r): Line => ({
+        key: r.id,
+        id: r.id,
+        name: r.name,
+        pos: r.pos,
+        team: r.team,
+        owner: r.owner,
+        meta: [r.pos, r.team === 'FA' ? 'no NFL team' : r.team, ownerName(r.owner)].filter(Boolean).join(' · '),
+        rank: null,
+        // the market's number when he has one: the sheet has none
+        v: r.asset?.market != null ? kfmt(r.asset.val) : '—',
+        h: 0,
+        // a note under the chip only where there is a number to explain; a bare dash stays centred
+        tag: r.asset?.market != null ? 'Market' : '',
+        tagColor: t.mute,
+        assetId: r.asset ? r.asset.id : null,
+        injury: r.injury,
+        off: true,
+      }))
+      const on: Line[] = rows
         .filter(r => (ui.pos === 'All' || r.pos === ui.pos) && (ui.who !== 'fa' || r.owner == null) && (!q || r.name.toLowerCase().includes(q)))
         .map(r => {
           const a = byId.get(r.id!)
@@ -116,6 +152,7 @@ export default function Players() {
             injury: r.injury || a?.injury || '',
           }
         })
+      return [...on, ...off]
     }
     const rows = pw.result?.rows ?? []
     return rows
@@ -156,7 +193,7 @@ export default function Players() {
           injury: byId.get(r.player_id)?.injury ?? '',
         }
       })
-  }, [ui, ranks, pw.result, byId, ownerOf, me, hide, teamNames, settings?.rankBoard, settings?.valueDisplay, t]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ui, ranks, pw.result, byId, ownerOf, me, hide, teamNames, settings?.rankBoard, settings?.valueDisplay, t, hits]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!sheet) return <NeedsSheet />
 
@@ -175,7 +212,7 @@ export default function Players() {
       ? `${lines.length} players · what his role is worth a game, against Sleeper's week ${pw.result.targetWeek} projection`
       : ''
     : ranks
-    ? `${lines.length} players · values from ${sheetName(ranks.sheet.name, hide)}`
+    ? `${lines.filter(l => !l.off).length} players · values from ${sheetName(ranks.sheet.name, hide)}`
     : ''
 
   return (
@@ -264,7 +301,17 @@ export default function Players() {
             </T>
           ) : null
         }
-        renderItem={({ item: l }) => (
+        renderItem={({ item: l, index }) => (
+          <>
+          {/* The sheet's board ends here: the rest are players it doesn't list. */}
+          {l.off && !lines[index - 1]?.off && (
+            <View style={{ gap: 2, paddingTop: index ? 14 : 0, paddingBottom: 10 }}>
+              <T v="label">Not on your sheet</T>
+              <T v="small" c="mute">
+                {ui.q.trim().length >= SEARCH_MIN ? 'Rostered in this league, or found in Sleeper by name.' : 'Rostered in this league. Search by name to find anyone else in Sleeper.'} The sheet has no value for them, so trades count them at the market’s.
+              </T>
+            </View>
+          )}
           <SwipeCard
             color={nflColor(t, l.team)}
             open={swiped === l.key}
@@ -287,11 +334,12 @@ export default function Players() {
               }
             />
             <View style={{ alignItems: 'flex-end', gap: 3 }}>
-              <HeatChip label={l.v} v={l.h} minWidth={52} height={28} size={14} />
+              <HeatChip label={l.v} {...(l.off ? { colors: { bg: t.surf2, fg: t.mute } } : { v: l.h })} minWidth={52} height={28} size={14} />
               {!!l.tag && <Text style={{ fontFamily: font.sansSemi, fontSize: 12, color: l.tagColor }}>{l.tag}</Text>}
               {!!l.note && <Text style={{ fontFamily: font.sans, fontSize: 11, color: t.mute }}>{l.note}</Text>}
             </View>
           </SwipeCard>
+          </>
         )}
       />
     </View>

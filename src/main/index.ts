@@ -581,6 +581,8 @@ app.whenReady().then(async () => {
   ipcMain.handle('ranks:link', wrap(setSheetLink))
   ipcMain.handle('league:trackRecord', wrap(monte.trackRecord))
   ipcMain.handle('scout:dossier', wrap(monte.scout))
+  ipcMain.handle('me:portfolio', wrap(monte.portfolio))
+  ipcMain.handle('league:playoffs', wrap(monte.leaguePlayoffs))
   ipcMain.handle('market:trades', wrap(monte.marketTrades))
   ipcMain.handle('players:news', wrap(monte.playerNews))
   ipcMain.handle('nfl:week', wrap(monte.nflWeek))

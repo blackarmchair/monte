@@ -13,6 +13,7 @@ import { newsAge, type NewsItem } from '@shared/playerNews'
 import { injuryLabel, isAvailableOverride, isCurrentInjury } from '@shared/injuries'
 import { tepBoardFor, boardRankFor, boardRankLabel, type GameLog, type ManualInjury, type PlayerInfo, type Result } from '@shared/types'
 import { useApp } from './store'
+import { PlayerNoteCard } from './Notes'
 import { marketTag, mineOf, useAddToTrade, useTrade, verdictText } from './tradeModel'
 import { Btn, ErrorBox, headshotUrl, heroGrad, Link, Loading, nflColor, num, Pills, RING_SOFT, Stepper, StatTile, Tag, useHeat } from './ui'
 
@@ -125,6 +126,7 @@ export default function Player({ id, fallbackName }: { id: string; fallbackName:
           <Section title="Value">
             <ValueTab id={id} usage={usage} ranks={d?.ranks[id]} />
           </Section>
+          <PlayerNoteCard id={id} name={name} pos={pos} team={nfl} />
           {latest && Date.now() - latest.published < FRESH_NEWS_MS && (
             <button className="gcard" onClick={() => setTab('news')} title="All his news" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 2, padding: '12px 16px', borderRadius: 6 }}>
               <span className="small mute">Latest news · {newsAge(latest.published)}</span>

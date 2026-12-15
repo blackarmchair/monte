@@ -1,10 +1,11 @@
-// League, five tabs. This week: what needs you. Standings: where you stand, then the table; click a team for its page (Team).
+// League, six tabs. Playoffs: the bracket (see Playoffs.tsx). This week: what needs you. Standings: where you stand, then the table; click a team for its page (Team).
 // Matchups: this week's pairs, yours first and open, with Monte's win chance. Trades: your open
 // offers (Sleeper connected) and the league's completed trades. Rules: the league's settings.
 import { managerOf, sheetName } from '@shared/names'
 import { useMemo, useState } from 'react'
 import { Rules, ThisWeek, Trades } from './LeagueTabs'
 import { Schedule } from './Schedule'
+import { Playoffs } from './Playoffs'
 import { useApp } from './store'
 import { ErrorBox, GradCard, HeatChip, kfmt, Loading, NeedsSheet, RING_SOFT, Seg, Stack2, TeamAvatar, teamColor, useHeat } from './ui'
 import { record, thinnest, useOverview } from './overviewLogic'
@@ -18,7 +19,7 @@ const SORTS: Array<{ value: Sort; label: string }> = [
   { value: 'record', label: 'Record' },
 ]
 
-type Tab = 'week' | 'standings' | 'matchups' | 'trades' | 'rules'
+type Tab = 'week' | 'standings' | 'matchups' | 'playoffs' | 'trades' | 'rules'
 
 // The tab last shown, so Back from a team (or a trip to another section) lands where you left.
 let lastTab: Tab = 'week'
@@ -36,11 +37,12 @@ export default function League() {
           { value: 'week', label: 'This week' },
           { value: 'standings', label: 'Standings' },
           { value: 'matchups', label: 'Matchups' },
+          { value: 'playoffs', label: 'Playoffs' },
           { value: 'trades', label: 'Trades' },
           { value: 'rules', label: 'Rules' },
         ]}
       />
-      {tab === 'week' ? <ThisWeek onTrades={() => setTab('trades')} /> : tab === 'standings' ? <Standings /> : tab === 'matchups' ? <Schedule /> : tab === 'trades' ? <Trades /> : <Rules />}
+      {tab === 'week' ? <ThisWeek onTrades={() => setTab('trades')} /> : tab === 'standings' ? <Standings /> : tab === 'matchups' ? <Schedule /> : tab === 'playoffs' ? <Playoffs /> : tab === 'trades' ? <Trades /> : <Rules />}
     </div>
   )
 }

@@ -25,8 +25,7 @@ sections: League, My team, Trade, Players and Picks, plus a page for every playe
   roster, waivers, trades, playoffs and everything that scores.
 - **My team.** Your own team's page. It opens on Matchup, where each week's lineup is set: this
   week's off the sheet's weekly boards (the best swap, a win probability against your opponent, and
-  Set in Sleeper), later weeks off Sleeper's projections. Roster, Schedule and
-  Scouting are its other tabs. A player's page puts him on your Sleeper trade block or takes him
+  Set in Sleeper), later weeks off Sleeper's projections. Roster and Schedule are its other tabs. A player's page puts him on your Sleeper trade block or takes him
   off, and moves him on or off your taxi squad; every roster marks who is on the block.
 - **Trade.** Your side valued on the sheet, theirs on the market at an adjustable blend.
   Verdicts on effective value (one star beats a bundle of the same raw total), deals Monte found
@@ -34,7 +33,8 @@ sections: League, My team, Trade, Players and Picks, plus a page for every playe
   side in Build and Monte offers options for the other: deals you both gain from, or its closest guess
   when there are none.
 - **Players.** The sheet's superflex board matched to who rosters each player (Value), and usage vs
-  projection, PWOPR (Usage): who is out-earning or under-earning his role.
+  projection, PWOPR (Usage): who is out-earning or under-earning his role. Players your sheet
+  leaves out are listed below it at their market value, and search finds anyone in the NFL.
 - **Player.** Three tabs. Overview: sheet against market, trade actions, and his injury override.
   Stats: his schedule and games from Sleeper. News: recent stories about him from Sleeper's feed.
 - **Picks.** A Monte Carlo of the rest of the season projects the draft order and where each of
@@ -61,7 +61,16 @@ sections: League, My team, Trade, Players and Picks, plus a page for every playe
   league is the open one, and say whether the offer is still open and, for yours, whether it's been seen. A league chat's waivers, trades
   and roster moves are cards, one per event. New messages notify you on desktop (checked every minute while Monte
   runs; clicking one opens the chat) and, if you turn it on, on the phone.
-- **Scouting.** Every team has a Scouting tab: how its manager trades in every league they play
+- **Me.** Your avatar (the sidebar on desktop, the header on the phone) opens what is yours across
+  every league. Portfolio: how many of your leagues you hold each player in, with the ones you are
+  heavy on marked. Notes: private notes on a player or a league, kept per league and never sent to
+  Sleeper; write them on a player's page or on This week. Scouting: your own trading habits. The
+  phone's Settings open from here.
+- **Trade grades.** League's Trades tab grades every completed trade on your sheet and on the
+  market, and By manager adds up each manager's record.
+- **Playoffs.** The bracket, with the consolation games under it: League's Playoffs tab on desktop,
+  under Matchups on the phone.
+- **Scouting.** Every other team has a Scouting tab: how its manager trades in every league they play
   in, read from Sleeper's public data. Their guys and fades, how they bid on waivers, what they take
   in rookie drafts, and how their trades did against the market on the day. Trades and ideas are
   priced for the person, Build says how to pitch the offer, and This week notes what league-mates

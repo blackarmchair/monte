@@ -27,8 +27,10 @@ export type Forced = Record<number, number[]>
 /** 'team' is your own team: this week's lineup, the roster, schedule and scouting */
 export type Section = 'league' | 'team' | 'trade' | 'players' | 'picks' | 'draft' | 'games'
 /** the tabs of your own team's page */
-export type MyTeamTab = 'lineup' | 'roster' | 'schedule' | 'scouting'
-export type Page = { kind: 'player'; id: string; name: string } | { kind: 'team'; rid: number; name: string } | { kind: 'settings' } | { kind: 'chat' }
+export type MyTeamTab = 'lineup' | 'roster' | 'schedule'
+/** the tabs of Me: what is yours across every league */
+export type MeTab = 'portfolio' | 'notes' | 'scouting'
+export type Page = { kind: 'player'; id: string; name: string } | { kind: 'team'; rid: number; name: string } | { kind: 'settings' } | { kind: 'chat' } | { kind: 'me' }
 type Toast = { msg: string; action?: { label: string; onClick: () => void } }
 
 type Runs<T> = Record<string, Run<T>>
@@ -102,6 +104,10 @@ type App = {
   openGame: (id: string) => void
   openTeam: (rid: number, name: string) => void
   openSettings: () => void
+  /** Me: your portfolio, notes and own scouting, across every league */
+  openMe: (tab?: MeTab) => void
+  meTab: MeTab
+  setMeTab: (t: MeTab) => void
   /** Messages: every DM and league chat. `key` opens that chat. */
   openChat: (key?: string) => void
   chat: {
@@ -426,6 +432,7 @@ export function AppProvider({ settings: saved, setSettingsState, children }: { s
 
   const top = () => scrollRef.current?.scrollTo(0, 0)
   const [myTeamTab, setMyTeamTab] = useState<MyTeamTab>('lineup')
+  const [meTab, setMeTab] = useState<MeTab>('portfolio')
   const go = (s: Section) => {
     setSection(s)
     setStack([])
@@ -556,6 +563,13 @@ export function AppProvider({ settings: saved, setSettingsState, children }: { s
       setStack(s => (s[s.length - 1]?.kind === 'settings' ? s : [...s, { kind: 'settings' }]))
       top()
     },
+    openMe(tab) {
+      if (tab) setMeTab(tab)
+      setStack(s => (s[s.length - 1]?.kind === 'me' ? s : [...s.filter(p => p.kind !== 'me'), { kind: 'me' }]))
+      top()
+    },
+    meTab,
+    setMeTab,
     back() {
       setStack(s => s.slice(0, -1))
       top()

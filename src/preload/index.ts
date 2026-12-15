@@ -49,6 +49,8 @@ const api: MonteApi = {
   },
   setSheetLink: link => ipcRenderer.invoke('ranks:link', link),
   trackRecord: userId => ipcRenderer.invoke('league:trackRecord', userId),
+  leaguePlayoffs: leagueId => ipcRenderer.invoke('league:playoffs', leagueId),
+  portfolio: userId => ipcRenderer.invoke('me:portfolio', userId),
   scout: (userId, refresh) => ipcRenderer.invoke('scout:dossier', userId, refresh),
   marketTrades: (playerId, superflex) => ipcRenderer.invoke('market:trades', playerId, superflex),
   playerNews: (playerId, refresh) => ipcRenderer.invoke('players:news', playerId, refresh),

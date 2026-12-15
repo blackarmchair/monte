@@ -1,5 +1,6 @@
 // The desktop shell (hybrid 2b): a 248px sidebar with the wordmark, the league switcher, the seven
-// sections (My team is your own team's page, this week's lineup first) and Settings; a 72px top bar with the page title and a search that filters Players
+// sections (My team is your own team's page, this week's lineup first), Me (your portfolio, notes and
+// scouting across every league) and Settings; a 72px top bar with the page title and a search that filters Players
 // live; the page; a centred league modal and the toast. Player, Team and Settings push over a section.
 import { useEffect, useState } from 'react'
 import CrashGuard from './CrashGuard'
@@ -9,7 +10,7 @@ import { parseGuestInput, type Guest } from '@monte/core/guest'
 import Onboarding from './Onboarding'
 import { AppProvider, useApp, type Section } from './store'
 import { TradeProvider, useTrade } from './tradeModel'
-import { Btn, Check, ErrorBox, GradCard, Icon, LeagueAvatar, Link, Loading, Stack2, TeamAvatar, type IconName } from './ui'
+import { Btn, Check, ErrorBox, GradCard, Icon, LeagueAvatar, Link, Loading, Stack2, TeamAvatar, teamInitials, type IconName } from './ui'
 import logoDark from './assets/logo-dark.png'
 import League from './League'
 import Trade from './Trade'
@@ -21,6 +22,7 @@ import Player from './Player'
 import Team, { MyTeam } from './Team'
 import { managerOf, teamLabel } from './names'
 import SettingsPage from './Settings'
+import Me from './Me'
 import Chat from './Chat'
 import { UpdateCard } from './Update'
 
@@ -82,6 +84,8 @@ function Shell() {
         : page.name
       : page.kind === 'chat'
       ? 'Messages'
+      : page.kind === 'me'
+      ? guestName ?? 'Me'
       : 'Settings'
     : section === 'team' && guestName
     ? `${guestName}’s team`
@@ -90,6 +94,7 @@ function Shell() {
   let body: React.ReactNode
   if (page?.kind === 'settings') body = <SettingsPage />
   else if (page?.kind === 'chat') body = <Chat />
+  else if (page?.kind === 'me') body = <Me />
   else if (contextError) body = <ErrorBox message={`Could not load league: ${contextError}`} onRetry={loadContext} />
   else if (!context) body = <Loading label={selected ? 'Loading league…' : 'Loading your leagues…'} />
   else if (page?.kind === 'player') body = <Player key={page.id} id={page.id} fallbackName={page.name} />
@@ -147,6 +152,13 @@ function Shell() {
         </button>
         <div style={{ flex: 1 }} />
         <UpdateCard />
+        {/* Me: the one part of Monte that isn't about the open league. */}
+        <button className={`nav-item${page?.kind === 'me' ? ' on' : ''}`} onClick={() => app.openMe()} aria-label="Me" title="Your portfolio, notes and scouting across every league">
+          <span className="face" style={{ width: 22, height: 22, fontSize: 10, flex: 'none', color: 'var(--ink)' }} aria-hidden>
+            {me?.avatar ? <img src={me.avatar} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : teamInitials(guestName ?? (app.hide ? 'Me' : app.settings.displayName ?? app.settings.username ?? 'Me'))}
+          </span>
+          <span className="trunc" style={{ flex: 1 }}>{guestName ?? 'Me'}</span>
+        </button>
         <button className={`nav-item quiet${page?.kind === 'settings' ? ' on' : ''}`} onClick={app.openSettings}>
           <Icon name="gear" stroke={1.7} />
           <span>Settings</span>

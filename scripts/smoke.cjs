@@ -36,12 +36,13 @@ app.setPath('userData', userData)
 
 /** Sidebar section, then the tabs inside it. */
 const WALK = [
-  ['League', ['This week', 'Standings', 'Matchups', 'Trades', 'Rules']],
-  ['My team', ['Matchup', 'Roster', 'Schedule', 'Scouting']],
+  ['League', ['This week', 'Standings', 'Matchups', 'Playoffs', 'Trades', 'Rules']],
+  ['My team', ['Matchup', 'Roster', 'Schedule']],
   ['Trade', ['Build', 'Ideas', 'Vacuum']],
   ['Players', []],
   ['Picks', []],
   ['Draft', []],
+  ['Me', ['Portfolio', 'Notes', 'Scouting']],
   ['Settings', []],
 ]
 const SETTLE_MS = 2500
@@ -60,7 +61,7 @@ app.on('browser-window-created', (_e, win) => {
   wc.on('console-message', e => {
     if (e.level === 'error') problems.push(`console: ${String(e.message).slice(0, 200)}`)
   })
-  const click = label => js(`(() => { const b = [...document.querySelectorAll('button')].filter(b => b.offsetParent).find(b => b.textContent.trim().replace(/\\s*\\(\\d+\\)$/, '') === ${JSON.stringify(label)}); if (b) b.click(); return !!b })()`)
+  const click = label => js(`(() => { const b = [...document.querySelectorAll('button')].filter(b => b.offsetParent).find(b => b.getAttribute('aria-label') === ${JSON.stringify(label)} || b.textContent.trim().replace(/\\s*\\(\\d+\\)$/, '') === ${JSON.stringify(label)}); if (b) b.click(); return !!b })()`)
   const settle = async () => {
     const start = Date.now()
     while (Date.now() - start < LOAD_LIMIT_MS) {

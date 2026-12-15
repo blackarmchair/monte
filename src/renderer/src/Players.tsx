@@ -3,10 +3,12 @@
 // a sample-strength mark and a label framed by who holds him) as one list, a card a row so it
 // reads top to bottom, under one sticky header row (click a Usage column to sort by it; its (?)
 // opens what each column means, and clicking a verdict opens why that player got it). The top bar's search filters it live. Click a card for his page; its button adds him to the trade (or
-// opens his page to add him).
+// opens his page to add him). Under the board come the players the sheet leaves off: everyone rostered
+// in this league who isn't on it, and, while searching, anyone else in Sleeper whose name matches.
 import { sheetName } from '@shared/names'
 import { useEffect, useMemo, useState } from 'react'
-import { tepBoardFor, type RanksData, type Result } from '@shared/types'
+import { tepBoardFor, type PlayerHit, type RanksData, type Result } from '@shared/types'
+import { offSheetRows, SEARCH_MIN } from '@shared/offSheet'
 import { teamLabel } from './names'
 import { value as rankValue } from '@shared/tradeMath'
 import { injuryShort, moveOf, pct0, sameSample, sampleDots, USAGE_SIGNAL, usageRead } from '@shared/usageRead'
@@ -36,6 +38,8 @@ type Line = {
   assetId: string | null
   /** Sleeper injury status, '' when healthy */
   injury: string
+  /** not on the sheet's board: listed under it, with no sheet value to colour */
+  off?: boolean
   /** the card's middle columns, labelled once in the header row. `base` is a muted second figure
    *  (the season, beside the last 3 games); `sort` makes the column sortable. */
   stats: Array<{ k: string; v: string; base?: string; color?: string; sort?: number | null; title?: string }>
@@ -89,6 +93,19 @@ export default function Players() {
     if (ui.mode === 'usage' && context && !pw.result && !pw.busy && !pw.error) runPW()
   }, [ui.mode, leagueId]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Sleeper's own matches for the search, for players the sheet doesn't list (see offSheet.ts).
+  const [hits, setHits] = useState<PlayerHit[]>([])
+  const query = ui.q.trim()
+  useEffect(() => {
+    if (query.length < SEARCH_MIN) return setHits([])
+    let live = true
+    const timer = window.setTimeout(() => void window.monte.searchPlayers(query).then(r => live && setHits(r.ok ? r.value : [])), 200)
+    return () => {
+      live = false
+      window.clearTimeout(timer)
+    }
+  }, [query])
+
   const ranks = res?.ok ? res.value : null
   const ownerOf = useMemo(() => {
     const m = new Map<string, number>()
@@ -110,7 +127,35 @@ export default function Players() {
       const teAdj = 1 + 0.25 * (ranks.tePremium - 0.75)
       const rows = (board?.rows ?? []).filter(r => r.id)
       const last = Math.max(2, rows[rows.length - 1]?.rank ?? 2)
-      return rows
+      const off = offSheetRows({ onBoard: new Set(rows.map(r => r.id!)), assets: [...byId.values()], hits, ownerOf, pos: ui.pos, who: ui.who ?? 'all', q }).map((r): Line => {
+        const a = r.asset
+        const tag = a ? marketTag(a, a.owner === me) : null
+        const move = a?.trend == null ? null : Math.round(a.trend)
+        return {
+          key: r.id,
+          id: r.id,
+          name: r.name,
+          team: r.team,
+          owner: r.owner,
+          meta: [r.pos, r.team === 'FA' ? 'no NFL team' : r.team, r.age != null ? `${r.age} yo` : null, a?.yearsExp == null ? null : a.yearsExp === 0 ? 'Rookie' : `${a.yearsExp} yr${a.yearsExp === 1 ? '' : 's'} exp`, ownerName(r.owner)].filter(x => x != null && x !== '').join(' · '),
+          rank: null,
+          v: '—',
+          h: 0,
+          // no note under the chip: it would push the dash out of line with the button beside it
+          tag: '',
+          tagColor: 'var(--mute)',
+          assetId: a ? a.id : null,
+          injury: r.injury,
+          off: true,
+          // the same columns as a board row, so the two halves of the list line up
+          stats: [
+            { k: 'Market', v: a?.market == null ? '—' : kfmt(a.val), color: tag?.tone === 'acc' ? 'var(--acc)' : undefined },
+            { k: 'PPG rank', v: a?.ppgRank ? `${r.pos}${a.ppgRank}` : '—' },
+            { k: 'KTC move', v: move == null ? '—' : move > 0 ? `▲ ${move}` : move < 0 ? `▼ ${-move}` : '–', color: move ? (move > 0 ? 'var(--pos)' : 'var(--neg)') : undefined },
+          ],
+        }
+      })
+      const on: Line[] = rows
         .filter(r => (ui.pos === 'All' || r.pos === ui.pos) && (ui.who !== 'fa' || r.owner == null) && (!q || r.name.toLowerCase().includes(q)))
         .map(r => {
           const a = byId.get(r.id!)
@@ -152,6 +197,7 @@ export default function Players() {
             ],
           }
         })
+      return [...on, ...off]
     }
     const week = pw.result?.targetWeek ?? 0
     return (pw.result?.rows ?? [])
@@ -206,7 +252,7 @@ export default function Players() {
           ],
         }
       })
-  }, [ui, ranks, pw.result, byId, ownerOf, me, hide, teamNames, settings?.rankBoard, settings?.valueDisplay]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ui, ranks, pw.result, byId, ownerOf, me, hide, teamNames, settings?.rankBoard, settings?.valueDisplay, hits]) // eslint-disable-line react-hooks/exhaustive-deps
   const shown = useMemo(() => {
     if (ui.mode !== 'usage' || !sortBy) return lines
     const at = (l: Line) => l.stats.find(x => x.k === sortBy)?.sort ?? -Infinity
@@ -239,7 +285,7 @@ export default function Players() {
       ? `${lines.length} players · usage weeks ${pw.result.usageWeeks[0]}–${pw.result.usageWeeks[pw.result.usageWeeks.length - 1]} · shares: last 3 games / season · snap share shown; route data unavailable`
       : ''
     : ranks
-    ? `${lines.length} players · ${sheetName(ranks.sheet.name, hide)}`
+    ? `${lines.filter(l => !l.off).length} players · ${sheetName(ranks.sheet.name, hide)}${lines.some(l => l.off) ? ` · ${lines.filter(l => l.off).length} not on it` : ''}`
     : ''
 
   return (
@@ -316,7 +362,16 @@ export default function Players() {
         </div>
       )}
       <div className="stack" style={{ gap: 8 }}>
-        {shown.map(l => (
+        {shown.map((l, i) => [
+          // The sheet's board ends here: the rest are players it doesn't list.
+          l.off && !shown[i - 1]?.off ? (
+            <div key="off-sheet" className="stack" style={{ gap: 2, paddingTop: i ? 14 : 0 }}>
+              <span className="label">Not on your sheet</span>
+              <span className="small mute">
+                {ui.q.trim().length >= SEARCH_MIN ? 'Rostered in this league, or found in Sleeper by name.' : 'Rostered in this league. Search by name to find anyone else in Sleeper.'} The sheet has no value for them, so trades count them at the market’s.
+              </span>
+            </div>
+          ) : null,
           <GradCard key={l.key} div color={nflColor(l.team)} minHeight={84} onClick={() => openPlayer(l.id, l.name)} style={{ padding: '12px 14px 12px 16px', gap: 16 }}>
             <Headshot id={l.id} name={l.name} size={56} />
             <Stack2
@@ -347,7 +402,7 @@ export default function Players() {
               ))}
             </span>
             <span className="stack" style={{ alignItems: 'flex-end', gap: 3, width: usage ? 112 : 84, flex: 'none' }}>
-              <HeatChip label={l.v} colors={heat(l.h)} minWidth={64} height={32} size={15} />
+              <HeatChip label={l.v} colors={l.off ? { bg: 'var(--surf2)', fg: 'var(--mute)' } : heat(l.h)} minWidth={64} height={32} size={15} />
               {!!l.tag &&
                 (l.why ? (
                   <button
@@ -380,8 +435,8 @@ export default function Players() {
             >
               {l.owner == null ? 'Add' : l.owner === me ? 'Offer' : 'Trade for'}
             </button>
-          </GradCard>
-        ))}
+          </GradCard>,
+        ])}
       </div>
       {help && <UsageHelp week={pw.result?.targetWeek ?? 0} player={help.player} onClose={() => setHelp(null)} />}
     </div>

@@ -63,6 +63,7 @@ import { userAvatar } from './values'
 import { playerHistory, type PlayerEvent, type SeasonLog } from './playerHistory'
 import { buildPlayoffs, roundWeeks, type Playoffs } from './playoffs'
 import type { Book } from './xlsx'
+import { rosterSpots, type Portfolio } from './portfolio'
 
 const SLEEPER = 'https://api.sleeper.app/v1'
 // Injury tags drive the sim's zeroing, so this cache must stay short. A 7-day cache once left
@@ -1331,6 +1332,47 @@ export function createMonteService(host: Host) {
         }
       }
       return { season, throughWeek, leagues: scored, ...scoreForecasts(games) }
+    },
+
+    /**
+     * Every player this user holds across their leagues this season (hidden ones left out), with
+     * where he sits on each roster, his place on your sheet and the market's value. One league
+     * failing leaves the others, and is counted.
+     */
+    async portfolio(userId: string): Promise<Portfolio> {
+      const state = await sleeper<any>('/state/nfl')
+      const [leagues, meta, board, fc] = await Promise.all([
+        shownLeagues(userId, state.league_season || state.season),
+        playersMeta(),
+        boardRanks(),
+        fantasyCalc({ teams: 12, qbs: 2, ppr: 1 }).catch(() => null),
+      ])
+      const market = new Map((fc?.rows ?? []).flatMap(r => (r.player?.sleeperId != null && r.value ? [[String(r.player.sleeperId), Number(r.value)] as const] : [])))
+      const out: Portfolio = { leagues: [], players: {}, failed: 0, asOf: new Date().toISOString() }
+      await Promise.all(
+        leagues.map(async league => {
+          try {
+            const id = String(league.league_id)
+            const mine = (await rostersOf(id)).find(r => r.owner_id === userId || (r.co_owners ?? []).includes(userId))
+            if (!mine) return
+            const s = summarise(league)
+            out.leagues.push({ leagueId: id, name: s.name, dynasty: Number(league.settings?.type) === 2, superflex: s.superflex, teams: s.total_rosters, players: rosterSpots(mine) })
+          } catch {
+            out.failed++
+          }
+        }),
+      )
+      // Sleeper's own order, whatever order the reads came back in.
+      const order = new Map(leagues.map((l, i) => [String(l.league_id), i]))
+      out.leagues.sort((a, b) => order.get(a.leagueId)! - order.get(b.leagueId)!)
+      for (const l of out.leagues)
+        for (const { id } of l.players) {
+          if (out.players[id]) continue
+          const p = meta[id]
+          const b = board?.get(id)
+          out.players[id] = { id, name: p ? nameOf(p) : id, pos: p?.position ?? '', team: p?.team ?? 'FA', age: typeof p?.age === 'number' ? p.age : null, rank: (b?.plain ?? b?.tep)?.rank ?? null, market: market.get(id) ?? null }
+        }
+      return out
     },
 
     /**

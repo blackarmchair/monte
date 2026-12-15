@@ -67,9 +67,9 @@ export function MyTeam() {
   const row = rows.find(r => r.team.roster_id === rid)
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
-      {/* Six tabs don't fit a narrow phone: the row scrolls sideways there. */}
+      {/* Your own scouting is on Me, with the rest of what spans your leagues. The row scrolls sideways on a narrow phone. */}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 16, paddingTop: 4, paddingBottom: 8 }}>
-        <Tabs value={top} onChange={setMyTeamTab} style={{ flexGrow: 1 }} options={[{ value: 'matchup' as const, label: 'Matchup' }, ...TEAM_TABS]} />
+        <Tabs value={top} onChange={setMyTeamTab} style={{ flexGrow: 1 }} options={[{ value: 'matchup' as const, label: 'Matchup' }, ...TEAM_TABS.filter(x => x.value !== 'scouting')]} />
       </ScrollView>
       {context && rid == null ? (
         <Screen>
