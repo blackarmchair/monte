@@ -7,7 +7,7 @@ import { useOverlay } from '@/ui/overlay'
 import { askBatteryExempt, batteryExempt, disableOfferAlerts, enableOfferAlerts } from '@/lib/offerWatch'
 import { injuryLabel, injurySeason, isAvailableOverride, isCurrentInjury, isExpiredInjury } from '@monte/core/injuries'
 import { useEffect, useState } from 'react'
-import { AppState, Linking, Pressable, ScrollView, View } from 'react-native'
+import { AppState, Linking, Platform, Pressable, ScrollView, View } from 'react-native'
 import { monte } from '@/lib/monte'
 import { useApp } from '@/lib/store'
 import { Btn, Card, Choice, ErrorBox, Field, Notice, Row, Seg, T, Toggle } from '@/ui/kit'
@@ -256,9 +256,11 @@ export default function Settings() {
         <T v="small" c="mute">
           Monte {appVersion}
         </T>
-        <T size={14} c="ink2">
-          {update ? `Version ${update.version} is ready. Download it, then open the file to install. Android may ask you to allow installs from your browser.` : "You're on the newest version Monte can see."}
-        </T>
+        {Platform.OS === 'android' && (
+          <T size={14} c="ink2">
+            {update ? `Version ${update.version} is ready. Download it, then open the file to install. Android may ask you to allow installs from your browser.` : "You're on the newest version Monte can see."}
+          </T>
+        )}
         {update && <Btn size="sm" kind="primary" label={`Download ${update.version}`} style={{ minHeight: 40 }} onPress={() => void Linking.openURL(update.url)} />}
         <Btn kind="link" label="Show the welcome again" onPress={() => openSheet(<WelcomeSheet />)} />
       </Card>
@@ -275,7 +277,7 @@ export default function Settings() {
             </T>
             <T size={14} c="ink2">
               {settings.notifyOffers
-                ? "Monte alerts you to new trade offers and offers about to end, starters who are hurt or on bye, empty lineup slots, waiver results, claims that will fail and trade deadlines in any league, and to new versions of Monte. It checks every 15 minutes with the app closed, and every half minute while a game with your players is on (Android shows a small “Watching” notification while it does). It can't check after a force-stop."
+                ? `Monte alerts you to new trade offers and offers about to end, starters who are hurt or on bye, empty lineup slots, waiver results, claims that will fail and trade deadlines in any league${Platform.OS === 'android' ? ', and to new versions of Monte. It checks every 15 minutes with the app closed, and every half minute while a game with your players is on (Android shows a small “Watching” notification while it does). It can’t check after a force-stop.' : '. It checks about every 15 minutes with the app closed, when iOS allows it, and each time you come back to the app.'}`
                 : 'Alerts are off.'}
             </T>
             <Btn
@@ -288,7 +290,7 @@ export default function Settings() {
                   if (!settings.watchOnline?.length) await disableOfferAlerts()
                   return setSettings({ notifyOffers: false })
                 }
-                if (!(await enableOfferAlerts())) return setMsg('Android blocked notifications for Monte. Allow them in system settings, then try again.')
+                if (!(await enableOfferAlerts())) return setMsg('Notifications are blocked for Monte. Allow them in system settings, then try again.')
                 await setSettings({ notifyOffers: true })
               }}
             />

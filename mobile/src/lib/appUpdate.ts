@@ -3,7 +3,7 @@
 // Failing quietly is fine: being offline is not worth telling anyone about.
 import Constants from 'expo-constants'
 import { useEffect, useState } from 'react'
-import { AppState } from 'react-native'
+import { AppState, Platform } from 'react-native'
 import { newerApk, RELEASES_URL, type AppUpdate } from '@monte/core/appUpdate'
 import { cacheRead, cacheWrite } from './storage'
 
@@ -12,8 +12,9 @@ const CHECK_EVERY_MS = 6 * 60 * 60 * 1000
 const NOTIFIED_KEY = 'update-notified.txt'
 export const appVersion = Constants.expoConfig?.version ?? '0.0.0'
 
-/** One fresh look at the newest release. */
+/** One fresh look at the newest release. Always null on iOS, which can't install an APK. */
 export function fetchUpdate(): Promise<AppUpdate | null> {
+  if (Platform.OS !== 'android') return Promise.resolve(null)
   return fetch(RELEASES_URL, { headers: { accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(TIMEOUT_MS) })
     .then(res => (res.ok ? res.json() : null))
     .then(release => newerApk(release, appVersion))

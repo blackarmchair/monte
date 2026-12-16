@@ -192,9 +192,9 @@ function TeamBody({ row, rows, n, load, tab: fixed }: { row: TeamRow; rows: Team
                   if (watched) return toggleWatch(team.roster_id)
                   if (!settings?.sleeperLink) return setWatchMsg('Connect Sleeper in Settings first: online alerts read Sleeper with your session.')
                   // The background check that sends these needs notification permission and a schedule.
-                  if (!(await enableOfferAlerts())) return setWatchMsg('Android blocked notifications for Monte. Allow them in system settings, then try again.')
+                  if (!(await enableOfferAlerts())) return setWatchMsg('Notifications are blocked for Monte. Allow them in system settings, then try again.')
                   await toggleWatch(team.roster_id)
-                  setWatchMsg('You’ll get a notification when they read a league chat or your DMs, at most every two hours. Android checks about every 15 minutes.')
+                  setWatchMsg('You’ll get a notification when they read a league chat or your DMs, at most every two hours. Monte checks about every 15 minutes.')
                 }}
               />
             )}
