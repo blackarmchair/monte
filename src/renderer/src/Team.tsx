@@ -276,7 +276,7 @@ function TeamBody({ row, rows, n, tab: fixed, setTab: setFixed, head }: { row: T
               ? row.picks.length
                 ? `${row.picks.length} pick${row.picks.length === 1 ? '' : 's'}: ${num(row.pickValue)} total value.`
                 : 'No picks owned.'
-              : `${team.players.length} players.`}
+              : `${team.players.length} players. Values and ranks here are your sheet’s; a trade prices the other side on the market.`}
           </div>
         )}
       </div>

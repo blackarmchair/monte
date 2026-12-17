@@ -9,6 +9,7 @@ import { injuryLabel, injurySeason, isAvailableOverride, isCurrentInjury, isExpi
 import { useEffect, useState } from 'react'
 import { AppState, Linking, Platform, Pressable, ScrollView, View } from 'react-native'
 import { monte } from '@/lib/monte'
+import { usePull } from '@/lib/refresh'
 import { useApp } from '@/lib/store'
 import { Btn, Card, Choice, ErrorBox, Field, Notice, Row, Seg, T, Toggle } from '@/ui/kit'
 import { R, useTheme } from '@/ui/theme'
@@ -24,6 +25,7 @@ export default function Settings() {
   const { settings, setSettings, sheet, sheetError, sheetBusy, pickSheet, setSheetLink, hide, switchUser, disconnectSleeper, context, openPlayer, guest, exitGuest } = useApp()
   const { openSheet } = useOverlay()
   const update = useAppUpdate()
+  const pull = usePull()
   // Read again on each return to the app: the answer changes in Android's own prompt.
   const [exempt, setExempt] = useState(batteryExempt)
   useEffect(() => {
@@ -62,7 +64,7 @@ export default function Settings() {
   }
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: t.bg }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 28, gap: 10 }}>
+    <ScrollView refreshControl={pull.control} style={{ flex: 1, backgroundColor: t.bg }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 28, gap: 10 }}>
       <Card gap={6}>
         <T v="small" c="mute">
           Rankings sheet

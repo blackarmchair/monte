@@ -93,13 +93,15 @@ export function scoutView(d: Dossier, o: { now?: number; hourOf?: (ms: number) =
     if (!dr.leans.length) draft.push(`No positional lean across ${plural(dr.sample.n, 'rookie pick')}.`)
   }
   const busy = busyHours(d.trades, o.hourOf)
-  const postureParts = [p.contend ? `contending in ${p.contend}` : null, p.middle ? `in between in ${p.middle}` : null, p.rebuild ? `rebuilding in ${p.rebuild}` : null].filter(Boolean)
+  // Said as records, which is all this is: "contending" here read as a verdict on the roster, and
+  // could contradict the team's own summary (starters and value) a tab away.
+  const postureParts = [p.contend ? `winning in ${p.contend}` : null, p.middle ? `around even in ${p.middle}` : null, p.rebuild ? `losing in ${p.rebuild}` : null].filter(Boolean)
   return {
     basis: `From ${plural(c.teamsNow, 'team')} this season, ${plural(c.trades, 'trade')} and ${plural(c.leagueSeasons, 'league-season')} since ${d.seasons[d.seasons.length - 1]}.`,
     table,
     shape,
     flows: s.sample.level >= 1 && lean.length ? `Net players by position in their trades: ${lean.map(([pos, n]) => `${pos} ${signed(n, 0)}`).join(', ')}.` : null,
-    posture: postureParts.length ? `By record, ${postureParts.join(', ')} of their dynasty leagues.` : null,
+    posture: postureParts.length ? `By win-loss record alone, ${postureParts.join(', ')} of their dynasty leagues. A record isn’t roster strength.` : null,
     prices,
     waivers,
     waiversBy: byPos.length >= 2 ? `Typical bid by position: ${byPos.map(([p, x]) => `${p} ${pct(x.median)}`).join(', ')}.` : null,

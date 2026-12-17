@@ -7,6 +7,7 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import Claim from './Claim'
 import { gameTable } from '@shared/gameLog'
+import { lastName } from '@shared/names'
 import type { MarketTrade } from '@shared/marketTrades'
 import { shortDate } from '@shared/nflSchedule'
 import { newsAge, type NewsItem } from '@shared/playerNews'
@@ -412,7 +413,7 @@ function TradeTab({ id, name, owner }: { id: string; name: string; owner: number
   }
   const taxiLabel = taxiBusy ? 'Telling Sleeper…' : taxiTo === 'taxi' ? 'Move to the taxi squad' : taxiSure ? 'He may not be allowed back. Move him up?' : 'Move off the taxi squad'
   const first = name.split(' ')[0]
-  const last = name.split(' ').slice(-1)[0]
+  const last = lastName(name)
   // A deal with him in it: shop him if he's yours, else the best package that lands him.
   const deal = useMemo(() => {
     if (!a) return null

@@ -4,6 +4,7 @@ import type { OverviewData, Result } from '@monte/core/types'
 import { anonOverview } from '@monte/core/names'
 import { buildRows } from '@monte/core/overviewMath'
 import { monte } from '@/lib/monte'
+import { useRefreshable } from '@/lib/refresh'
 import { useApp } from '@/lib/store'
 
 export * from '@monte/core/overviewMath'
@@ -35,6 +36,12 @@ export function useOverview() {
     }
   }, [leagueId, dataVersion, tick, !!sheet]) // eslint-disable-line react-hooks/exhaustive-deps
   const load = () => setTick(x => x + 1)
+  useRefreshable(async () => {
+    if (!leagueId || !sheet) return
+    const r = await monte.leagueOverview(leagueId)
+    last = { key, res: r }
+    setRes(r)
+  })
   // Starter ranks and pick values need the sim; start it if this league has none yet.
   useEffect(() => {
     if (leagueId && sheet && !bbBase.result && !bbBase.busy && !bbBase.error) runBB()
@@ -44,17 +51,4 @@ export function useOverview() {
   const rows = useMemo(() => (data ? buildRows(data, bbBase.result) : []), [data, bbBase.result])
   const n = data?.teams.length ?? context?.rosters.length ?? 10
   return { res, data, rows, n, load, simBusy: !!bbBase.busy, simError: bbBase.error, runBB }
-}
-
-/** Pull to refresh on a screen built on the overview: re-read the rosters, then the overview. */
-export function usePullRefresh(load: () => void) {
-  const { refreshLeague } = useApp()
-  const [refreshing, setRefreshing] = useState(false)
-  const onRefresh = () => {
-    setRefreshing(true)
-    void refreshLeague()
-      .then(load)
-      .finally(() => setRefreshing(false))
-  }
-  return { refreshing, onRefresh }
 }

@@ -11,6 +11,7 @@ import { newSeed, sameRunParams } from '@monte/core/seed'
 import { projectedSlots } from '@monte/core/slots'
 import { clearWeek, forcedCount, forcedWeeks, pruneForced, toggleWinner, whatIfWeeks } from '@monte/core/whatIf'
 import { monte } from '@/lib/monte'
+import { useRefreshable } from '@/lib/refresh'
 import { useApp, type Forced } from '@/lib/store'
 import { useOverlay } from '@/ui/overlay'
 import { Btn, Empty, ErrorBox, GradCard, Hero, Histogram, Loading, Row, Section, Seg, Slider, T, num, pad2 } from '@/ui/kit'
@@ -77,6 +78,8 @@ export default function PickOdds() {
   const { context, bb: run } = useApp()
   const { openSheet } = useOverlay()
   const o = useOddsRun()
+  // Pulled down: the odds again on the settings and what-ifs in place.
+  useRefreshable(() => o.runNow({}))
   const result = run.result
   // The baseline only counts when it differs from the run on screen by its what-ifs alone.
   const base = run.base && (!result || sameRunParams(run.base, result)) ? run.base : result
@@ -291,6 +294,12 @@ function WhatIfSheet() {
   const base = run.base && (!result || sameRunParams(run.base, result)) ? run.base : result
   const weeks = whatIfWeeks(result?.whatIfs || result?.whatIf ? result : base)
   const whatIf = weeks.find(w => w.week === wiWeek) ?? weeks[0] ?? null
+  useRefreshable(async () => {
+    const id = context?.league.league_id
+    if (!id) return
+    const r = await monte.leagueWeek(id)
+    if (r.ok) setWeek(r.value)
+  })
   useEffect(() => {
     const id = context?.league.league_id
     if (!id) return

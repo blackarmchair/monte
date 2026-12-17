@@ -23,6 +23,7 @@ import { Image } from 'expo-image'
 import { useFocusEffect } from 'expo-router'
 import { TEMPLATE_URL } from '@monte/core/appUpdate'
 import { useApp } from '@/lib/store'
+import { usePull } from '@/lib/refresh'
 import { edgeFade, font, grad, heat, ON_COLOR, R, rankHeat, ring, teamColor, useTheme, type Palette } from './theme'
 import { Icon } from './icons'
 import { useOverlay } from './overlay'
@@ -127,7 +128,8 @@ export function useKeyboardHeight() {
   return h
 }
 
-/** A scrolling screen body: 16px gutters, 4px under the header. `bottom` clears a floating bar. */
+/** A scrolling screen body: 16px gutters, 4px under the header. `bottom` clears a floating bar.
+ *  Pulling down refreshes the page (see lib/refresh), unless `onRefresh` says what to do instead. */
 export function Screen(props: {
   children: ReactNode
   onRefresh?: () => void
@@ -139,6 +141,7 @@ export function Screen(props: {
   scrollRef?: React.Ref<ScrollView>
 }) {
   const t = useTheme()
+  const pull = usePull()
   return (
     <ScrollView
       ref={props.scrollRef}
@@ -147,7 +150,7 @@ export function Screen(props: {
         { paddingHorizontal: props.pad === false ? 0 : 16, paddingTop: 4, paddingBottom: (props.bottom ?? 0) + 28, gap: props.gap ?? 12 },
         props.contentStyle,
       ]}
-      refreshControl={props.onRefresh ? <RefreshControl refreshing={!!props.refreshing} onRefresh={props.onRefresh} tintColor={t.mute} colors={[t.acc]} /> : undefined}
+      refreshControl={props.onRefresh ? <RefreshControl refreshing={!!props.refreshing} onRefresh={props.onRefresh} tintColor={t.mute} colors={[t.acc]} /> : pull.control}
       keyboardShouldPersistTaps="handled"
     >
       {props.children}

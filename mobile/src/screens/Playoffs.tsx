@@ -7,6 +7,7 @@ import { Pressable, View } from 'react-native'
 import { playoffLine, type BracketGame, type BracketSlot, type PlayoffRound, type Playoffs as PlayoffsData } from '@monte/core/playoffs'
 import type { Result } from '@monte/core/types'
 import { monte } from '@/lib/monte'
+import { useRefreshable } from '@/lib/refresh'
 import { useApp } from '@/lib/store'
 import { ErrorBox, Fold, Hero, Loading, Row, Section, T, TeamAvatar } from '@/ui/kit'
 import { R, ring, useTheme } from '@/ui/theme'
@@ -37,6 +38,12 @@ export function Playoffs({ teamName }: { teamName: (rid: number) => string }) {
     }
   }, [leagueId, tick])
   const load = () => setTick(x => x + 1)
+  useRefreshable(async () => {
+    if (!leagueId) return
+    const r = await monte.leaguePlayoffs(leagueId)
+    if (r.ok) cache.set(leagueId, r)
+    setRes(r)
+  })
 
   if (res && !res.ok) return <ErrorBox message={res.error} onRetry={load} />
   if (!res) return <Loading label="Reading the bracket…" />

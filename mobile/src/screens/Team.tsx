@@ -24,7 +24,7 @@ import Scouting from './Scouting'
 import { MyMoves } from './LeagueTabs'
 import MatchupView from './Scoreboard'
 import { enableOfferAlerts } from '@/lib/offerWatch'
-import { headline, POS, record, statusTag, useOverview, usePullRefresh, verdict, type Pos, type TeamRow } from './overviewLogic'
+import { headline, POS, record, statusTag, useOverview, verdict, type Pos, type TeamRow } from './overviewLogic'
 
 export default function Team() {
   const { rid } = useLocalSearchParams<{ rid: string }>()
@@ -95,7 +95,6 @@ export function MyTeam() {
 /** `tab`: the tab to show, chosen by My team's own pinned tabs; without it the page draws and keeps its own. */
 function TeamBody({ row, rows, n, load, tab: fixed }: { row: TeamRow; rows: TeamRow[]; n: number; load: () => void; tab?: TeamTab }) {
   const t = useTheme()
-  const pull = usePullRefresh(load)
   const { context, tradeWith, hide, openPlayer, settings, setSettings, isWatched, toggleWatch, guest, onBlock } = useApp()
   const [watchMsg, setWatchMsg] = useState<string | null>(null)
   const team = row.team
@@ -124,7 +123,7 @@ function TeamBody({ row, rows, n, load, tab: fixed }: { row: TeamRow; rows: Team
     ? `${tab} room: ${num(room.value)} value, avg age ${room.age?.toFixed(1) ?? '—'}`
     : tab === 'Picks'
     ? `${row.picks.length} pick${row.picks.length === 1 ? '' : 's'}: ${num(row.pickValue)} total value`
-    : `${team.players.length} players`
+    : `${team.players.length} players · your sheet’s values`
 
   const tiles = [
     { k: 'Value', v: `#${row.ranks.overall}`, colors: rankHeat(t, row.ranks.overall, n) },
@@ -137,7 +136,7 @@ function TeamBody({ row, rows, n, load, tab: fixed }: { row: TeamRow; rows: Team
   const strip = top === 'schedule' || top === 'scouting' || (top === 'roster' && !!fixed)
 
   return (
-    <Screen pad={false} gap={14} onRefresh={pull.onRefresh} refreshing={pull.refreshing}>
+    <Screen pad={false} gap={14}>
       {/* On another team's page the tabs sit on top, so they stay put when the summary under them changes size. */}
       {!fixed && <Tabs value={top} onChange={setTop} style={{ marginHorizontal: 16 }} options={TEAM_TABS} />}
       {strip && (

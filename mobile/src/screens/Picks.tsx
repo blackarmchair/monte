@@ -1,5 +1,6 @@
 // Picks: where your picks land (Pick odds) and how the rookie draft went (Draft).
 import { ScrollView } from 'react-native'
+import { usePull } from '@/lib/refresh'
 import { useApp } from '@/lib/store'
 import { Tabs, useTopOnFocus } from '@/ui/kit'
 import { useTheme } from '@/ui/theme'
@@ -10,9 +11,11 @@ export default function Picks() {
   const t = useTheme()
   const { picksSeg, setPicksSeg, context } = useApp()
   const scroll = useTopOnFocus<ScrollView>()
+  const pull = usePull()
   return (
     <ScrollView
       ref={scroll}
+      refreshControl={pull.control}
       style={{ flex: 1, backgroundColor: t.bg }}
       contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 28, gap: 16 }}
       keyboardShouldPersistTaps="handled"

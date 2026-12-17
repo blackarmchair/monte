@@ -58,6 +58,7 @@ describe('irBlockers', () => {
   const meta = { hurt: { first_name: 'Hurt', last_name: 'Guy', injury_status: 'IR' }, fine: { first_name: 'Fine', last_name: 'Guy' }, out: { first_name: 'Out', last_name: 'Guy', injury_status: 'Out' } }
   const roster = (...reserve: string[]) => ({ reserve })
   it('passes a player tagged IR', () => assert.deepEqual(irBlockers(roster('hurt'), league(), meta), []))
+  it('passes a player on PUP, whatever the league settings', () => assert.deepEqual(irBlockers(roster('pup'), league(), { pup: { first_name: 'Pup', last_name: 'Guy', injury_status: 'PUP' } }), []))
   it('flags a healthy player on IR', () => assert.deepEqual(irBlockers(roster('hurt', 'fine'), league(), meta), ['Fine Guy']))
   it('follows the league: Out only counts where it is allowed', () => {
     assert.deepEqual(irBlockers(roster('out'), league(), meta), ['Out Guy'])

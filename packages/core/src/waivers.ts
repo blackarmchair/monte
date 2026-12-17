@@ -51,10 +51,13 @@ export type IrPicture = {
   eligible: IrPlayer[]
 }
 
-/** The injury tags this league lets onto IR. */
+/**
+ * The injury tags this league lets onto IR. IR and PUP always qualify (Sleeper's help: "Any player
+ * designated as PUP is automatically eligible for an IR slot"); the rest are league settings.
+ */
 export function irAllowed(league: any): Set<string> {
   const s = league.settings ?? {}
-  const allowed = new Set(['IR'])
+  const allowed = new Set(['IR', 'PUP'])
   for (const [setting, tag] of [['reserve_allow_out', 'Out'], ['reserve_allow_doubtful', 'Doubtful'], ['reserve_allow_sus', 'Sus'], ['reserve_allow_na', 'NA'], ['reserve_allow_dnr', 'DNR'], ['reserve_allow_cov', 'COV']])
     if (Number(s[setting])) allowed.add(tag)
   return allowed

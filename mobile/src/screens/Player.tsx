@@ -16,10 +16,11 @@ import type { MarketTrade } from '@monte/core/marketTrades'
 import { shortDate } from '@monte/core/nflSchedule'
 import { newsAge, type NewsItem } from '@monte/core/playerNews'
 import { eventDetail, eventTitle, type PlayerEvent } from '@monte/core/playerHistory'
-import { teamLabel } from '@monte/core/names'
+import { lastName, teamLabel } from '@monte/core/names'
 import { injuryLabel, isAvailableOverride, isCurrentInjury } from '@monte/core/injuries'
 import { tepBoardFor, boardRankFor, boardRankLabel, type GameLog, type ManualInjury, type PlayerInfo, type Result } from '@monte/core/types'
 import { monte } from '@/lib/monte'
+import { usePull, useRefreshable } from '@/lib/refresh'
 import { useApp } from '@/lib/store'
 import { marketTag, mineOf, useAddToTrade, useTrade, verdictText } from '@/lib/trade'
 import AppHeader from '@/ui/AppHeader'
@@ -71,6 +72,9 @@ function PlayerBody({ id, fallbackName, onPast }: { id: string; fallbackName: st
     setNews(null)
     void monte.playerNews(id, true).then(setNews)
   }
+  // Pulled down: him and his news again, with what's on screen staying put until they land.
+  useRefreshable(() => Promise.all([monte.playerInfo(id).then(setInfo), monte.playerNews(id, true).then(setNews)]))
+  const pull = usePull()
 
   const p = info?.ok ? info.value : null
   const asset = byId.get(id)
@@ -94,7 +98,7 @@ function PlayerBody({ id, fallbackName, onPast }: { id: string; fallbackName: st
   const latest = news?.ok ? news.value[0] : undefined
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: t.bg }} contentContainerStyle={{ paddingBottom: 28 }} stickyHeaderIndices={[1]} keyboardShouldPersistTaps="handled" scrollEventThrottle={64} onScroll={e => onPast(e.nativeEvent.contentOffset.y > 110)}>
+    <ScrollView refreshControl={pull.control} style={{ flex: 1, backgroundColor: t.bg }} contentContainerStyle={{ paddingBottom: 28 }} stickyHeaderIndices={[1]} keyboardShouldPersistTaps="handled" scrollEventThrottle={64} onScroll={e => onPast(e.nativeEvent.contentOffset.y > 110)}>
       <View style={[{ marginHorizontal: 16, borderRadius: R.heroLg, minHeight: 262, overflow: 'hidden' }, heroGrad(t, nflColor(t, nfl))]}>
         {/^\d+$/.test(id) && <HeroShot id={id} />}
         <View style={{ paddingTop: 22, paddingHorizontal: 20, maxWidth: '62%', gap: 10 }}>
@@ -204,6 +208,9 @@ function HistoryTab({ id, name }: { id: string; name: string }) {
     void monte.playerHistory(leagueId, id).then(setRes)
   }
   useEffect(load, [leagueId, id]) // eslint-disable-line react-hooks/exhaustive-deps
+  useRefreshable(async () => {
+    if (leagueId) setRes(await monte.playerHistory(leagueId, id))
+  })
   if (!leagueId) return <T c="mute">Open a league to see his history in it.</T>
   if (!res) return <Loading label="Reading the league’s moves, season by season…" />
   if (!res.ok) return <ErrorBox message={res.error} onRetry={load} />
@@ -451,6 +458,10 @@ function StatsTab({ p }: { p: PlayerInfo }) {
   // The season playerInfo sent comes with its games; any other is fetched when its pill is picked.
   const [season, setSeason] = useState(p.season)
   const [logs, setLogs] = useState<Record<string, Result<GameLog[]>>>({ [p.season]: { ok: true, value: p.games } })
+  useRefreshable(async () => {
+    const r = await monte.playerGames(p.id, season)
+    setLogs(m => ({ ...m, [season]: r }))
+  })
   useEffect(() => {
     if (logs[season]) return
     let live = true
@@ -602,7 +613,7 @@ function TradeTab({ id, name, owner }: { id: string; name: string; owner: number
   }
   const taxiLabel = taxiBusy ? 'Telling Sleeper…' : taxiTo === 'taxi' ? 'Move to the taxi squad' : taxiSure ? 'He may not be allowed back. Move him up?' : 'Move off the taxi squad'
   const first = name.split(' ')[0]
-  const last = name.split(' ').slice(-1)[0]
+  const last = lastName(name)
   // A deal with him in it: shop him if he's yours, else the best package that lands him.
   const deal = useMemo(() => {
     if (!a) return null

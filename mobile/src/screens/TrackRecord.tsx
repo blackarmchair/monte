@@ -4,6 +4,7 @@ import { backtest } from '@monte/core/scout/backtest'
 import type { TrackRecord as Record_ } from '@monte/core/trackRecord'
 import type { Result } from '@monte/core/types'
 import { monte } from '@/lib/monte'
+import { useRefreshable } from '@/lib/refresh'
 import { useApp } from '@/lib/store'
 import { Btn, Card, ErrorBox, T } from '@/ui/kit'
 
@@ -21,6 +22,8 @@ export default function TrackRecord() {
     setRes(await monte.trackRecord(settings.userId))
     setBusy(false)
   }
+  // Pulled down: scored again, once it has been run.
+  useRefreshable(() => (res ? run() : undefined))
   const r = res?.ok ? res.value : null
   return (
     <Card radius={18} gap={8}>

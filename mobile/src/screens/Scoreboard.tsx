@@ -6,7 +6,7 @@
 // sets yours for any week still to play: this week off the sheet (see Lineup), the rest off Sleeper.
 import { router, useFocusEffect } from 'expo-router'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { AppState, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
+import { AppState, Pressable, ScrollView, Text, View } from 'react-native'
 import { Image } from 'expo-image'
 import { canPlace, hasKickedOff, isFinal, matchupPollMs, place, winLabel, type LeagueWeek, type MatchPlayer, type MatchSide } from '@monte/core/leagueWeek'
 import { teamLabel } from '@monte/core/names'
@@ -18,6 +18,7 @@ export { gameLine }
 export const openGame = (game: { id: string; title: string }) => router.navigate({ pathname: '/game', params: { id: game.id, title: game.title } })
 import type { Result } from '@monte/core/types'
 import { monte } from '@/lib/monte'
+import { usePull, useRefreshable } from '@/lib/refresh'
 import { useApp } from '@/lib/store'
 import { Btn, ErrorBox, headshotUrl, Loading, Notice, Section, T, useTopOnFocus } from '@/ui/kit'
 import Lineup from './Lineup'
@@ -33,28 +34,31 @@ export function useMyMatchup(week?: number) {
   const [res, setRes] = useState<Result<LeagueWeek> | null>(null)
   const [games, setGames] = useState<Record<string, NflScore>>({})
   const [busy, setBusy] = useState(false)
-  const load = useCallback(() => {
+  const load = useCallback(async () => {
     if (!leagueId) return
     setBusy(true)
-    void monte.leagueWeek(leagueId, week).then(r => {
-      setRes(r)
-      setBusy(false)
-    })
-    void monte.nflWeek(week).then(r => {
-      if (r.ok) setGames(gamesByTeam(r.value.games))
-    })
+    await Promise.all([
+      monte.leagueWeek(leagueId, week).then(r => {
+        setRes(r)
+        setBusy(false)
+      }),
+      monte.nflWeek(week).then(r => {
+        if (r.ok) setGames(gamesByTeam(r.value.games))
+      }),
+    ])
   }, [leagueId, week])
   useEffect(() => {
     setRes(null)
-    load()
+    void load()
   }, [load])
+  useRefreshable(load)
   const lw = res?.ok ? res.value : null
   const pollMs = matchupPollMs(lw)
   // Only while the screen is showing and the app is in front.
   useFocusEffect(
     useCallback(() => {
       if (!pollMs) return
-      const timer = setInterval(() => AppState.currentState === 'active' && load(), pollMs)
+      const timer = setInterval(() => AppState.currentState === 'active' && void load(), pollMs)
       return () => clearInterval(timer)
     }, [pollMs, load]),
   )
@@ -434,6 +438,7 @@ export default function MatchupView() {
   const canSheetEdit = week == null && !!sheet && !!me
   const canEdit = !!lw && !past && !guest && !!me && (lw.slots?.length ?? 0) === me.starters.length
   const scroll = useTopOnFocus<ScrollView>()
+  const pull = usePull()
   const label = useCallback((s: MatchSide) => (hide ? teamLabel(s.rosterId) : s.team), [hide])
   const record = (r: number) => {
     const x = context?.rosters.find(q => q.roster_id === r)
@@ -458,7 +463,7 @@ export default function MatchupView() {
       ref={scroll}
       style={{ flex: 1, backgroundColor: t.bg }}
       contentContainerStyle={{ paddingTop: 4, paddingBottom: 28, gap: 12 }}
-      refreshControl={<RefreshControl refreshing={busy && !!res} onRefresh={load} tintColor={t.mute} colors={[t.acc]} />}
+      refreshControl={pull.control}
     >
       {context && (
         <WeekNav

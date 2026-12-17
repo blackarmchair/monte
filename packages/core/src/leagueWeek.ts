@@ -8,6 +8,7 @@
 // scored the same way. A finished game counts as banked, a live one as banked plus half of what
 // his projection says is still to come, an unplayed one as its projection. The spread is a normal
 // curve with each unplayed starter carrying sd ≈ 55% of his projection (a live one half that).
+import { pickOrder } from './draft'
 import { gql } from './sleeperLineup'
 import { userAvatar } from './values'
 
@@ -72,7 +73,14 @@ export type LeagueWeek = {
 }
 
 export type TradeAssetMove = { id: string; name: string; pos: string; team: string }
-export type TradePickMove = { season: string; round: number; /** roster the pick originally belonged to */ orig: number }
+export type TradePickMove = {
+  season: string
+  round: number
+  /** roster the pick originally belonged to */
+  orig: number
+  /** who the pick was spent on, once it has been made (see withPickOutcomes); absent until then */
+  became?: { id: string; name: string; pos: string; team: string; /** where it fell, e.g. "3.04" */ label: string }
+}
 
 export type TradeTx = {
   id: string
@@ -266,6 +274,47 @@ export function normaliseTrade(t: any, meta: Meta, creatorRoster: (userId: strin
     ...(t.status !== 'complete' && offerExpiry(t) != null ? { expiresAt: offerExpiry(t) } : {}),
   }
 }
+
+/**
+ * Completed trades with each traded pick's outcome filled in: the player it was spent on and where
+ * it fell, for picks in a draft this league-season has already made (a startup, or this year's
+ * rookie draft). `drafts` are Sleeper's draft records with their picks so far.
+ *
+ * A traded pick names only its season, round and original roster, not its draft. With two drafts in
+ * a season (startup, then rookies) it is taken as the earliest one still going when the trade was
+ * made: a pick can't be traded once it's spent.
+ */
+export function withPickOutcomes(trades: TradeTx[], drafts: Array<{ draft: any; picks: any[] }>, rosters: any[]): TradeTx[] {
+  const read = drafts
+    .map(d => {
+      const order = new Map(pickOrder(d.draft, rosters, []).map(s => [s.pickNo, s]))
+      const made = new Map<string, NonNullable<TradePickMove['became']>>()
+      for (const p of d.picks ?? []) {
+        const s = order.get(Number(p.pick_no))
+        if (!s || s.originalRosterId == null || !p.player_id) continue
+        const m = p.metadata ?? {}
+        made.set(`${s.round}:${s.originalRosterId}`, { id: String(p.player_id), name: `${m.first_name ?? ''} ${m.last_name ?? ''}`.trim() || String(p.player_id), pos: String(m.position ?? '').toUpperCase(), team: m.team ?? '', label: s.label })
+      }
+      const done = d.draft.status === 'complete' ? Number(d.draft.last_picked) || Infinity : Infinity
+      return { season: String(d.draft.season), start: Number(d.draft.start_time) || 0, done, made }
+    })
+    .sort((a, b) => a.start - b.start)
+  if (!read.some(d => d.made.size)) return trades
+  return trades.map(t => ({
+    ...t,
+    sides: t.sides.map(s => ({
+      ...s,
+      picks: s.picks.map(p => {
+        const became = read.find(d => d.season === p.season && t.created <= d.done && d.made.has(`${p.round}:${p.orig}`))?.made.get(`${p.round}:${p.orig}`)
+        return became ? { ...p, became } : p
+      }),
+    })),
+  }))
+}
+
+/** A traded pick's second line: whose it was, and who it became once made. */
+export const pickSub = (p: TradePickMove, own: boolean, teamName: (rid: number) => string) =>
+  [own ? 'own pick' : `via ${teamName(p.orig)}`, p.became ? `became ${p.became.label} ${p.became.name}` : null].filter(Boolean).join(' · ')
 
 // The poller Sleeper's own apps use for open offers; `status: "proposed"` (not "pending").
 // Source: github.com/Filip-Kin/sleeper-graphql (docs/queries.md: league_transactions_by_status).

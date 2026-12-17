@@ -12,6 +12,7 @@ import { verdictText } from '@monte/core/tradeView'
 import { staleSheetNote } from '@monte/core/inbox'
 import { deadlineNote, MODE_LABEL, PHASE_LINE, type Chain, type Idea, type IdeaDeal, type Mode, type Suggestions as Suggested } from '@monte/core/strategy'
 import { monte } from '@/lib/monte'
+import { usePull } from '@/lib/refresh'
 import { useApp } from '@/lib/store'
 import { assetMeta, marketTag, mineOf, useTrade, type VerdictTone } from '@/lib/trade'
 import { Btn, Card, Check, ErrorBox, Field, GradCard, Headshot, HeatTiles, kfmt, Loading, NeedsSheet, Notice, Pills, Row, Section, Slider, Tabs, Tag, StatTile, Stack2, T, TeamAvatar, num, signed, useKeyboardHeight, useTopOnFocus } from '@/ui/kit'
@@ -33,6 +34,7 @@ export default function Trade() {
   const { openSheet } = useOverlay()
   const x = useTrade()
   const scroll = useTopOnFocus<ScrollView>()
+  const pull = usePull()
   const { d, res, partner, give, get, count } = x
   // With the keyboard up, leave room under the content so a field near the bottom can scroll clear of it.
   const kb = useKeyboardHeight()
@@ -66,6 +68,7 @@ export default function Trade() {
     <View style={{ flex: 1, backgroundColor: t.bg }}>
       <ScrollView
         ref={scroll}
+        refreshControl={pull.control}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: (count ? 110 : 28) + (kb ? kb + screenH / 2 : 0), gap: 20 }}
       >

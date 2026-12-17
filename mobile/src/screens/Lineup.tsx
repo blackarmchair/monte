@@ -8,12 +8,13 @@ import { sheetName } from '@monte/core/names'
 import { staleSheetNote } from '@monte/core/inbox'
 import { dismissLineup, lineupDismissed, restoreLineup, swapKey, type LineupDismissal } from '@monte/core/dismiss'
 import { useEffect, useMemo, useState } from 'react'
-import { RefreshControl, ScrollView, Text, View } from 'react-native'
+import { ScrollView, Text, View } from 'react-native'
 import type { LeagueWeek } from '@monte/core/leagueWeek'
 import { basisLabel, compareBases } from '@monte/core/projBasis'
 import type { Result, SSPlayer, StartSitData } from '@monte/core/types'
 import { anonStartSit } from '@monte/core/names'
 import { monte } from '@/lib/monte'
+import { usePull, useRefreshable } from '@/lib/refresh'
 import { useApp } from '@/lib/store'
 import { useOverlay } from '@/ui/overlay'
 import SleeperConnect from './SleeperConnect'
@@ -73,7 +74,7 @@ export default function Lineup({ embedded, onDone }: { embedded?: boolean; onDon
   const load = () => {
     if (!leagueId || !settings?.userId || !sheet) return
     setBusy(true)
-    void monte.startSit(leagueId, settings.userId).then(r => {
+    return monte.startSit(leagueId, settings.userId).then(r => {
       setRes(r)
       setBusy(false)
       setSel(null)
@@ -86,7 +87,9 @@ export default function Lineup({ embedded, onDone }: { embedded?: boolean; onDon
       }
     })
   }
-  useEffect(load, [leagueId, settings?.userId, dataVersion, !!sheet]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => void load(), [leagueId, settings?.userId, dataVersion, !!sheet]) // eslint-disable-line react-hooks/exhaustive-deps
+  useRefreshable(load)
+  const pull = usePull()
 
   const d = useMemo(() => (res?.ok ? (hide ? anonStartSit(res.value) : res.value) : null), [res, hide])
   const players = useMemo(() => {
@@ -313,17 +316,7 @@ export default function Lineup({ embedded, onDone }: { embedded?: boolean; onDon
       ref={scroll}
       style={{ flex: 1, backgroundColor: t.bg }}
       contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 28, gap: 12 }}
-      refreshControl={
-        <RefreshControl
-          refreshing={busy && !!res}
-          onRefresh={() => {
-            load()
-            live.load()
-          }}
-          tintColor={t.mute}
-          colors={[t.acc]}
-        />
-      }
+      refreshControl={pull.control}
     >
       {body}
     </ScrollView>

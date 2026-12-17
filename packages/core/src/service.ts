@@ -26,7 +26,7 @@ import { buildTrades, fromFantasyCalc, type FcRow, type Market } from './trades'
 import { ktcTier, parseKtc, type KtcRow } from './ktc'
 import { buildSchedule, regularWeeks, type LeagueSchedule } from './schedule'
 import { teamWeeks, type NflGame } from './nflSchedule'
-import { buildLeagueWeek, fetchPending, normaliseTrade, offerExpiry, type LeagueTrades, type LeagueWeek, type TradeTx } from './leagueWeek'
+import { buildLeagueWeek, fetchPending, normaliseTrade, offerExpiry, withPickOutcomes, type LeagueTrades, type LeagueWeek, type TradeTx } from './leagueWeek'
 import { readToken, SLEEPER_GRAPHQL, SleeperAuthError, type TradeProposal } from './sleeperTrade'
 import { playerNewsQuery, slimNews, type NewsItem } from './playerNews'
 import { bigPlaysIn, type BigPlay, type BigPlayMode, type WatchedLeague } from './bigPlays'
@@ -458,6 +458,26 @@ export function createMonteService(host: Host) {
     return entry.value
   }
 
+  /** Completed trades with what each traded pick became (leagueWeek's withPickOutcomes). Best effort: a failed read leaves them as they are. */
+  async function pickOutcomes(leagueId: string, trades: TradeTx[], rosters: any[]): Promise<TradeTx[]> {
+    if (!trades.some(t => t.sides.some(s => s.picks.length))) return trades
+    try {
+      const list = (await sleeper<any[]>(`/league/${leagueId}/drafts`)) ?? []
+      const drafts = await Promise.all(
+        list
+          .filter(d => d.status !== 'pre_draft')
+          .map(async d => {
+            // The league's list can leave the slot order out; the draft's own record has it.
+            const [draft, picks] = await Promise.all([d.slot_to_roster_id || d.draft_order ? d : sleeper<any>(`/draft/${d.draft_id}`), sleeper<any[]>(`/draft/${d.draft_id}/picks`)])
+            return { draft: { ...d, ...draft }, picks: picks ?? [] }
+          }),
+      )
+      return withPickOutcomes(trades, drafts, rosters)
+    } catch {
+      return trades
+    }
+  }
+
   /** Sleeper's public GraphQL (scores, plays, news): no session, so nothing here can write. */
   async function sleeperPublic(body: unknown, what: string): Promise<any> {
     const res = await get(SLEEPER_GRAPHQL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
@@ -645,6 +665,16 @@ export function createMonteService(host: Host) {
 
   return {
     playersMeta,
+
+    /**
+     * Drop what is only held to save a repeat read (seconds to an hour), so the next read of each is
+     * fresh: what a pull to refresh asks for. The big, slow reads stay as they are: the player
+     * table, market values, a finished season, and scouting (which has its own Refresh).
+     */
+    flush(): void {
+      for (const m of [logMem, marketTradeMem, newsMem, weekStatsMem, scoringMem, projMem, offersCache]) m.clear()
+      for (const [id, s] of seasonLogs) if (!s.settled) seasonLogs.delete(id)
+    },
 
     /**
      * One manager's dossier: what their trades, rosters and moves in every league they play in say
@@ -1170,11 +1200,12 @@ export function createMonteService(host: Host) {
       const rosterOf = new Map<string, number>()
       for (const r of rosters) for (const u of [r.owner_id, ...(r.co_owners ?? [])]) if (u) rosterOf.set(String(u), r.roster_id)
       const norm = (t: any) => normaliseTrade(t, meta, u => rosterOf.get(u) ?? null)
-      const recent = byLeg
+      const done = byLeg
         .flat()
         .filter(t => t?.type === 'trade' && t.status === 'complete')
         .map(norm)
         .sort((a, b) => b.created - a.created)
+      const recent = await pickOutcomes(leagueId, done, rosters)
       if (!token) return { pending: null, pendingNote: 'Connect Sleeper in Settings to see your open offers.', recent }
       try {
         const pending = (await fetchPending(leagueId, legs, token)).map(norm).sort((a, b) => b.created - a.created)

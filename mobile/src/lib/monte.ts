@@ -167,6 +167,8 @@ export const monte = {
   async setGuest(on: boolean) {
     guestOpen = on
   },
+  /** forget the short-lived caches, so what is read next is fresh (pull to refresh) */
+  flush: () => service.flush(),
   findUser: (username: string) => toResult(() => service.findUser(username)),
   listLeagues: (userId: string) => toResult(() => service.listLeagues(userId)),
   leagueContext: (leagueId: string, userId: string) => toResult(async () => service.leagueContext(leagueId, userId, await readerToken())),

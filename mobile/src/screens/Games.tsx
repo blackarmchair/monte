@@ -13,6 +13,7 @@ import { FIELD_W, fieldArt, fieldCamera, playDuration, playFrame, playLegs } fro
 import { downText, kickoffText, spotText, type NflGameView, type NflPlay, type NflScore, type NflWeekView } from '@monte/core/nflLive'
 import type { Result } from '@monte/core/types'
 import { monte } from '@/lib/monte'
+import { useRefreshable } from '@/lib/refresh'
 import { useApp } from '@/lib/store'
 import { useTrade } from '@/lib/trade'
 import AppHeader from '@/ui/AppHeader'
@@ -80,12 +81,12 @@ export default function Games() {
   const me = context?.myRosterId ?? null
   const [week, setWeek] = useState<number | null>(null)
   const [res, setRes] = useState<Result<NflWeekView> | null>(null)
-  const [pulling, setPulling] = useState(false)
   const v = res?.ok ? res.value : null
   const anyLive = !!v?.games.some(g => g.state === 'live')
   const soon = !!v?.games.some(g => g.state === 'pre' && g.kickoff - Date.now() < 15 * 60 * 1000)
   const load = () => monte.nflWeek(week ?? undefined).then(setRes)
   useFocusPoll(() => void load(), anyLive ? LIST_LIVE_MS : soon ? IDLE_MS : null, `${week}`)
+  useRefreshable(load)
   // Your players by NFL team, for "3 of yours" on a game.
   const mineByTeam = useMemo(() => {
     const m = new Map<string, number>()
@@ -113,13 +114,8 @@ export default function Games() {
       </Pressable>
     )
   }
-  const pull = async () => {
-    setPulling(true)
-    await load()
-    setPulling(false)
-  }
   return (
-    <Screen onRefresh={() => void pull()} refreshing={pulling} gap={10}>
+    <Screen gap={10}>
       <Row gap={12}>
         {arrow('‹', -1, 'Earlier week')}
         <T v="bold" size={18} num style={{ minWidth: 84, textAlign: 'center' }}>
@@ -224,7 +220,6 @@ function GameBody({ id }: { id: string }) {
   const [picked, setPicked] = useState<string | null>(null)
   const [tab, setTab] = useState<Tab>('plays')
   const [who, setWho] = useState<'all' | 'mine' | 'rostered'>('all')
-  const [pulling, setPulling] = useState(false)
   const load = () =>
     monte.nflGame(leagueId, id).then(r => {
       setRes(r)
@@ -232,6 +227,7 @@ function GameBody({ id }: { id: string }) {
     })
   const state = last?.game.state
   useFocusPoll(() => void load(), state === 'done' ? null : state === 'live' ? LIVE_MS : IDLE_MS, `${leagueId}|${id}`)
+  useRefreshable(load)
 
   if (!last)
     return res && !res.ok ? (
@@ -245,13 +241,8 @@ function GameBody({ id }: { id: string }) {
   // The field follows the latest play with a spot until one is tapped in the list.
   const shown = plays.find(p => p.id === picked) ?? plays.find(p => p.from != null) ?? null
   const list = players.filter(p => (who === 'mine' ? isMine(p.id) : who === 'rostered' ? owner.has(p.id) : true))
-  const pull = async () => {
-    setPulling(true)
-    await load()
-    setPulling(false)
-  }
   return (
-    <Screen onRefresh={() => void pull()} refreshing={pulling} gap={12}>
+    <Screen gap={12}>
       <Scoreboard g={g} />
       {g.state === 'pre' ? (
         <T c="mute" size={14}>

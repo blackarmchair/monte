@@ -15,6 +15,7 @@ import { pitch as scoutPitch, scoutLean, type Pitch } from '@monte/core/scout/le
 import { monte } from './monte'
 import { EMPTY_TRADE, useApp } from './store'
 import { useOverlay } from '@/ui/overlay'
+import { useAppRefreshable } from './refresh'
 import { kfmt, ORD } from '@/ui/kit'
 
 export const POS_GROUPS = ['QB', 'RB', 'WR', 'TE', 'Picks'] as const
@@ -117,6 +118,13 @@ export function TradeProvider({ children }: { children: ReactNode }) {
     })
   }
   useEffect(load, [leagueId, settings?.userId, dataVersion, !!sheet]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Any page pulled down prices the league again: values show on most of them. What's on screen stays until it lands.
+  useAppRefreshable(async () => {
+    if (!leagueId || !settings?.userId || !sheet) return
+    const r = await monte.trades(leagueId, settings.userId)
+    loadedFor.current = leagueId
+    setRes(r)
+  })
   useEffect(() => setBeta(settings?.marketBeta?.[leagueId] ?? 1), [leagueId]) // eslint-disable-line react-hooks/exhaustive-deps
   // Picks are priced over the sim's slot odds; start it once per league if nothing has.
   useEffect(() => {

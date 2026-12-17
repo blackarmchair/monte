@@ -8,6 +8,7 @@ import { assetLabel, leagueLine, type Dossier } from '@monte/core/scout/dossier'
 import type { ScoutTrade } from '@monte/core/scout/events'
 import { ago, guySub, mirror, scoutView, type ScoutTile } from '@monte/core/scout/view'
 import { monte } from '@/lib/monte'
+import { useRefreshable } from '@/lib/refresh'
 import { useApp } from '@/lib/store'
 import { Btn, Card, ErrorBox, GradCard, Headshot, Hero, Loading, Row, Section, Stack2, StatTile, T, Tag } from '@/ui/kit'
 import { nflColor, useTheme } from '@/ui/theme'
@@ -36,6 +37,8 @@ export default function Scouting({ rid, userId: of, self }: { rid?: number; user
     })
   }
   useEffect(load, [userId]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Pulled down: the same as Refresh. Reading every league takes a while, so the pull doesn't wait for it.
+  useRefreshable(() => load(true))
 
   if (!userId)
     return (

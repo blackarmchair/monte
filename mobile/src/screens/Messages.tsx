@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react'
 import { Pressable, View } from 'react-native'
 import { router, useFocusEffect } from 'expo-router'
 import { chatTime, unreadCount, type ChatThread } from '@monte/core/chat'
+import { useRefreshable } from '@/lib/refresh'
 import { useApp } from '@/lib/store'
 import { Btn, Card, Empty, ErrorBox, LeagueAvatar, Loading, Screen, Seg, T, teamInitials } from '@/ui/kit'
 import { useTheme } from '@/ui/theme'
@@ -17,7 +18,6 @@ export const chatPerson = (name: string, hide: boolean) => (hide ? 'A league-mat
 export default function Messages() {
   const { chat, settings, guest, hide, openChat } = useApp()
   const [filter, setFilter] = useState<Filter>('all')
-  const [pulling, setPulling] = useState(false)
   const connected = !!settings?.sleeperLink && !guest
   const { reload } = chat
   useFocusEffect(
@@ -25,11 +25,7 @@ export default function Messages() {
       if (connected) void reload()
     }, [connected, reload]),
   )
-  const pull = async () => {
-    setPulling(true)
-    await reload()
-    setPulling(false)
-  }
+  useRefreshable(() => (connected ? reload() : undefined))
 
   if (guest)
     return (
@@ -53,7 +49,7 @@ export default function Messages() {
 
   const threads = chat.inbox.threads.filter(t => filter === 'all' || t.type === filter)
   return (
-    <Screen onRefresh={() => void pull()} refreshing={pulling} gap={4}>
+    <Screen gap={4}>
       <Seg
         fill
         value={filter}

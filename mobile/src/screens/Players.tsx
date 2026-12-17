@@ -12,6 +12,7 @@ import { teamLabel } from '@monte/core/names'
 import { value as rankValue } from '@monte/core/tradeMath'
 import { injuryShort, moveOf, sampleDots, usageRead } from '@monte/core/usageRead'
 import { monte } from '@/lib/monte'
+import { usePull, useRefreshable } from '@/lib/refresh'
 import { useApp, type PlayersUi } from '@/lib/store'
 import { marketTag, mineOf, useAddToTrade, useTrade } from '@/lib/trade'
 import { Icon } from '@/ui/icons'
@@ -70,6 +71,13 @@ export default function Players() {
       live = false
     }
   }, [leagueId, settings?.userId, dataVersion, !!sheet]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Pulled down: the board again (it stays up until the new one lands), and the usage run when that's showing.
+  useRefreshable(async () => {
+    if (!leagueId || !settings?.userId || !sheet) return
+    if (ui.mode === 'usage' && !pw.busy) runPW()
+    setRes(await monte.ranks(leagueId, settings.userId))
+  })
+  const pull = usePull()
   useEffect(() => {
     if (ui.mode === 'usage' && context && !pw.result && !pw.busy && !pw.error) runPW()
   }, [ui.mode, leagueId]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -258,6 +266,7 @@ export default function Players() {
 
       <FlatList
         ref={list}
+        refreshControl={pull.control}
         data={lines}
         keyExtractor={l => l.key}
         keyboardShouldPersistTaps="handled"

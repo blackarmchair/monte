@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { leagueRadar, radarInbox } from '@shared/scout/radar'
 import { connectionItems, irItems, lineupItems, lowestNote, offerItems, orderInbox, waiverItems, type InboxAction, type InboxItem } from '@shared/inbox'
-import { hasKickedOff, isFinal, matchupPollMs, winLabel, type LeagueTrades, type LeagueWeek, type MatchPlayer, type MatchSide, type TradeTx } from '@shared/leagueWeek'
+import { hasKickedOff, isFinal, matchupPollMs, pickSub, winLabel, type LeagueTrades, type LeagueWeek, type MatchPlayer, type MatchSide, type TradeTx } from '@shared/leagueWeek'
 import { endsIn, endsTone, lapsed, offerRole, pickAssetId } from '@shared/offers'
 import { dismissLineup, lineupDismissed, markLabel, resolveTrade, TRADE_MARKS, tradeMarks, unresolveTrade, type TradeMark } from '@shared/dismiss'
 import { bidProblem } from '@shared/sleeperWaivers'
@@ -769,7 +769,7 @@ export function TradeCard({ t, onAnswered, marked, onMark, graded }: { t: TradeT
               const a = byId.get(pickAssetId(p))
               return (
                 <GradCard key={i} color={teamColor(p.orig)} minHeight={44} style={{ padding: '6px 12px' }}>
-                  <Stack2 title={`${p.season} ${ORD[p.round] ?? `R${p.round}`}`} sub={p.orig === s.rosterId ? 'own pick' : `via ${teamName(p.orig)}`} size={14} />
+                  <Stack2 title={`${p.season} ${ORD[p.round] ?? `R${p.round}`}`} sub={pickSub(p, p.orig === s.rosterId, teamName)} size={14} />
                   {a && (
                     <span className="num" style={{ fontWeight: 700, fontSize: 13 }}>
                       {num(a)}

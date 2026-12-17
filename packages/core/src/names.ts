@@ -4,6 +4,14 @@
 // data as it reaches a view, so no screen has to remember to do it.
 import type { BBResult, LeagueContext, OverviewData, Run, StartSitData, TradeData } from './types'
 
+const SUFFIX = /^(jr|sr|ii|iii|iv|v)\.?$/i
+/** A player's last name for a button or a short line: "Marvin Harrison Jr." -> "Harrison Jr.", never just "Jr." */
+export function lastName(full: string): string {
+  const parts = full.trim().split(/\s+/)
+  const tail = parts.length > 2 && SUFFIX.test(parts[parts.length - 1]) ? 2 : 1
+  return parts.slice(-tail).join(' ')
+}
+
 export const teamLabel = (rosterId: number) => `Team #${rosterId}`
 /** `index` is the league's position in the user's Sleeper league list (0-based). */
 export const leagueLabel = (index: number) => `League #${index + 1}`

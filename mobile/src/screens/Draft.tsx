@@ -12,6 +12,7 @@ import { projectedSlots } from '@monte/core/slots'
 import { buildPositionalRankIndex, gradePicks, gradeTeam, type GradeLetter, type PickGrade } from '@monte/core/draftGrade'
 import { teamLabel } from '@monte/core/names'
 import { monte } from '@/lib/monte'
+import { useRefreshable } from '@/lib/refresh'
 import { useApp } from '@/lib/store'
 import { useOverlay } from '@/ui/overlay'
 import { Btn, Card, Empty, ErrorBox, Field, GradCard, Headshot, HeatChip, Hero, Loading, NeedsSheet, Notice, Pills, Row, Seg, Stack2, T, Tag, TeamAvatar } from '@/ui/kit'
@@ -71,6 +72,7 @@ export default function DraftPanel() {
     })
   }
   useEffect(load, [leagueId, userId, draftId, dataVersion, !!sheet]) // eslint-disable-line react-hooks/exhaustive-deps
+  useRefreshable(() => load())
 
   const d = res?.ok ? res.value : null
   const draftKey = d?.draft.draft_id

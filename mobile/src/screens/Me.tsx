@@ -9,6 +9,7 @@ import type { Result } from '@monte/core/types'
 import { allNotes, setLeagueNote, setPlayerNote } from '@monte/core/notes'
 import { hasRedraft, isHeavy, PORTFOLIO_POS, portfolioView, shareLine, spotWord, type Portfolio, type PortfolioRow } from '@monte/core/portfolio'
 import { monte } from '@/lib/monte'
+import { useRefreshable } from '@/lib/refresh'
 import { useApp, type MeTab } from '@/lib/store'
 import AppHeader from '@/ui/AppHeader'
 import { Icon } from '@/ui/icons'
@@ -71,6 +72,9 @@ function PortfolioTab() {
   }
   // Hidden leagues are left out, so showing or hiding one reads again.
   useEffect(load, [userId, (settings?.hiddenLeagues ?? []).join(',')]) // eslint-disable-line react-hooks/exhaustive-deps
+  useRefreshable(async () => {
+    if (userId) setRes(await monte.portfolio(userId))
+  })
 
   if (!res) return <Loading label="Reading your rosters in every league…" />
   if (!res.ok) return <ErrorBox message={res.error} onRetry={load} />

@@ -8,6 +8,7 @@ import { simWinPct, teamSchedule, type LeagueSchedule, type SchedSide, type Team
 import { winLabel } from '@monte/core/leagueWeek'
 import type { Result } from '@monte/core/types'
 import { monte } from '@/lib/monte'
+import { useRefreshable } from '@/lib/refresh'
 import { useApp } from '@/lib/store'
 import { ErrorBox, Loading, Pills, Row, T, TeamAvatar } from '@/ui/kit'
 import { R, ring, useTheme } from '@/ui/theme'
@@ -37,6 +38,12 @@ export function useSchedule() {
       live = false
     }
   }, [leagueId, tick])
+  useRefreshable(async () => {
+    if (!leagueId) return
+    const r = await monte.leagueSchedule(leagueId)
+    cache.set(leagueId, r)
+    setRes(r)
+  })
   // The odds for games not yet played come from the sim; start it if this league has none yet.
   useEffect(() => {
     if (leagueId && sheet && !bbBase.result && !bbBase.busy && !bbBase.error) runBB()

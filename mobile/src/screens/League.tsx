@@ -3,14 +3,15 @@
 // value-vs-starters map; tap a team for its page. Matchups and Trades live in LeagueTabs.
 import { managerOf, sheetName } from '@monte/core/names'
 import { useMemo, useState } from 'react'
-import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
+import { Pressable, ScrollView, Text, View } from 'react-native'
 import { useApp } from '@/lib/store'
 import { ErrorBox, GradCard, HeatChip, Hero, kfmt, Loading, NeedsSheet, Section, Seg, Stack2, T, Tabs, TeamAvatar, num, useTopOnFocus } from '@/ui/kit'
 import { font, R, rankHeat, ring, teamColor, useTheme } from '@/ui/theme'
 import { Matchups, Rules, ThisWeek, Trades } from './LeagueTabs'
 import { Schedule } from './Schedule'
 import { Playoffs } from './Playoffs'
-import { record, thinnest, useOverview, usePullRefresh, type TeamRow } from './overviewLogic'
+import { record, thinnest, useOverview, type TeamRow } from './overviewLogic'
+import { usePull } from '@/lib/refresh'
 import { roomLine, scoutTag } from '@monte/core/scout/view'
 import { STARTERS_NOTE } from '@monte/core/starterQuality'
 
@@ -40,7 +41,7 @@ export default function League() {
   const teamNameOf = (rid: number) => rows.find(q => q.team.roster_id === rid)?.team.team_name ?? context?.rosters.find(q => q.roster_id === rid)?.team_name ?? `Team #${rid}`
   const room = roomLine((context?.rosters ?? []).flatMap(x => scoutOf(x.roster_id) ?? []))
   const { res, data, rows, n, load, simBusy, simError, runBB } = useOverview()
-  const pull = usePullRefresh(load)
+  const pull = usePull()
   const [sort, setSort] = useState<Sort>('overall')
   const [tab, setTab] = useState<'week' | 'standings' | 'matchups' | 'trades' | 'rules'>('week')
   // Five short tabs are all a phone's width holds, so the season schedule and the playoff bracket sit under Matchups.
@@ -60,7 +61,7 @@ export default function League() {
       ref={scroll}
       style={{ flex: 1, backgroundColor: t.bg }}
       contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 28, gap: 20 }}
-      refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={t.mute} colors={[t.acc]} />}
+      refreshControl={pull.control}
     >
       <Tabs
         tight

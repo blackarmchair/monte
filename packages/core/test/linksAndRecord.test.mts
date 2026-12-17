@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { compareVersions, newerApk } from '../src/appUpdate.ts'
-import { buildLeagueWeek, canPlace, place, type LeagueWeek, type MatchPlayer } from '../src/leagueWeek.ts'
+import { lastName } from '../src/names.ts'
+import { buildLeagueWeek, canPlace, pickSub, place, withPickOutcomes, type LeagueWeek, type MatchPlayer } from '../src/leagueWeek.ts'
 import { OWN_ROSTER_VIEWS, rosterViewFor } from '../src/rosterSort.ts'
 import { fetchSheet, sameWorkbook, sheetExportUrl } from '../src/sheetLink.ts'
 import { forecastGames, scoreForecasts } from '../src/trackRecord.ts'
@@ -175,5 +176,39 @@ describe('roster views', () => {
     assert.equal(rosterViewFor('age', true), 'age')
     assert.equal(rosterViewFor(undefined, false), 'lineup')
     assert.equal(rosterViewFor('value', false), 'value')
+  })
+})
+
+describe('withPickOutcomes', () => {
+  const draft = (o: object) => ({ type: 'snake', season: '2026', status: 'complete', start_time: 100, last_picked: 200, settings: { teams: 2, rounds: 2 }, slot_to_roster_id: { 1: 7, 2: 8 }, ...o })
+  const pick = (pick_no: number, player_id: string, last_name: string) => ({ pick_no, player_id, metadata: { first_name: 'A', last_name, position: 'wr', team: 'DAL' } })
+  const trade = (created: number, picks: Array<{ season: string; round: number; orig: number }>): any => ({ id: 't', status: 'complete', created, week: 1, creator: null, consenters: [], sides: [{ rosterId: 7, players: [], picks }] })
+  // snake: round 2 runs slot 2 then slot 1, so roster 7's 2nd is pick 4
+  const startup = { draft: draft({}), picks: [pick(1, 'p1', 'One'), pick(2, 'p2', 'Two'), pick(3, 'p3', 'Three'), pick(4, 'p4', 'Four')] }
+  const became = (t: any) => t.sides[0].picks.map((p: any) => p.became?.name ?? null)
+
+  it('names who a traded pick became, by its original roster', () => {
+    const [t] = withPickOutcomes([trade(150, [{ season: '2026', round: 2, orig: 7 }, { season: '2026', round: 1, orig: 8 }])], [startup], [])
+    assert.deepEqual(became(t), ['A Four', 'A Two'])
+    assert.equal(t.sides[0].picks[0].became?.label, '2.02')
+    assert.equal(pickSub(t.sides[0].picks[0], true, () => 'x'), 'own pick · became 2.02 A Four')
+  })
+  it('leaves a future pick, and one not made yet, alone', () => {
+    const [t] = withPickOutcomes([trade(150, [{ season: '2027', round: 1, orig: 7 }, { season: '2026', round: 2, orig: 7 }])], [{ ...startup, picks: startup.picks.slice(0, 3) }], [])
+    assert.deepEqual(became(t), [null, null])
+    assert.equal(pickSub(t.sides[0].picks[0], false, r => `T${r}`), 'via T7')
+  })
+  it('with two drafts in a season, takes the one still going when the trade was made', () => {
+    const rookie = { draft: draft({ start_time: 300, last_picked: 400 }), picks: [pick(1, 'r1', 'Rook')] }
+    assert.deepEqual(became(withPickOutcomes([trade(150, [{ season: '2026', round: 1, orig: 7 }])], [rookie, startup], [])[0]), ['A One'])
+    assert.deepEqual(became(withPickOutcomes([trade(250, [{ season: '2026', round: 1, orig: 7 }])], [rookie, startup], [])[0]), ['A Rook'])
+  })
+})
+
+describe('lastName', () => {
+  it('keeps a suffix with the name it belongs to', () => {
+    assert.equal(lastName('Marvin Harrison Jr.'), 'Harrison Jr.')
+    assert.equal(lastName('Kenneth Walker III'), 'Walker III')
+    assert.equal(lastName('Justin Jefferson'), 'Jefferson')
   })
 })

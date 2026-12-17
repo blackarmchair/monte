@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { leagueRadar, radarInbox } from '@monte/core/scout/radar'
 import { AppState, Linking, Pressable, View } from 'react-native'
 import { connectionItems, irItems, lineupItems, lowestNote, offerItems, orderInbox, waiverItems, type InboxAction, type InboxItem } from '@monte/core/inbox'
-import { isFinal, winLabel, hasKickedOff, matchupPollMs, type LeagueTrades, type LeagueWeek, type MatchPlayer, type MatchSide, type TradeTx } from '@monte/core/leagueWeek'
+import { isFinal, winLabel, hasKickedOff, matchupPollMs, pickSub, type LeagueTrades, type LeagueWeek, type MatchPlayer, type MatchSide, type TradeTx } from '@monte/core/leagueWeek'
 import { endsIn, endsTone, lapsed, offerRole, pickAssetId } from '@monte/core/offers'
 import { dismissLineup, lineupDismissed, markLabel, resolveTrade, TRADE_MARKS, tradeMarks, unresolveTrade, type TradeMark } from '@monte/core/dismiss'
 import { bidProblem } from '@monte/core/sleeperWaivers'
@@ -18,6 +18,7 @@ import type { Result, StartSitData } from '@monte/core/types'
 import type { RuleSection } from '@monte/core/leagueRules'
 import { useAppUpdate } from '@/lib/appUpdate'
 import { monte } from '@/lib/monte'
+import { useRefreshable } from '@/lib/refresh'
 import { useApp } from '@/lib/store'
 import { useTrade } from '@/lib/trade'
 import { Btn, Card, ErrorBox, Field, Fold, GradCard, Headshot, HeatChip, Hero, Loading, Notice, ORD, Row, Section, Seg, signed, Stack2, StatTile, T, Tag, TeamAvatar } from '@/ui/kit'
@@ -54,6 +55,12 @@ function useLoad<T>(fetcher: (leagueId: string) => Promise<Result<T>>) {
     })
   }
   useEffect(load, [leagueId]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Pulled down: read again, and show what comes back, error or not.
+  useRefreshable(async () => {
+    if (!leagueId) return
+    const r = await fetcher(leagueId)
+    if (current.current === leagueId) setRes(r)
+  })
   return { res, busy, load, refresh }
 }
 
@@ -353,6 +360,7 @@ export function Matchups() {
   // Polling replaces `res` every minute; the comparison only goes stale with a new week or league.
   const shownWeek = res?.ok ? res.value.week : null
   useEffect(() => setSs(null), [shownWeek, context?.league.league_id])
+  useRefreshable(() => setSs(null))
   useEffect(() => {
     const leagueId = context?.league.league_id
     if (!cmpOpen || ss || !sheet || !leagueId || !settings?.userId) return
@@ -846,7 +854,7 @@ function TradeCard({ t: tx, onAnswered, marked, onMark, graded }: { t: TradeTx; 
             const a = byId.get(pickAssetId(p))
             return (
               <GradCard key={i} color={teamColor(p.orig)} minHeight={46} style={{ paddingVertical: 6 }}>
-                <Stack2 title={`${p.season} ${ORD[p.round] ?? `R${p.round}`}`} sub={p.orig === s.rosterId ? 'own pick' : `via ${teamName(p.orig)}`} size={15} />
+                <Stack2 title={`${p.season} ${ORD[p.round] ?? `R${p.round}`}`} sub={pickSub(p, p.orig === s.rosterId, teamName)} size={15} />
                 {a && (
                   <T v="bold" size={14} num>
                     {num(a)}
